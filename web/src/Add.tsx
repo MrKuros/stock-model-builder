@@ -339,7 +339,7 @@ export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first
           <label className={`drop${over ? ' is-over' : ''}`} aria-busy={!!busy}
             onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
             onDrop={e => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files[0]) }}>
-            <input ref={file} type="file" accept=".xlsx" className="sr" disabled={!!busy} aria-describedby="up-h"
+            <input ref={file} type="file" accept=".xlsx,.xlsm" className="sr" disabled={!!busy} aria-describedby="up-h"
               onChange={e => { upload(e.target.files?.[0]); e.target.value = '' }} />
             <strong>{busy ?? 'Drop the .xlsx here'}</strong>
             {!busy && <span>or <u className="btn">Choose a file</u></span>}

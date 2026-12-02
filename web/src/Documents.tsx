@@ -202,7 +202,7 @@ function AddYears({ company, onCompany }: { company: Company; onCompany: (p: Par
   }
   return (
     <p className="small add-years">
-      <label className="btn file-l">{busy ?? 'Add years from an Excel export'}<input type="file" accept=".xlsx" className="sr" disabled={!!busy}
+      <label className="btn file-l">{busy ?? 'Add years from an Excel export'}<input type="file" accept=".xlsx,.xlsm" className="sr" disabled={!!busy}
         onChange={e => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>{' '}
       <span className="muted">A 10-year financials Excel export, or your own model with the statements laid out by year.{s?.symbol ? ' NSE filings still win where both have a year.' : ' Its years replace this file’s.'}</span>
       {error && <span className="error" role="alert"> {error}</span>}

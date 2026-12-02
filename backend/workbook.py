@@ -11,7 +11,10 @@ forecast years side by side. Rules only, no AI:
 - each label is matched to one of the model's lines by LINES below, in order; lines split over rows (non-current and
   current borrowings, cash and bank balances) are added up.
 
-read(wb, name) returns what model.parse_export builds from a Data Sheet: (name, dates, rows, market)."""
+read(wb, name) returns what model.parse_export builds from a Data Sheet, (name, dates, rows, market), and notes on usual
+lines it found no row for."""
+import calendar
+import difflib
 import re
 from datetime import date, datetime
 
@@ -19,63 +22,73 @@ from datetime import date, datetime
 # (key, statement, pattern, exclude, how): "first" takes the first matching row; "sum" adds every matching row.
 # Several rules for one key are tried in order; the first that matches any row wins.
 LINES = [
-    ("revenue", "pl", r"^(revenue from operations|net revenue from operations|income from operations|net sales|sales|revenue|turnover|total revenue from operations)\b", r"growth|%|per |other|cost", "first"),
+    ("revenue", "pl", r"^(revenue from operations|net revenue from operations|income from operations|net sales|sales|revenue|turnover|total revenue from operations|operating revenue)\b", r"growth|%|per |other|cost", "first"),
     ("revenue", "pl", r"^(total revenue|total income)\b", r"other|cost", "first"),
     ("cogs", "pl", r"^(cost of goods sold|cogs|cost of sales|cost of revenue)\b", r"%|ratio", "first"),
     ("rm", "pl", r"^(cost of materials? consumed|raw materials? (cost|consumed)|purchases? of stock in trade|purchase of traded goods)", r"%|ratio|per ", "sum"),
     ("inv_change", "pl", r"^(changes? in inventor|increase decrease in inventor|decrease increase in inventor)", r"%|ratio", "first"),
     ("other_income", "pl", r"^other income\b", r"%|ratio", "first"),
     ("other_income", "pl", r"^(investment income|interest income|dividend income|non operating income|gain on sale|profit on sale|finance income)", r"%|ratio", "sum"),
-    ("dep", "pl", r"^(depreciation|amortisation|amortization|d and a\b|da\b)", r"%|ratio|before", "first"),
+    ("dep", "pl", r"^(dep[a-z]*ation|amorti[sz]ation|d and a\b|da\b|reconciled depreciation)", r"%|ratio|before|sales|margin", "first"),
     ("interest", "pl", r"^(finance costs?|interest expenses?|interest and finance|interest\b|borrowing costs?)", r"%|ratio|income|before|coverage|cover", "first"),
-    ("pbt", "pl", r"^(profit before tax|pbt\b|earnings? before tax|ebt\b|profit loss before tax|profit before taxation)", r"%|ratio|exceptional item and tax|interest", "first"),
-    ("tax", "pl", r"^(total tax|tax expenses?|income tax expenses?|provision for tax|taxes?\b|income tax\b)", r"%|ratio|rate|before|after|paid|deferred tax liabilit|deferred tax asset", "first"),
+    ("pbt", "pl", r"^(profit before tax|pbt\b|earnings? before tax|ebt\b|profit loss before tax|profit before taxation|pretax income|pre tax income|income before tax)", r"%|ratio|exceptional item and tax|interest", "first"),
+    ("tax", "pl", r"^(total tax|tax expenses?|income tax expenses?|provision for tax|tax provision|taxes?\b|income tax\b)", r"%|ratio|rate|before|after|paid|deferred tax liabilit|deferred tax asset", "first"),
+    ("tax", "pl", r"^(current tax|deferred tax|mat credit|tax (relating to|of|for) (earlier|prior)|excess short provision)", r"%|liabilit|asset", "sum"),
     ("pat", "pl", r"(attributable to (the )?(owners|equity holders|shareholders) of the (company|parent))", r"%|ratio|non controlling|minority", "first"),
     ("pat", "pl", r"^(profit after tax|pat\b|net profit|earnings? after tax|eat\b|profit for the (year|period)|net income|profit loss for the (year|period))", r"%|ratio|margin|per share|growth", "first"),
     ("dividend", "pl", r"^(dividend amount|proposed dividend|dividend declared|equity dividend|dividend on equity|total dividend)", r"%|ratio|per share|payout|tax|rate", "first"),
-    ("share_cap", "bs", r"^(equity share capital|share capital|paid up capital)\b", r"%|ratio", "first"),
-    ("reserves", "bs", r"^(other equity|reserves and surplus|reserves|retained earnings)\b", r"%|ratio", "first"),
-    ("borrowings", "bs", r"^(borrowings|long term borrowings|short term borrowings|long term debt|short term debt|total debt|debt|loans? from banks|term loans?|lease liabilit)", r"%|ratio|current maturities|equity", "sum"),
+    ("share_cap", "bs", r"^(equity share capital|share capital|paid up capital|common stock|capital stock|equity capital)\b", r"%|ratio|total share|bonus", "first"),
+    ("reserves", "bs", r"^(other equity|reserves and surplus|reserves plus surplus|reserves|retained earnings)\b", r"%|ratio|total reserves", "sum"),
+    ("equity_total", "bs", r"^(total shareholders? funds|shareholders? funds|total equity|stockholders equity|shareholders equity|net worth|total stockholders equity)\b", r"%|and liabilit|ratio|minority|non controlling", "first"),
+    ("borrowings", "bs", r"^(borrowings|long term borrowings|short term borrowings|current borrowings|non current borrowings|long term debt|short term debt|current debt|total debt|debt|loans? from banks|term loans?|lease liabilit)", r"%|ratio|current maturities|equity", "sum"),
     ("total_liab", "bs", r"^(total equity and liabilities|total liabilities and equity|total liabilities and shareholders|total equity and liability|total sources)", r"%", "first"),
-    ("total_assets", "bs", r"^(total assets|total application)", r"%|non current|current assets", "first"),
-    ("net_block", "bs", r"^(property plant and equipment|net block|fixed assets|tangible assets|intangible assets|right of use|investment property)", r"%|ratio|^intangible assets under development|gross|work in progress", "sum"),
+    ("total_assets", "bs", r"^(total assets?|total application)\b", r"%|non current|current assets", "first"),
+    ("net_block", "bs", r"^(property plant and equipment|net block|net fixed assets?|fixed assets?( net block)?|tangible assets|(other )?intangible assets|right of use|investment property|net ppe)", r"%|ratio|^(other )?intangible assets under development|gross|work in progress|goodwill", "sum"),
     ("cwip", "bs", r"^(capital work in progress|cwip|intangible assets under development)", r"%", "sum"),
     ("investments", "bs", r"^(investments|non current investments|current investments)\b", r"%|income", "sum"),
-    ("receivables", "bs", r"^(trade receivables|receivables|sundry debtors|debtors)\b", r"%|days|turnover", "sum"),
+    ("receivables", "bs", r"^(trade receivables|receivables|sundry debtors|debtors|accounts receivable)\b", r"%|days|turnover", "sum"),
     ("inventory", "bs", r"^(inventories|inventory|stock in trade)\b", r"%|days|turnover", "sum"),
-    ("cash", "bs", r"^(cash and cash equivalents|cash and bank|bank balances|other bank balances|cash)\b", r"%|flow|generated|beginning|end of", "sum"),
-    ("cfo", "cf", r"(net )?cash (flow )?(generated )?(from|used in|from used in|used in from|inflow from)? ?operating activities", r"before|%", "first"),
-    ("cfi", "cf", r"(net )?cash (flow )?(generated )?(from|used in|from used in|used in from)? ?investing activities", r"%", "first"),
-    ("cff", "cf", r"(net )?cash (flow )?(generated )?(from|used in|from used in|used in from)? ?financing activities", r"%", "first"),
+    ("cash", "bs", r"^(cash and cash equivalents|cash plus cash equivalents|cash equivalents|cash and bank|bank balances|other bank balances|cash)\b", r"%|flow|generated|beginning|end of", "sum"),
+    ("cfo", "cf", r"(net )?cash (flow )?(generated )?(from|used in|from used in|used in from|inflow from)? ?operating activities|^operating cash flow|^cash flow from continuing operating", r"before|%|margin", "first"),
+    ("cfo", "cf", r"^(net )?cash (flow )?from operations\b", r"before|%|margin", "first"),  # "Cash from Operations (CFO)"
+    ("cfi", "cf", r"(net )?cash (flow )?(generated )?(from|used in|from used in|used in from)? ?investing( activities)?\b|^investing cash flow", r"%", "first"),
+    ("cff", "cf", r"(net )?cash (flow )?(generated )?(from|used in|from used in|used in from)? ?financing( activities)?\b|^financing cash flow", r"%", "first"),
     ("dividend_paid", "cf", r"^dividends?( and dividend distribution tax)? paid|^dividend paid|^dividends? \(?including", r"received|income", "first"),
 ]
+EXPENSES = ("cogs", "rm", "dep", "interest", "tax")  # positive in the model, whatever the sheet's sign convention
 # The model's required lines; the rest fall back (tax = PBT - PAT, totals from each other, zeros for absent items).
-NEED = ("revenue", "pat", "dep", "share_cap", "reserves")
+NEED = ("revenue", "pat", "dep")
 HEADS = {"pl": r"(income statement|profit and loss|statement of profit|p and l|^pl$)",
-         "bs": r"(balance sheet|statement of financial position)", "cf": r"(cash ?flow)"}
-NOT_STATEMENT = r"(analysis|vertical|horizontal|ratio|common size|growth|schedule|model|assumption|driver|valuation|dcf|scenario|sensitiv|%)"
+         "bs": r"(bal[a-z]*ce sheet|statement of financial position)", "cf": r"(cash ?flow)"}
+NOT_STATEMENT = r"(analysis|vertical|horizontal|ratio|common ?siz|dupont|growth|schedule|model|assumption|driver|valuation|dcf|scenario|sensitiv|%)"
 UNITS = ((r"\bcrores?\b|\bcr\b", 1.0), (r"\blakhs?\b|\blacs?\b", 0.01), (r"\bmillions?\b|\bmn\b|\bmio\b", 0.1),
          (r"\bbillions?\b|\bbn\b", 100.0), (r"\bthousands?\b|'000|\b000s\b", 1e-4))
 FOREIGN = r"(\busd\b|us\$|\$|\beur\b|€|\bgbp\b|£)"
+MAX_ROWS, MAX_COLS = 2000, 120  # what is read of each sheet
 _MON = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
 
 
 def norm(label):
     t = str(label).lower().replace("&", " and ").replace("’", "'")
     t = re.sub(r"[^a-z0-9%'$€£ ]+", " ", t)
-    return re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+", " ", t).strip()
+    return re.sub(r" (ann|annual)$", "", t)  # "Total Rev. Ann." style suffixes
+
+
+def _month_end(y, m):
+    return datetime(y, m, calendar.monthrange(y, m)[1])
 
 
 def year_of(v, fy_month=3):
     """A header cell -> (year-end date, forecast?) or None. forecast is True / False when the cell says, else None."""
     if isinstance(v, (datetime, date)):
-        d = v if isinstance(v, datetime) else datetime(v.year, v.month, v.day)
-        return (d, None) if 1990 <= d.year <= 2100 else None
+        # a period is its month: 30 or 31 March, or the 1st, are all the year to March (snapped to the month's end)
+        return (_month_end(v.year, v.month), None) if 1990 <= v.year <= 2100 else None
     if isinstance(v, (int, float)) and not isinstance(v, bool):
         return (datetime(int(v), fy_month, 31), None) if float(v).is_integer() and 1990 <= v <= 2100 else None
     if not isinstance(v, str):
         return None
-    t = v.strip().lower()
+    t = re.sub(r"\(?\b(restated|revised|reclassified|regrouped)\b\)?", "", v.strip().lower()).strip()
     mark = None
     m = re.search(r"(?:\s|\b|(?<=\d))(a|act|actual|audited|e|est|estimate|f|fcst|forecast|p|proj|projected|b|budget|bud)\s*$", t)
     if m:
@@ -94,15 +107,18 @@ def year_of(v, fy_month=3):
     m = re.fullmatch(r"([a-z]{3})[a-z]*[\s\-/']*(\d{2}|\d{4})", t)  # Mar-15, March 2015
     if m and m.group(1) in _MON:
         y = int(m.group(2)) if len(m.group(2)) == 4 else 2000 + int(m.group(2))
-        mo = _MON[m.group(1)]
-        return (datetime(y, mo, 30 if mo in (4, 6, 9, 11) else 28 if mo == 2 else 31), mark)
+        return (_month_end(y, _MON[m.group(1)]), mark)
     return None
 
 
 def number(v):
-    """A cell's number: floats, "1,234.5", "(1,234)" as -1234; None for blanks, dashes and text."""
+    """A cell's number: floats, "1,234.5", "(1,234)" as -1234; None for blanks, dashes and text. A figure in a cell
+    formatted as a date comes back from Excel as a date: it is turned back into the number it holds."""
     if isinstance(v, bool):
         return None
+    if isinstance(v, datetime):
+        delta = v - datetime(1899, 12, 30)
+        return delta.days + delta.seconds / 86400
     if isinstance(v, (int, float)):
         return float(v)
     if isinstance(v, str):
@@ -142,11 +158,12 @@ def _forecast_marks(rows, hr, cols):
 def _blocks(ws):
     """A sheet -> blocks: [{title, kind_hint, scale, foreign, cols {column: (date, forecast)}, rows [(label, {column: value})]}]
     A block starts at a header row of years; a heading row ("Balance Sheet") inside a sheet starts a new block."""
-    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    # statements sit near the top left; a sheet of daily prices or raw data beyond this is never one
+    rows = [list(r) for r in ws.iter_rows(max_row=MAX_ROWS, max_col=MAX_COLS, values_only=True)]
     blocks, cur, title = [], None, []
     for i, r in enumerate(rows):
-        years = {c: y for c, v in enumerate(r) if (y := year_of(v))}
-        if len(years) >= 2 and len({y[0] for y in years.values()}) == len(years):
+        years = _one_per_year(r, {c: y for c, v in enumerate(r) if (y := year_of(v))})
+        if len(years) >= 2 and _in_step(years):
             marks = _forecast_marks(rows, i, set(years))
             cols = {c: (d, marks.get(c, f)) for c, (d, f) in years.items()}
             text = " ".join(str(x) for row in [*title[-3:], r] for x in row if isinstance(x, str))
@@ -156,7 +173,7 @@ def _blocks(ws):
             blocks.append(cur)
             title = []
             continue
-        label = next((v for v in r[:(cur["first"] if cur else len(r))] if isinstance(v, str) and v.strip()), None)
+        label = next((v for v in r[:(cur["first"] if cur else len(r))] if isinstance(v, str) and len(re.findall(r"[A-Za-z]", v)) >= 2), None)
         if cur and label:
             vals = {c: n for c in cur["cols"] if c < len(r) and (n := number(r[c])) is not None}
             if vals:
@@ -167,7 +184,52 @@ def _blocks(ws):
                 blocks.append(cur)
         if not cur or not label:
             title.append(r)
-    return blocks
+    return blocks + _down_blocks(ws.title, rows)
+
+
+def _in_step(years):
+    """Year headers run left to right and end in the same month (one odd column allowed: a year-end change); figures in
+    date-formatted cells (a total shown as 2042-11-15) jump about and are no header."""
+    ds = [years[c][0] for c in sorted(years)]
+    months = [d.month for d in ds]
+    same = max(months.count(m) for m in set(months))
+    steps = [(b - a).days for a, b in zip(ds, ds[1:])]
+    even = all(80 <= x <= 100 for x in steps) or all(170 <= x <= 200 for x in steps)  # quarters or half years
+    return all(0 < x <= 3700 for x in steps) and (same >= len(ds) - 1 or even)
+
+
+def _one_per_year(r, years):
+    """One column per year end: where a year appears twice (as first published and restated), the restated column,
+    else the later one."""
+    by = {}
+    for c, (d, f) in years.items():
+        restated = bool(re.search(r"restat|revis|reclass|regroup", str(r[c]).lower()))
+        if d not in by or restated or not by[d][1]:
+            by[d] = (c, restated)
+    keep = {c for c, _ in by.values()}
+    return {c: y for c, y in years.items() if c in keep}
+
+
+def _down_blocks(title, rows):
+    """Blocks laid out the other way round: the years down the first column, a row of line labels above them."""
+    out = []
+    for i, r in enumerate(rows):
+        labels = [(c, v.strip()) for c, v in enumerate(r) if c and isinstance(v, str) and v.strip() and not year_of(v)]
+        if len(labels) < 3:
+            continue
+        run = []
+        for j in range(i + 1, len(rows)):
+            y = year_of(rows[j][0]) if rows[j] else None
+            if not y:
+                break
+            run.append((j, y))
+        if len(run) < 2:
+            continue
+        text = title + " " + " ".join(str(x) for row in rows[max(0, i - 3):i] for x in row if isinstance(x, str))
+        body = [(lb, {j: n for j, _ in run if c < len(rows[j]) and (n := number(rows[j][c])) is not None}) for c, lb in labels]
+        out.append({"title": text, "cols": dict(run), "rows": [x for x in body if x[1]], "first": 0,
+                    "scale": next((s for p, s in UNITS if re.search(p, text.lower())), None), "foreign": bool(re.search(FOREIGN, text.lower()))})
+    return out
 
 
 def _heading(label):
@@ -178,8 +240,50 @@ def _heading(label):
             and not re.search(r"activit|from|operating|investing|financing|adjustment|changes", n))
 
 
-def _match(rows, statement):
-    """{key: {column: value}} for one statement's rows, by LINES."""
+# A bare aggregate whose definition varies (gross or net): left out when the lines it would hold are there (PPE, tangible)
+AGGREGATE = {"net_block": (r"^fixed assets?$", r"^(property plant|tangible assets|net ppe|net block|fixed assets? net block|net fixed)")}
+
+
+def _parent(rows, hit, key):
+    """One row that already holds the others, when there is one: a "Total ..." line, a parent marked expandable (a
+    Screener web paste's "Borrowings -"), or a row equal to the sum of the rest. For the net block, the component
+    lines (PPE, intangibles) beat an aggregate "Fixed assets" row, whose definition varies (gross or net)."""
+    if len(hit) < 2:
+        return None
+    for h in hit:
+        lb = rows[h[0]][0]
+        if norm(lb).startswith("total ") or re.search(r"[\xa0 ][-+]\s*$", lb):
+            return [h]
+    if key in AGGREGATE:
+        agg, core = AGGREGATE[key]
+        parts = [h for h in hit if not re.search(agg, norm(rows[h[0]][0]))]
+        has_core = any(re.search(core, norm(rows[h[0]][0])) for h in parts)
+        return parts if has_core and len(parts) < len(hit) else None
+    for h in hit:
+        rest = [x for x in hit if x is not h]
+        cols = [c for c in h[1] if all(c in x[1] for x in rest)]
+        if len(cols) >= 2 and all(abs(h[1][c] - sum(x[1][c] for x in rest)) <= 0.005 * max(1.0, abs(h[1][c])) for c in cols):
+            return [h]
+    return None
+
+
+# For a label no rule matched: close spellings of these names (typos such as "Depriciation", "Total Liablity").
+CANON = {"pl": {"revenue": ("revenue from operations", "net sales", "sales"), "dep": ("depreciation", "depreciation and amortisation"),
+                "interest": ("interest", "finance costs"), "pbt": ("profit before tax", "earnings before tax"),
+                "tax": ("tax", "tax expense"), "pat": ("net profit", "profit after tax"), "other_income": ("other income",)},
+         "bs": {"share_cap": ("equity share capital", "share capital"), "reserves": ("reserves", "reserves and surplus", "other equity"),
+                "borrowings": ("borrowings", "total debt"), "total_liab": ("total liabilities", "total equity and liabilities"),
+                "total_assets": ("total assets",), "net_block": ("net block", "property plant and equipment", "fixed assets"),
+                "cwip": ("capital work in progress",), "investments": ("investments",), "receivables": ("trade receivables", "receivables"),
+                "inventory": ("inventories", "inventory"), "cash": ("cash and bank", "cash and cash equivalents")},
+         "cf": {"cfo": ("cash from operating activities",), "cfi": ("cash from investing activities",),
+                "cff": ("cash from financing activities",)}}
+CLOSE = 0.86  # difflib ratio; "depriciation" ~ "depreciation" 0.92, "total income" ~ "total assets" 0.67
+
+
+def _match(rows, statement, src=None):
+    """{key: {column: value}} for one statement's rows, by LINES, then close spellings (CANON) for keys still missing;
+    src, when given, gets {key: [labels used]}."""
     got, used = {}, set()
     for key, st, pat, excl, how in LINES:
         if st != statement or key in got:
@@ -187,32 +291,57 @@ def _match(rows, statement):
         hit = [(i, v) for i, (lb, v) in enumerate(rows) if i not in used and re.search(pat, n := norm(lb)) and not re.search(excl, n)]
         if not hit:
             continue
-        hit = hit[:1] if how == "first" else hit
+        if how == "first":
+            hit = hit[:1]
+        else:
+            hit = _parent(rows, hit, key) or hit
         used.update(i for i, _ in hit)
+        if src is not None:
+            src[key] = [rows[i][0] for i, _ in hit]
         cols = {c for _, v in hit for c in v}
         got[key] = {c: sum(v.get(c, 0.0) for _, v in hit) for c in cols}
+    for key, names in CANON.get(statement, {}).items():
+        if key in got:
+            continue
+        best = max(((difflib.SequenceMatcher(None, norm(lb), nm).ratio(), i) for i, (lb, _) in enumerate(rows) if i not in used
+                    and not re.search(r"%|ratio|growth|margin|per share", norm(lb)) for nm in names), default=(0, None))
+        if best[0] >= CLOSE:
+            used.add(best[1])
+            got[key] = dict(rows[best[1]][1])
+            if src is not None:
+                src[key] = [rows[best[1]][0] + " (close spelling)"]
     return got
 
 
-def _pick(blocks, statement):
+def _pick(blocks, statement, today=None):
     """The block that is this statement: most lines matched; a block named like an analysis / driver sheet loses to
     any other with as many lines; a block named for the statement wins ties."""
     def score(b):
-        n = len(_match(b["rows"], statement))
+        got = _match(b["rows"], statement)
+        base = got.get("revenue" if statement == "pl" else "total_assets", {})
+        if len(base) >= 2 and all(abs(v - 1) < 1e-6 or abs(v - 100) < 1e-4 for v in base.values()):
+            return (0, False, 0, False)  # a common-size sheet: every line as a share of revenue or of total assets
+        n = len(got)
+        if not any(f is not True and d <= (today or datetime.now()) for d, f in b["cols"].values()):
+            return (0, False, 0, False)  # a forecast-only block (a projected balance sheet) is never the history
+        ds = sorted(d for d, _ in b["cols"].values())
+        if len(ds) >= 2 and min((y - x).days for x, y in zip(ds, ds[1:])) < 300:
+            return (0, False, 0, False)  # quarters or half years, not the annual statements
         t = norm(b["title"])
-        return (n, not re.search(NOT_STATEMENT, t), bool(re.search(HEADS[statement], t)))
+        view = 1 if "consolidated" in t else -1 if "standalone" in t else 0  # the group's statements when a file has both
+        return (n, not re.search(NOT_STATEMENT, t), view, bool(re.search(HEADS[statement], t)))
     best = max(blocks, key=score, default=None)
     return best if best and score(best)[0] >= 2 else None
 
 
 def read(wb, name=None, today=None):
-    """A workbook without a Data Sheet -> (name, dates, rows, market) as model.parse_export builds them."""
+    """A workbook without a Data Sheet -> (name, dates, rows, market) as model.parse_export builds them, and notes."""
     today = today or datetime.now()
     blocks = [b for ws in wb.worksheets for b in _blocks(ws)]
     if not blocks:
         raise ValueError("No sheet has a row of years (FY2024, FY 23-24, 2023-24, Mar-24...) above its figures. "
                          "Upload a workbook with the statements laid out by year, or a financials export with a 'Data Sheet' tab.")
-    picked = {st: _pick(blocks, st) for st in ("pl", "bs", "cf")}
+    picked = {st: _pick(blocks, st, today) for st in ("pl", "bs", "cf")}
     missing = [w for st, w in (("pl", "a profit and loss statement"), ("bs", "a balance sheet")) if not picked[st]]
     if missing:
         raise ValueError(f"Couldn't find {' or '.join(missing)} in this workbook: no sheet has rows like revenue, "
@@ -223,15 +352,24 @@ def read(wb, name=None, today=None):
     for st, b in picked.items():
         if b:
             scale = b["scale"] if b["scale"] is not None else 1.0  # crore unless the title says otherwise
-            for k, v in _match(b["rows"], st).items():
-                lines[k] = ({c: x * scale for c, x in v.items()}, b["cols"])
+            got = _match(b["rows"], st)
+            # expenses typed as negatives (a common analyst convention): depreciation is never income, so a negative
+            # one means every expense line of this statement is shown negative
+            flip = st == "pl" and sum(got.get("dep", {}).values()) < 0
+            for k, v in got.items():
+                f = -1.0 if flip and k in EXPENSES else 1.0
+                lines[k] = ({c: x * scale * f for c, x in v.items()}, b["cols"])
     # actual years: in the P&L's columns, not marked as a forecast, ended by today
     pl_cols = picked["pl"]["cols"]
     actual = {c: d for c, (d, f) in pl_cols.items() if f is not True and d <= today}
     by_date = lambda key: {} if key not in lines else {lines[key][1][c][0]: v for c, v in lines[key][0].items() if c in lines[key][1]}  # noqa: E731
     series = {k: by_date(k) for k in lines}
-    dates = sorted(d for d in actual.values() if d in series.get("revenue", {}) and d in series.get("total_assets", {}) | series.get("total_liab", {}) | series.get("share_cap", {}))
+    # a year needs its revenue and a balance sheet with equity in it (a projected column often carries only totals)
+    dates = sorted(d for d in actual.values() if d in series.get("revenue", {})
+                   and d in series.get("share_cap", {}) | series.get("reserves", {}) | series.get("equity_total", {}))
     lost = [k for k in NEED if not any(d in series.get(k, {}) for d in dates)]
+    if not any(d in series.get(k, {}) for k in ("share_cap", "reserves", "equity_total") for d in dates):
+        lost.append("share capital and reserves (or total equity)")
     if lost:
         raise ValueError(f"Found the statements but not these lines in them: {', '.join(lost)}. "
                          f"Rows read: {', '.join(lb for lb, _ in (picked['pl']['rows'] + picked['bs']['rows'])[:40])}.")
@@ -249,6 +387,11 @@ def read(wb, name=None, today=None):
         h["tax"] = g("tax") if g("tax") is not None else h["pbt"] - h["pat"]
         h["total_assets"] = g("total_assets") or g("total_liab")
         h["total_liab"] = g("total_liab") or h["total_assets"]
+        if g("equity_total") is not None and g("reserves") is None:
+            h["reserves"] = g("equity_total") - h["share_cap"]  # only the total of shareholders' funds is given
+        eq = h["share_cap"] + h["reserves"]
+        if h["total_assets"] and abs(h["total_liab"] - h["total_assets"]) > 0.01 * h["total_assets"] and abs(h["total_liab"] + eq - h["total_assets"]) <= 0.01 * h["total_assets"]:
+            h["total_liab"] += eq  # "Total liabilities" without equity
         if h["total_assets"] is None:
             h["total_assets"] = h["total_liab"] = h["share_cap"] + h["reserves"] + h["borrowings"]
         h["other_assets"] = h["total_assets"] - h["net_block"] - h["cwip"] - h["investments"]
@@ -260,7 +403,11 @@ def read(wb, name=None, today=None):
         rm = g("rm")
         h["cogs"] = g("cogs") if g("cogs") is not None else (None if rm is None else rm - (g("inv_change") or 0.0))
         rows.append(h)
-    return (name or "Company"), dates, rows, _market(blocks, dates)
+    missing = {"borrowings": "No borrowings line in the balance sheet, so debt reads as nil",
+               "cash": "No cash line in the balance sheet, so cash reads as nil",
+               "cfo": "No cash flow from operating activities, so cash conversion can't be checked"}
+    notes = [f"{why}. Check the workbook if that's wrong." for k, why in missing.items() if not any(d in series.get(k, {}) for d in dates)]
+    return (name or "Company"), dates, rows, _market(blocks, dates), notes
 
 
 def _anywhere(blocks, key, statement, dates):

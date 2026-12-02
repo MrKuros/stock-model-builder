@@ -149,7 +149,7 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
         const entry: InputFile = { id, name: file.name, type }
         setBusy(`Reading ${file.name}…`)
         try {
-          if (!/\.(xlsx|pdf)$/i.test(file.name)) throw new Error('Choose an Excel .xlsx file or a PDF statement.')
+          if (!/\.(xlsx|xlsm|pdf)$/i.test(file.name)) throw new Error('Choose an Excel workbook (.xlsx or .xlsm) or a PDF statement.')
           if (type === 'excel') {
             if (file.size > 4 * 1024 * 1024) throw new Error('This Excel file is over 4 MB. Choose a smaller export.')
             const form = new FormData(); form.append('file', file)
@@ -284,7 +284,7 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
       <h2 id="import-h">Upload statements</h2>
       <ol className="import-progress" aria-label="Import progress"><li className={!source ? 'current' : 'complete'}>Add files</li><li className={source ? 'current' : ''}>Check import</li><li>Open company</li></ol>
       <label className={`drop ${files.length ? 'compact' : ''}${over ? ' is-over' : ''}`} aria-busy={!!busy} onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); void readFiles([...e.dataTransfer.files]) }}>
-        <input ref={input} type="file" multiple accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr" disabled={!!busy} onChange={e => { void readFiles([...e.target.files ?? []]); e.target.value = '' }} />
+        <input ref={input} type="file" multiple accept=".pdf,.xlsx,.xlsm,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr" disabled={!!busy} onChange={e => { void readFiles([...e.target.files ?? []]); e.target.value = '' }} />
         <strong>{reading ? 'Reading your files…' : busy || (files.length ? 'Add more PDF or Excel files' : 'Drop PDF or Excel files here')}</strong>{!busy && <span>or <u className="btn">Choose files</u></span>}
       </label>
       <p className="small muted">Annual statement PDFs (scans too, up to 60 MB) or an Excel workbook, a financials export or your own model with the statements laid out by year (up to 4 MB). Add both if you have them; we read the figures and ask only about what needs attention.</p>

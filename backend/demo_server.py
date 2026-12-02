@@ -37,6 +37,8 @@ MAX_UPLOAD = 4 * 1024 * 1024  # fits Vercel's standard request limit with multip
 MAX_BODY = MAX_UPLOAD + 128 * 1024
 MAX_JSON = 1024 * 1024
 MAX_EXPANDED = 32 * 1024 * 1024
+# an analyst's model can carry a sheet of daily prices; the reader looks only at each sheet's top-left (workbook.MAX_ROWS)
+SHEET_ROWS, SHEET_COLS = 50_000, 1024
 
 
 class BodyLimit:
@@ -415,13 +417,13 @@ def _parse(data, name=None):
                         tag = element.tag.rsplit("}", 1)[-1]
                         if tag == "dimension" and element.get("ref"):
                             _, _, col, row = range_boundaries(element.get("ref"))
-                            if col is None or row is None or col > 256 or row > 2048:
+                            if col is None or row is None or col > SHEET_COLS or row > SHEET_ROWS:
                                 raise HTTPException(413, "The workbook has too many rows or columns for the demo.")
-                        elif tag == "row" and int(element.get("r", "0")) > 2048:
+                        elif tag == "row" and int(element.get("r", "0")) > SHEET_ROWS:
                             raise HTTPException(413, "The workbook has too many rows for the demo.")
                         elif tag == "c" and element.get("r"):
                             row, col = coordinate_to_tuple(element.get("r"))
-                            if row > 2048 or col > 256:
+                            if row > SHEET_ROWS or col > SHEET_COLS:
                                 raise HTTPException(413, "The workbook has too many rows or columns for the demo.")
                         element.clear()
         co = model.parse_export(io.BytesIO(data), name=name)
@@ -433,14 +435,14 @@ def _parse(data, name=None):
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception:
-        raise HTTPException(422, "Couldn't read that workbook. Upload a financials .xlsx with a 'Data Sheet' tab.")
+        raise HTTPException(422, "Couldn't read that workbook. Upload an Excel .xlsx or .xlsm file.")
 
 
 @app.post("/api/parse")
 async def parse(file: UploadFile):
     try:
-        if not (file.filename or "").lower().endswith(".xlsx"):
-            raise HTTPException(422, "Upload a financials .xlsx workbook: a financials export, or your own model with the statements laid out by year.")
+        if not (file.filename or "").lower().endswith((".xlsx", ".xlsm")):  # .xlsm: only stored values are read, never macros
+            raise HTTPException(422, "Upload an Excel workbook (.xlsx or .xlsm): a financials export, or your own model with the statements laid out by year.")
         data = await file.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "That workbook is over 4 MB. Use a smaller financials export.")

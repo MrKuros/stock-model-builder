@@ -128,6 +128,43 @@ class Workbooks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "row of years"):
             read(wb)
 
+    def test_a_pasted_export_sheet_under_another_name(self):
+        """A financials export's Data Sheet copied into a model as "Raw Data" is read by the export's own rules."""
+        from backend.sample import fake_export
+        buf = io.BytesIO()
+        fake_export(buf)
+        buf.seek(0)
+        wb = openpyxl.load_workbook(buf)
+        wb["Data Sheet"].title = "Raw Data Test"
+        wb.create_sheet("DCF").append(["Particulars", "FY2026E", "FY2027E"])
+        co = read(wb)
+        self.assertEqual(co["name"], "Test Industries Ltd")
+        self.assertEqual(len(co["hist"]), 10)
+        self.assertIsNotNone(co.get("quarters"))
+
+    def test_a_missing_usual_line_is_said(self):
+        wb = openpyxl.Workbook()
+        sheet(wb.active, "Income Statement", YEARS_AE, PL)
+        sheet(wb.create_sheet("Balance Sheet"), "Balance Sheet", YEARS_AE, {k: v for k, v in BS.items() if "Borrowings" not in k})
+        co = read(wb)
+        self.assertTrue(any("No borrowings line" in c for c in model.data_checks(co)), model.data_checks(co))
+
+    def test_real_companies_in_every_layout(self):
+        """Ten companies' real statements (tests/fixtures/statements.json) in each analyst layout of
+        tests/workbook_layouts.py: every model line, every year, within 0.5%."""
+        from tests import workbook_layouts as L
+        for lname, make in L.LAYOUTS.items():
+            for sym in L.DATA:
+                with self.subTest(layout=lname, company=sym):
+                    co = read(make(sym), sym)
+                    ys = L.years(sym)
+                    self.assertEqual(len(co["hist"]), len(ys), model.labels(co["dates"]))
+                    for y, h in zip(ys, co["hist"]):
+                        for k, want in L.expected(y).items():
+                            if want is not None:
+                                self.assertIsNotNone(h.get(k), k)
+                                self.assertLessEqual(abs(h[k] - want), max(0.05, 0.005 * abs(want)), (k, h[k], want))
+
 
 if __name__ == "__main__":
     unittest.main()

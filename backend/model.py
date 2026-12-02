@@ -109,6 +109,20 @@ LAYOUT = [  # (label, key, kind); kind "head" = section title, None key = blank 
 
 # ---------- parsing ----------
 
+def _export_sheet(wb):
+    """A financials export's Data Sheet pasted into a workbook under another name ("Raw Data", "Screener data"): a
+    sheet whose first column has the PROFIT & LOSS and BALANCE SHEET sections, each with a Report Date row."""
+    for ws in wb.worksheets:
+        heads = set()
+        for r in ws.iter_rows(max_row=300, max_col=1, values_only=True):
+            if r and isinstance(r[0], str):
+                t = r[0].strip().upper()
+                heads |= {h for h in ("PROFIT & LOSS", "BALANCE SHEET", "REPORT DATE") if t.startswith(h)}
+        if len(heads) == 3:
+            return ws
+    return None
+
+
 def _sections(ws):
     sec, out = None, {}
     for row in ws.iter_rows(values_only=True):
@@ -167,13 +181,16 @@ def parse_export(file, name=None):
     except Exception as e:
         raise ValueError(f"Could not open this file as an .xlsx workbook ({e}). "
                          "Upload a 10-year financials Excel export with a 'Data Sheet' tab.") from e
-    if "Data Sheet" not in wb.sheetnames:
+    ws = wb["Data Sheet"] if "Data Sheet" in wb.sheetnames else _export_sheet(wb)
+    if ws is None:
         from backend import workbook
-        name, dates, rows, market = workbook.read(wb, name)
-        return _company(name, dates, rows, market, None)
-    ws = wb["Data Sheet"]
+        name, dates, rows, market, notes = workbook.read(wb, name)
+        co = _company(name, dates, rows, market, None)
+        if notes:
+            co["import_notes"] = notes  # shown with the data checks when the workbook is imported
+        return co
     name = next((r[1] for r in ws.iter_rows(max_row=5, values_only=True)
-                 if isinstance(r[0], str) and r[0].strip().upper() == "COMPANY NAME"), None) or "Company"
+                 if isinstance(r[0], str) and r[0].strip().upper() == "COMPANY NAME"), None) or name or "Company"
     s = _sections(ws)
     pl, bs = _by_date(s.get("pl"), PL, "PROFIT & LOSS"), _by_date(s.get("bs"), BS, "BALANCE SHEET")
     cf = _by_date(s.get("cf"), CF, "CASH FLOW", blank=None) if s.get("cf") else {}
@@ -315,7 +332,7 @@ def _market(ws, cols, dates):
 
 def data_checks(co):
     """Sanity checks on the parsed historicals; returns list of warning strings."""
-    issues = []
+    issues = list(co.get("import_notes") or [])
     for d, h in zip(co["dates"], co["hist"]):
         for what, diff in (
             ("assets - liabilities", h["total_assets"] - h["total_liab"]),
