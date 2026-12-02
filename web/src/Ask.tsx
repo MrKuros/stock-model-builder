@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Checks, useAi } from './Sources'
+import { AttachReport, Checks, useAi } from './Sources'
 import { inputName } from './Model'
 import { path } from './Draft'
 import { Next, PageHead, Sheet } from './Shell'
@@ -77,6 +77,10 @@ export default function AskPage({ parsed, doc, setDoc, slug }: Props) {
         answer={!doc.reports.length ? <>No documents attached yet, so there is nothing to ask.</>
           : <>{doc.reports.length} document{doc.reports.length > 1 ? 's' : ''}, {pages.toLocaleString('en-IN')} pages searchable
             {ai && !ai.available && !ai.ask ? ' (AI off: keyword search only)' : ''}.{list.length ? ` ${ok} of ${list.length} question${list.length > 1 ? 's' : ''} answered.` : ''}</>} />
+      {!doc.reports.length && <section className="blk first" aria-labelledby="ask-att-h">
+        <h2 id="ask-att-h">Attach a document</h2>
+        <AttachReport years={parsed.years} ai={ai} onReports={f => setDoc(d => ({ ...d, reports: f(d.reports) }))} />
+      </section>}
       {doc.reports.length > 0 && <section className="blk first" aria-labelledby="ask-h">
         <h2 id="ask-h" className="sr">Ask a question</h2>
         <AskBox parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} answers={answers} onOpen={setOpen} suggest />
@@ -91,10 +95,9 @@ export default function AskPage({ parsed, doc, setDoc, slug }: Props) {
           </details></li>)}</ul>
       </section>}
       <PageText cite={open} onClose={() => setOpen(null)} />
-      <Next lead={doc.reports.length ? 'More documents widen what can be answered: transcripts for guidance, annual reports for policy and segments.'
-        : 'Attach an annual report, call transcript or investor presentation to ask questions of it.'}>
-        <a className={doc.reports.length ? 'btn' : 'primary'} href={href('documents', 'add')}>Attach documents</a>
-      </Next>
+      {doc.reports.length > 0 && <Next lead="More documents widen what can be answered: transcripts for guidance, annual reports for policy and segments.">
+        <a className="btn" href={href('documents', 'add')}>Attach documents</a>
+      </Next>}
     </>
   )
 }
@@ -270,6 +273,7 @@ export const openAsk = () => window.dispatchEvent(new Event('ask:open'))
  * stay while you move between pages. Every question asked is on the Ask the filings page. */
 export function AskDock({ parsed, doc, setDoc, slug }: Props) {
   const href = useHref()
+  const ai = useAi()
   const answers = useAnswers(slug)
   const [open, setOpen] = useState(false)
   const [cite, setCite] = useState<Cite | null>(null)
@@ -303,8 +307,11 @@ export function AskDock({ parsed, doc, setDoc, slug }: Props) {
           <p className="small muted">Answers come only from {doc.reports.length === 1 ? 'the attached document' : `the ${doc.reports.length} attached documents`}, with page citations checked by rules. Answers never change the model.</p>
           <AskBox parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} answers={answers} onOpen={setCite} suggest />
           {n > 0 && <p className="small"><a href={href('ask', 'asked')} onClick={() => setOpen(false)}>All {n} question{n === 1 ? '' : 's'} asked</a></p>}
-        </> : <p className="small">Attach an annual report, call transcript or investor presentation to ask questions of it.{' '}
-          <a href={href('documents', 'add')} onClick={() => setOpen(false)}>Attach documents</a></p>}
+        </> : <>
+          <p className="small">No documents yet. Attach the annual report, a call transcript or an investor presentation and ask about it straight away.
+            A company imported from a PDF has that PDF here already.</p>
+          <AttachReport years={parsed.years} ai={ai} onReports={f => setDoc(d => ({ ...d, reports: f(d.reports) }))} />
+        </>}
       </section>
       <PageText cite={cite} onClose={() => setCite(null)} />
     </>

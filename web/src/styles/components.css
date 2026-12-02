@@ -86,7 +86,7 @@ tr.total th, tr.total td { font-weight: 600; border-top: 1px solid var(--ink-3);
 tbody tr:hover th, tbody tr:hover td { background: var(--hover); }
 .q-table abbr { text-decoration: none; }
 /* annual-report notes (3.3): reported figures, .src-notes { margin-top: 4px; }
-.ar-year select { font: inherit; font-size: 13px; padding: 2px 4px; border: 1px solid var(--ink-3); border-radius: var(--r); min-height: 32px; background: var(--ground); color: var(--ink); }
+.ar-year select:not(.sel) { font: inherit; font-size: 13px; padding: 2px 4px; border: 1px solid var(--ink-3); border-radius: var(--r); min-height: 32px; background: var(--ground); color: var(--ink); }
 .ar-year { font-size: 13px; }
 .ar-topics { border: 0; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
 .ar-topics legend { padding: 0; margin-bottom: 2px; font-weight: 600; }

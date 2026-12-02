@@ -89,6 +89,10 @@ def check_notebook_and_documents(browser, url, slug, report, public=False):
     wait_for('manual research notes saved', lambda: (current(browser, slug) or {}).get('notes', {}).get('user:research', {}).get('text') == notes)
     browser.navigate(f'{url}/c/{slug}/note')
     wait_for('manual research notes restored after deep reload', lambda: browser.script('return document.querySelector("#analyst-note")?.value === arguments[0]', notes))
+    # with nothing attached, the floating panel offers the attach control itself rather than a link away
+    browser.click('.ask-fab')
+    wait_for('attach from the empty Ask panel', lambda: browser.script("return !document.querySelector('.ask-dock').hidden && !!document.querySelector('.ask-dock input[type=file][accept=\".pdf,application/pdf\"]')"))
+    browser.click('.ask-x')
     open_page(browser, url, slug, 'documents')
     browser.keys('.attach input[type=file][accept=".pdf,application/pdf"]', str(report))
     wait_for('PDF browser extraction and attachment', lambda: browser.script('return document.body.innerText.includes("Attached management.pdf (1 pages)")'), seconds=40)

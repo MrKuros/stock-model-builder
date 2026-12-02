@@ -558,12 +558,12 @@ export function AttachReport({ years, ai, onReports }: {
     <>
       <div className="prop-ask">
         <label className="ar-year">Document{' '}
-          <select value={kind} onChange={e => setKind(e.target.value as DocKind)} disabled={!!busy}>
+          <select className="sel" value={kind} onChange={e => setKind(e.target.value as DocKind)} disabled={!!busy}>
             {Object.entries(DOC_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
         <label className="ar-year">{kind === 'annual' ? 'Year' : 'Latest year it follows'}{' '}
-          <select value={year} onChange={e => setYear(e.target.value)} disabled={!!busy}>
+          <select className="sel" value={year} onChange={e => setYear(e.target.value)} disabled={!!busy}>
             {[...years].reverse().map(y => <option key={y}>{y}</option>)}
           </select>
         </label>
