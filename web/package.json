@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node test_kpis.mjs && node test_ui.mjs && node test_review.mjs && node test_demo_api.mjs && node test_pdf_financials.mjs && node test_deal_paste.mjs",
+    "test": "node tests/test_kpis.mjs && node tests/test_ui.mjs && node tests/test_review.mjs && node tests/test_demo_api.mjs && node tests/test_pdf_financials.mjs && node tests/test_deal_paste.mjs",
     "build": "tsc --noEmit && vite build",
     "build:demo": "tsc --noEmit && vite build --mode demo"
   },

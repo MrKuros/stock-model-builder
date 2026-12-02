@@ -10,3 +10,4 @@ web/dist-demo
 .env.*
 **/__pycache__
 *.log
+exports

@@ -16,7 +16,7 @@ uv sync --quiet
 git config core.hooksPath .githooks 2>/dev/null || true  # pre-commit runs the tests
 if [ "${1:-}" = test ]; then
   shift
-  exec uv run python -u test_model.py "$@"
+  exec uv run python -u -m tests.test_model "$@"
 fi
 need npm "Install Node.js 20+."
 [ -d web/node_modules ] || (cd web && npm ci --silent)
@@ -24,11 +24,11 @@ need npm "Install Node.js 20+."
 case "${1:-}" in
   browser)
     (cd web && npm run build --silent)
-    exec uv run python -u test_browser.py
+    exec uv run python -u -m tests.test_browser
     ;;
   dev)
     trap 'kill 0' EXIT
-    uv run uvicorn server:app --port "$PORT" --reload &
+    uv run uvicorn backend.server:app --port "$PORT" --reload &
     (cd web && npm run dev)
     ;;
   *)
@@ -37,6 +37,6 @@ case "${1:-}" in
       (cd web && npm run build --silent)
     fi
     echo "Open http://127.0.0.1:$PORT"
-    exec uv run uvicorn server:app --port "$PORT"
+    exec uv run uvicorn backend.server:app --port "$PORT"
     ;;
 esac

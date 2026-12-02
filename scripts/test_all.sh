@@ -14,12 +14,12 @@ run() {  # name, command...
   else echo "FAIL $name"; tail -n 40 "$LOGS/$name.log" | sed 's/^/     /'; fail=1; fi
 }
 run web bash -c 'cd web && npx tsc --noEmit -p . && npm test && npm run build'
-run pdf_ai "$PY" pdf_ai.py
-run yahoo "$PY" yahoo.py
+run pdf_ai "$PY" -m backend.pdf_ai
+run yahoo "$PY" -m backend.yahoo
 for t in test_deals test_lbo test_merger test_scores test_sotp test_qoe test_risk test_fund test_montecarlo test_deal_sheets \
          test_model test_demo test_guidance test_lender_ai test_lender_tracking test_browser test_hosted_workstation \
          test_pdf_ocr_browser test_import_workflow test_demo_browser; do
-  run "$t" "$PY" -u "$t.py"
+  run "$t" "$PY" -u -m "tests.$t"
 done
 [ $fail = 0 ] && echo "all suites passed"
 exit $fail

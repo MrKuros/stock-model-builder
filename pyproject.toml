@@ -1,6 +1,7 @@
 [project]
 name = "stock-model-builder"
 version = "0.1.0"
+description = "Three-statement models, DCF and deal analyses for Indian listed companies, with an Excel export of live formulas."
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.143.1",

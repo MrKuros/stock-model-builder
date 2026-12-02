@@ -2,5 +2,5 @@
 # Block commits that break the engine, the Python/Excel parity check, or the front-end type check.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-uv run python test_model.py
+uv run python -m tests.test_model
 (cd web && npm test && npx --no-install tsc --noEmit)

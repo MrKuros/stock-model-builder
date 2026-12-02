@@ -11,10 +11,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / '.deploy' / 'vercel-demo'
-MODULES = ('demo_server.py', 'server.py', 'model.py', 'lender.py', 'ai.py', 'pdf_ai.py',
-           'sources.py', 'guidance.py', 'test_model.py', 'pyproject.toml', 'uv.lock',
-           # deal and fund analyses (docs/DEALS_PLAN.md)
-           'deals.py', 'deal_sheets.py', 'lbo.py', 'merger.py', 'sotp.py', 'qoe.py', 'scores.py', 'risk.py', 'fund.py', 'montecarlo.py', 'yahoo.py')
+FILES = ('pyproject.toml', 'uv.lock')  # plus the backend package, which holds only app code
 
 
 def prepare():
@@ -30,8 +27,9 @@ def prepare():
     env = {**os.environ, 'VITE_DEMO_API_URL': '', 'VITE_DEMO': '1'}
     env.pop('VERCEL', None)  # This build intentionally uses a same-origin API.
     subprocess.run(['npm', 'run', 'build:demo'], cwd=ROOT / 'web', env=env, check=True)
-    for name in MODULES:
+    for name in FILES:
         shutil.copy2(ROOT / name, DEST / name)
+    shutil.copytree(ROOT / 'backend', DEST / 'backend', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     shutil.copytree(ROOT / 'web' / 'dist-demo', DEST / 'public')
     with (DEST / 'pyproject.toml').open('a') as manifest:
         manifest.write('\n[tool.vercel]\nentrypoint = "app:app"\n')
@@ -39,7 +37,7 @@ def prepare():
     (DEST / '.python-version').write_text('3.13\n')
     (DEST / 'app.py').write_text(
         '\"\"\"Same-origin demo; assets are served by Vercel CDN.\"\"\"\n'
-        'from fastapi import HTTPException\nfrom fastapi.responses import HTMLResponse\nfrom demo_server import app\n'
+        'from fastapi import HTTPException\nfrom fastapi.responses import HTMLResponse\nfrom backend.demo_server import app\n'
         f'INDEX_HTML = {index!r}\n'
         '@app.get("/")\ndef home():\n    return HTMLResponse(INDEX_HTML)\n'
         '@app.get("/{path:path}")\ndef frontend(path: str):\n'

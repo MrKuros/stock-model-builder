@@ -15,7 +15,7 @@ web/.vercel/
 /.env
 /.env.*
 !/.env.example
-tests/
+/exports/
 *.traineddata
 
 # private notes: kept on disk, not published

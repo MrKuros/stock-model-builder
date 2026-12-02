@@ -1,20 +1,22 @@
 # Stock Model Builder
 
+[![tests](https://github.com/MrKuros/stock-model-builder/actions/workflows/tests.yml/badge.svg)](https://github.com/MrKuros/stock-model-builder/actions/workflows/tests.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Open an Indian listed company and get a research note: CMP against DCF fair value (bear, base, bull), what the market implies (reverse DCF), ten years of fundamentals, sensitivity, forensic red flags and a written thesis. Behind it sit a three-statement model you can steer and an Excel export with live formulas. It runs locally as a web app with a page for every part, and the browser can install it to open in its own window.
 
 Numbers come from fixed rules. Words come from an AI command you choose, and every number in them is checked against the model before they are saved. It is analysis, not a recommendation: no price targets, no buy/sell calls.
 
-The screenshots below show the interface before the November 20 redesign. The current design is documented in [docs/DESIGN.md](docs/DESIGN.md).
+Screenshots of the sample company ("Test Industries Ltd", synthetic numbers):
 
-![Summary: TCS at CMP Rs 2,461 is above bull-case fair value; market-implied revenue CAGR 13.5% vs 5.8% in the base case](docs/screenshots/summary.png)
+![Summary: CMP Rs 1,600 against bear, base and bull fair values of Rs 900, 1,097 and 1,329, with the market-implied revenue CAGR against the base case](docs/screenshots/summary.png)
 
 <table>
 <tr>
-<td><img src="docs/screenshots/forecast.png" alt="Forecast: revenue growth edited in place, with the effect bar showing base-case fair value before and after, vs CMP, and Undo" /></td>
-<td><img src="docs/screenshots/valuation-dark.png" alt="Valuation in dark mode: CMP vs bear, base and bull fair value, WACC × terminal growth and revenue growth × EBITDA margin sensitivity" /></td>
+<td><img src="docs/screenshots/forecast.png" alt="Forecast: the drivers by tier, each editable in place, with the effect on fair value" /></td>
+<td><img src="docs/screenshots/valuation-dark.png" alt="DCF valuation in dark mode: CMP against fair value and the WACC × terminal growth and revenue growth × EBITDA margin sensitivity grids" /></td>
 </tr>
 <tr>
-<td colspan="2"><img src="docs/screenshots/landing.png" alt="Coverage: CMP against the bear–bull fair-value range for every company on one log scale, with implied growth and red flags" /></td>
+<td colspan="2"><img src="docs/screenshots/landing.png" alt="Coverage: each company's CMP against its bear–bull fair-value range on one log scale, with implied growth, red flags and latest results" /></td>
 </tr>
 </table>
 
@@ -101,7 +103,7 @@ After any change that moves fair value, a bar under the company bar shows fair v
 
 **AI proposes, rules check, you approve.** Numbers come from fixed rules; anything an AI reads is a proposal with its source, and once approved it is saved, so recalculating and exporting never call a model.
 
-- **One engine:** `model.py` computes everything the dashboard shows.
+- **One engine:** `backend/model.py` computes everything the dashboard shows.
 - **The Excel export is checked against that engine.** The test suite recalculates the exported workbook in LibreOffice and compares every projected cell, in all three scenarios, with the Python results.
 - **The checks are real:** they were run on 15 real Excel exports (TCS, JSW Steel, Tata Motors, Bharti Airtel, Coal India, Sun Pharma, Adani Ports, and others), and the lender template on HDFC Bank, ICICI Bank, Kotak Mahindra Bank and Bajaj Finance's filings (FY2025 advances, NII, PAT and GNPA match the banks' published standalone results).
 - **A pre-commit hook** runs the tests and the TypeScript type check before every commit.
@@ -140,22 +142,41 @@ Lender AI drafts use loan growth, NIM on average total assets, credit cost on av
 | UI | React 18 + TypeScript + Vite, with hand-drawn SVG charts and no UI or chart libraries |
 | Tests | Plain-assert self-check (fast, Excel and live suites), plus LibreOffice headless for Excel recalculation |
 
+
+## Project layout
+
 ```
-model.py          parse, checks, defaults, projection, ratios, one-offs, valuation, Excel export
-server.py         API + local model library and watchlist
-lender.py         banks and NBFCs: lender years, defaults, projection, residual income, forensic rules, Excel
-sources.py        NSE client: search, quote, results filings, reports; polite, allow-listed, cached
-ai.py             LLM_CMD calls, PDF page text and picking, quote and number checks
-test_model.py     self-check incl. Excel parity
-web/src/          App (routing, autosave, tab sync, keys), Shell (rail, company bar, switcher, dialogs, scale), Workspace, Home + Watch (Coverage), Portfolio, Add, Fetch, Peers, Tracking, Summary, Note (research note), Fundamentals (Financials), Statements,
-                  Model (Forecast), Valuation (Valuation, Reverse DCF), Lender (lender pages), Risks, Documents, Ruler, Draft, Chart, Sources, Term (glossary), route
+backend/                Python: the engine and the API
+  model.py              parse, checks, defaults, three-statement projection, ratios, one-offs, DCF, Excel export
+  lender.py             banks and NBFCs: lender template, residual income, forensic rules, Excel
+  deals.py              deal analyses: comps, precedents, football field (with lbo, merger, sotp, qoe, scores)
+  deal_sheets.py        the Merger, Sum of the parts, Quality of earnings and Credit Excel sheets
+  risk.py, fund.py,     market risk (volatility, beta, VaR), fund returns, Monte Carlo
+  montecarlo.py
+  guidance.py           management guidance against reported results
+  sources.py            NSE/BSE client: search, quote, results filings, reports (polite, allow-listed, cached)
+  yahoo.py              Yahoo Finance: prices, quotes, peers and merger targets by ticker
+  ai.py, pdf_ai.py      LLM_CMD and Groq calls, PDF page text, quote and number checks
+  sample.py             the sample company ("Test Industries Ltd")
+  server.py             local app: API, model library, watchlist, serves web/dist
+  demo_server.py        hosted app: stateless API (no library; the browser keeps the models)
+web/                    React 18 + TypeScript + Vite front end
+  src/                  pages (Summary, Valuation, Forecast, Deals...), ui/ components, styles/
+  tests/                front-end unit tests (npm --prefix web test)
+tests/                  Python suites, incl. Excel parity under LibreOffice and real-browser runs
+scripts/                test_all.sh (every suite, as CI runs it), prepare_vercel_demo.py (hosted build)
+data/                   public filings used as test fixtures
+docs/                   design, plans and hosting notes
+run.sh                  start the app, or run the tests
 ```
+
+Run one suite with `uv run python -m tests.test_model` (any `tests.test_*`), or all of them with `scripts/test_all.sh`; GitHub Actions runs the same script on every push.
 
 ## Design notes
 
 - **Professional research workspace:** [the design plan](docs/DESIGN.md) defines the hierarchy, palette, typography, responsive layouts and validation. Coverage shows the review workload; Summary leads with CMP and scenario fair values.
-- **Typography:** IBM Plex Sans for the interface and research text, IBM Plex Mono for tabular figures, Archivo for page titles. System fallbacks keep the app usable offline.
-- **Colour carries provenance:** amber for CMP, cobalt for the model, red for a lit rule, green for a passed check, slate for reported history. Light and dark text palettes pass contrast checks.
+- **Typography:** Aptos or Segoe UI Variable where installed, Inter otherwise, with tabular figures; a fixed type scale separates page titles, section heads, labels and numbers.
+- **Colour carries provenance:** a spreadsheet-like palette (grid greys, Excel green for actions) in light and dark; amber for CMP and market prices, blue for the model's values and inputs, red for a lit rule, green for a passed check. Text palettes pass contrast checks.
 - **Numbers** use Indian digit grouping (1,23,456), with negatives in brackets.
 - **Navigation:** a rail with the company switcher and each company's pages in three groups (Analysis, Model, Data); on a phone, a top bar and the four most used pages along the bottom with All pages beside them. Every page opens with what it is for and its answer line, and ends with its next step; every navigation item is a real link.
 - **Terminology:** standard sell-side/buy-side usage (CMP, fair value, bear/base/bull, FCFF, WACC, TG, EV, CAGR, YoY, ROCE, P/E, pp, Rs cr); each abbreviation carries its definition on hover and focus from one glossary map.

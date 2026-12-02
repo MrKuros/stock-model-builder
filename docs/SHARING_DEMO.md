@@ -97,9 +97,9 @@ replace the saved library.
 - `web/src/demo-documents.ts`: lazy PDF.js extraction, IndexedDB, keyword search,
   original page text and source-text forwarding for checks.
 - `web/src/BrowserPeers.tsx`: uploaded-company relative comparison.
-- `demo_server.py`: stateless calculation/source-check endpoints; no personal
+- `backend/demo_server.py`: stateless calculation/source-check endpoints; no personal
   library reads/writes, CLI AI, network fetching or scheduler lifecycle.
-- `scripts/prepare_vercel_demo.py`: allowlisted FastAPI/CDN deployment package
+- `scripts/prepare_vercel_demo.py`: FastAPI/CDN deployment package (the backend package, the lockfile and the built front end)
   under ignored `.deploy/vercel-demo/`, including deep-link HTML fallback.
 
 ```bash
@@ -121,9 +121,9 @@ as an alternative API host, but require frontend same-origin routing/proxy setup
 npm --prefix web test
 npm --prefix web run build:demo
 npm --prefix web run build
-.venv/bin/python -u test_demo.py
-.venv/bin/python -u test_hosted_workstation.py
-DEMO_PUBLIC_URL=https://stock-model-statement-lab.vercel.app .venv/bin/python -u test_hosted_workstation.py
+.venv/bin/python -u -m tests.test_demo
+.venv/bin/python -u -m tests.test_hosted_workstation
+DEMO_PUBLIC_URL=https://stock-model-statement-lab.vercel.app .venv/bin/python -u -m tests.test_hosted_workstation
 ```
 
 The browser test uses synthetic industrial/lender workbooks and a one-page PDF
@@ -132,7 +132,7 @@ keyboard, checks autosave/deep reload and formula Excel, writes/reopens research
 notes, attaches/searches a PDF and opens its page, checks mobile overflow, then
 compares an uploaded peer and exports portfolio holdings through the actual
 native download link. It does not use personal saved models or real providers.
-`test_demo_browser.py` is now a compatibility entry point for this full test.
+`tests/test_demo_browser.py` is now a compatibility entry point for this full test.
 Screenshots in `/tmp/stock-workstation-review/` are temporary synthetic artifacts.
 
 Nine backend tests cover stateless calculations, full model metadata, filings,
@@ -147,7 +147,7 @@ acceptance session has not yet been recorded.
 
 ## Unified import workflow verification
 
-`test_import_workflow.py` covers real annual PDF → automatic source-backed extraction
+`tests/test_import_workflow.py` covers real annual PDF → automatic source-backed extraction
 → unresolved-value checks → full workstation → deep reload → formula Excel,
 plus Excel/PDF batches, corrupt-file recovery, reporting-basis separation and
 mobile upload/review layouts. The real Jio PDFs are local test fixtures only;
