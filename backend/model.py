@@ -158,15 +158,19 @@ def _by_date(rows, mapping, section, blank=0.0):
     return out
 
 
-def parse_export(file):
-    """file: path or file-like of a 10-year financials Excel export (a 'Data Sheet' tab)."""
+def parse_export(file, name=None):
+    """file: path or file-like of a 10-year financials Excel export (a 'Data Sheet' tab), or any workbook with the
+    statements laid out by year (an analyst's own model: backend/workbook.py). name: the company's name when the file
+    doesn't give one (its file name)."""
     try:
         wb = openpyxl.load_workbook(file, data_only=True, read_only=True)
     except Exception as e:
         raise ValueError(f"Could not open this file as an .xlsx workbook ({e}). "
                          "Upload a 10-year financials Excel export with a 'Data Sheet' tab.") from e
     if "Data Sheet" not in wb.sheetnames:
-        raise ValueError("No 'Data Sheet' tab. Upload a 10-year financials Excel export that has one.")
+        from backend import workbook
+        name, dates, rows, market = workbook.read(wb, name)
+        return _company(name, dates, rows, market, None)
     ws = wb["Data Sheet"]
     name = next((r[1] for r in ws.iter_rows(max_row=5, values_only=True)
                  if isinstance(r[0], str) and r[0].strip().upper() == "COMPANY NAME"), None) or "Company"
@@ -187,9 +191,13 @@ def parse_export(file):
         c = cg.get(d) or {}
         h["cogs"] = None if c.get("rm") is None else c["rm"] - (c["inv_change"] or 0.0)
         rows.append(h)
+    return _company(name, dates, rows, _market(ws, s["pl"]["report date"], dates), _quarters(s.get("q")))
+
+
+def _company(name, dates, rows, market, quarters):
+    """Reported lines by year -> the company: derived lines, and a bank or NBFC to the lender template."""
     hist = _derive(rows)
-    co = {"name": str(name), "dates": dates, "hist": hist, "market": _market(ws, s["pl"]["report date"], dates),
-          "quarters": _quarters(s.get("q"))}
+    co = {"name": str(name), "dates": dates, "hist": hist, "market": market, "quarters": quarters}
     try:
         _not_lender(hist)
     except Lender:

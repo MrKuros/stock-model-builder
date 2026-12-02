@@ -1,0 +1,133 @@
+"""An analyst's own workbook (no Data Sheet) is read by rules: statements found by their lines, years from the header,
+forecast columns left out, units from the title, split lines added up. Synthetic workbooks in several layouts.
+Run: uv run python -m tests.test_workbook"""
+import io
+import unittest
+from datetime import datetime
+
+import openpyxl
+
+from backend import model, workbook
+
+# three reported years and two forecasts of one company, Rs crore
+PL = {"Revenue from Operations (Net)": [1000, 1100, 1250, 1400, 1550], "Cost of Materials Consumed": [400, 440, 500, 560, 620],
+      "Employee Benefits Expense": [100, 110, 120, 130, 140], "Other Expenses": [250, 270, 300, 330, 360],
+      "EBITDA": [250, 280, 330, 380, 430], "Depreciation and Amortisation Expense": [40, 44, 50, 55, 60],
+      "Finance Costs": [20, 18, 15, 12, 10], "Other Income": [10, 12, 15, 15, 15],
+      "Profit Before Tax": [200, 230, 280, 328, 375], "Tax Expense": [50, 58, 70, 82, 94],
+      "Profit After Tax": [150, 172, 210, 246, 281]}
+BS = {"Property, Plant and Equipment": [500, 520, 560, 600, 640], "Capital Work-in-Progress": [20, 30, 10, 0, 0],
+      "Intangible Assets": [30, 28, 26, 24, 22], "Non-current Investments": [50, 60, 70, 70, 70],
+      "Inventories": [150, 165, 190, 210, 230], "Trade Receivables": [120, 130, 150, 170, 190],
+      "Cash and Cash Equivalents": [30, 40, 60, 90, 120], "Other Bank Balances": [10, 10, 10, 10, 10],
+      "Other Current Assets": [40, 47, 54, 60, 66], "Total Assets": [950, 1030, 1130, 1234, 1348],
+      "Equity Share Capital": [20, 20, 20, 20, 20], "Other Equity": [500, 620, 770, 950, 1150],
+      "Long-term Borrowings": [150, 120, 90, 60, 30], "Short-term Borrowings": [80, 70, 60, 50, 40],
+      "Trade Payables": [120, 130, 125, 100, 70], "Other Current Liabilities": [80, 70, 65, 54, 38],
+      "Total Equity and Liabilities": [950, 1030, 1130, 1234, 1348]}
+CF = {"Profit Before Tax": [200, 230, 280, 328, 375], "Cash flow from operating activities": [None] * 5,
+      "Net Cash Generated from Operating Activities": [180, 210, 250, 290, 330],
+      "Purchase of Property, Plant and Equipment": [-60, -70, -80, -90, -95],
+      "Net Cash Used in Investing Activities": [-70, -80, -90, -95, -100],
+      "Dividend Paid": [-30, -35, -40, -45, -50], "Net Cash Used in Financing Activities": [-100, -120, -140, -165, -200]}
+YEARS_AE = ["FY 20-21 A", "FY 21-22 A", "FY 22-23 A", "FY 23-24 E", "FY 24-25 E"]
+
+
+def sheet(ws, title, head, lines, scale=1.0, first=0):
+    ws.append([title])
+    ws.append(["Particulars", "Comment", *head])
+    for label, vals in lines.items():
+        ws.append([label, None, *[None if v is None else v * scale for v in vals]])
+
+
+def read(wb, name="Test Co"):
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return model.parse_export(buf, name=name)
+
+
+class Workbooks(unittest.TestCase):
+    def check(self, co, years=("FY2021", "FY2022", "FY2023")):
+        self.assertEqual(model.labels(co["dates"]), list(years))
+        h = co["hist"][-1]
+        self.assertAlmostEqual(h["revenue"], 1250)
+        self.assertAlmostEqual(h["pat"], 210)
+        self.assertAlmostEqual(h["borrowings"], 150)  # long + short term
+        self.assertAlmostEqual(h["cash"], 70)  # cash + other bank balances
+        self.assertAlmostEqual(h["net_block"], 586)  # PPE + intangibles
+        self.assertAlmostEqual(h["total_assets"], 1130)
+        self.assertAlmostEqual(h["other_liab"], 1130 - 20 - 770 - 150)
+        self.assertAlmostEqual(h["cfo"], 250)
+        self.assertAlmostEqual(h["dividend"], 40)  # paid, as no declared dividend is given
+        self.assertAlmostEqual(h["ebitda"], 280 + 15 + 50 - 15)  # PBT + interest + D&A - other income
+        self.assertEqual(model.data_checks(co), [])
+
+    def test_separate_sheets_with_actual_and_forecast_columns_and_decoys(self):
+        """One sheet per statement, A / E columns; a vertical-analysis sheet (percentages of revenue, same labels) and a
+        revenue driver sheet must not be taken for the P&L."""
+        wb = openpyxl.Workbook()
+        wb.active.title = "Assumptions"
+        sheet(wb.active, "Assumptions", YEARS_AE, {"Revenue growth": [None, .1, .14, .12, .11]})
+        sheet(wb.create_sheet("Vertical Analysis_IS"), "Common size", YEARS_AE, {k: [x / v0 for x, v0 in zip(v, PL["Revenue from Operations (Net)"])] for k, v in PL.items()})
+        sheet(wb.create_sheet("Income Statement"), "Income Statement (INR in Crores)", YEARS_AE, PL)
+        sheet(wb.create_sheet("Balance Sheet"), "Balance Sheet (INR in Crores)", YEARS_AE, BS)
+        sheet(wb.create_sheet("Cash Flow"), "Cash Flow Statement (INR in Crores)", YEARS_AE, CF)
+        self.check(read(wb))
+
+    def test_one_sheet_in_lakhs_with_date_headers_and_a_forecast_row(self):
+        """All three statements on one sheet under their own headings, figures in Rs lakh, year-end dates as headers,
+        "Actual" / "Forecast" in the row above, and a year not yet ended."""
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Financials"
+        dates = [datetime(2021 + i, 3, 31) for i in range(5)]
+        ws.append(["Model of Test Co (Rs in lakhs)"])
+        ws.append(["", "", "Actual", None, None, "Forecast", None])
+        ws.append(["Particulars", "Notes", *dates])
+        for title, lines in (("Statement of Profit and Loss", PL), ("Balance Sheet", BS), ("Cash Flow Statement", CF)):
+            ws.append([title])
+            for label, vals in lines.items():
+                ws.append([label, None, *[None if v is None else v * 100 for v in vals]])
+        self.check(read(wb))
+
+    def test_fiscal_year_spellings_and_no_markers(self):
+        """FY2021 / 2021-22 / Mar-23 style headers without A or E: years after today are forecasts all the same."""
+        for head in (["FY2021", "FY2022", "FY2023", "FY2028", "FY2029"], ["2020-21", "2021-22", "2022-23", "2027-28", "2028-29"],
+                     ["Mar-21", "Mar-22", "Mar-23", "Mar-28", "Mar-29"], [2021, 2022, 2023, 2028, 2029]):
+            wb = openpyxl.Workbook()
+            sheet(wb.active, "P&L (Rs crore)", head, PL)
+            sheet(wb.create_sheet("BS"), "Balance sheet (Rs crore)", head, BS)
+            sheet(wb.create_sheet("CF"), "Cash flows (Rs crore)", head, CF)
+            with self.subTest(head=head[0]):
+                self.check(read(wb))
+
+    def test_year_header_spellings(self):
+        y = lambda v: workbook.year_of(v)  # noqa: E731
+        self.assertEqual(y("FY 14-15 A"), (datetime(2015, 3, 31), False))
+        self.assertEqual(y("FY 21-22E"), (datetime(2022, 3, 31), True))
+        self.assertEqual(y("FY2019P"), (datetime(2019, 3, 31), True))
+        self.assertEqual(y("2014-2015"), (datetime(2015, 3, 31), None))
+        self.assertEqual(y("Dec-19"), (datetime(2019, 12, 31), None))
+        self.assertIsNone(y("Particulars"))
+        self.assertIsNone(y("12.5"))
+        self.assertEqual(workbook.number("(1,234.5)"), -1234.5)
+
+    def test_refusals_say_what_is_missing(self):
+        wb = openpyxl.Workbook()
+        sheet(wb.active, "Income Statement (USD millions)", YEARS_AE, PL)
+        sheet(wb.create_sheet("Balance Sheet"), "Balance Sheet (USD millions)", YEARS_AE, BS)
+        with self.assertRaisesRegex(ValueError, "Indian rupees"):
+            read(wb)
+        wb = openpyxl.Workbook()
+        sheet(wb.active, "Income Statement", YEARS_AE, PL)
+        with self.assertRaisesRegex(ValueError, "balance sheet"):
+            read(wb)
+        wb = openpyxl.Workbook()
+        wb.active.append(["Some notes", "no years here"])
+        with self.assertRaisesRegex(ValueError, "row of years"):
+            read(wb)
+
+
+if __name__ == "__main__":
+    unittest.main()

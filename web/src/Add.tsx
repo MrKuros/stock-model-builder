@@ -300,7 +300,7 @@ export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first
       let p: Parsed
       try { p = await api<Parsed>('/api/parse', { method: 'POST', body }) } catch (e) {
         const msg = (e as Error).message
-        setError(<>{/data sheet/i.test(msg) ? `This isn’t a 10-year financials Excel export: “${f.name}” has no “Data Sheet” tab.` : msg}{' '}
+        setError(<>{msg}{' '}
           <button type="button" className="link" onClick={() => file.current?.click()}>Choose another file</button></>)
         return
       }
@@ -335,7 +335,7 @@ export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first
         {!first && building}
         <section className="pane" id="upload" aria-labelledby="up-h" tabIndex={-1}>
           <h2 id="up-h">Upload an Excel export</h2>
-          <p className="small">A 10-year financials Excel export with a <b>Data Sheet</b> tab. Useful for companies NSE filings don’t cover, or for years before FY2019.</p>
+          <p className="small">A 10-year financials Excel export, or your own model with the statements laid out by year (actual years are read; forecast columns marked E are left out). Useful for companies NSE filings don’t cover, or for years before FY2019.</p>
           <label className={`drop${over ? ' is-over' : ''}`} aria-busy={!!busy}
             onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
             onDrop={e => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files[0]) }}>

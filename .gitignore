@@ -21,3 +21,4 @@ web/.vercel/
 # private notes: kept on disk, not published
 /handoff/
 /obsidian/
+/docs/*.xlsx

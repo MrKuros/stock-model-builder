@@ -42,7 +42,7 @@ portfolio, autosave, restore copies and mobile navigation are also restored.
   `.xlsx` financials exports (up to 4 MiB), or both in one picker. PDF-only imports
   extract figures automatically and ask only about unresolved values before
   model creation; a pre-existing model or Excel file is not required. Scanned pages use automatic browser OCR (English).
-  Arbitrary spreadsheets still need the supported Data Sheet layout, or a PDF.
+  Other workbooks are read when their statements are laid out by year (an analyst's own model); see `backend/workbook.py`.
 - Reporting basis, company, annual dates and printed units are detected when possible.
   Only unidentified reporting details need a choice; all values remain inspectable.
   Consolidated normally describes the group; standalone describes the entity and

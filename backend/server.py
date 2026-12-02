@@ -706,13 +706,22 @@ def _company_payload(co, excluded=(), filings=(), notes=None):
     }
 
 
+def upload_name(filename):
+    """A company name from an uploaded file's name ("Relaxo Footwears model (2).xlsx" -> "Relaxo Footwears"), for a
+    workbook that doesn't name the company itself."""
+    stem = re.sub(r"\.(xlsx|xlsm|xls)$", "", Path(filename or "").name, flags=re.I)
+    stem = re.sub(r"(\s*\(\d+\))+$|[_-]+", " ", stem)
+    stem = re.sub(r"\b(financial )?(model|financials|statements|workbook|final|v\d+)\b", " ", stem, flags=re.I)
+    return " ".join(stem.split())[:120] or None
+
+
 @app.post("/api/parse")
 async def parse(file: UploadFile):
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "That file is over 5 MB. An Excel export is usually under 100 KB.")
     try:
-        co = model.parse_export(io.BytesIO(data))
+        co = model.parse_export(io.BytesIO(data), name=upload_name(file.filename))
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception:  # corrupt / not an xlsx

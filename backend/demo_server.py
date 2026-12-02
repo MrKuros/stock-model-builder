@@ -398,7 +398,7 @@ def import_financials(req: FinancialImportRequest):
         raise HTTPException(422, str(exc))
 
 
-def _parse(data):
+def _parse(data, name=None):
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as workbook:
             members = workbook.infolist()
@@ -424,7 +424,7 @@ def _parse(data):
                             if row > 2048 or col > 256:
                                 raise HTTPException(413, "The workbook has too many rows or columns for the demo.")
                         element.clear()
-        co = model.parse_export(io.BytesIO(data))
+        co = model.parse_export(io.BytesIO(data), name=name)
         if len(co["hist"]) > 30:
             raise HTTPException(422, "The demo accepts up to 30 reported years.")
         return server._company_payload(co)
@@ -440,11 +440,11 @@ def _parse(data):
 async def parse(file: UploadFile):
     try:
         if not (file.filename or "").lower().endswith(".xlsx"):
-            raise HTTPException(422, "Upload a financials .xlsx workbook with a 'Data Sheet' tab.")
+            raise HTTPException(422, "Upload a financials .xlsx workbook: a financials export, or your own model with the statements laid out by year.")
         data = await file.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "That workbook is over 4 MB. Use a smaller financials export.")
-        return await run_in_threadpool(_parse, data)
+        return await run_in_threadpool(_parse, data, server.upload_name(file.filename))
     finally:
         await file.close()
 
