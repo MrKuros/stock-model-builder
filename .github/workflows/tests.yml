@@ -30,8 +30,8 @@ jobs:
       - run: npm ci
         working-directory: web
 
-      # LibreOffice recalculates the exported workbooks for the Excel parity checks; poppler reads the test PDFs
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-calc poppler-utils
+      # LibreOffice recalculates the exported workbooks for the Excel parity checks; poppler, OpenJPEG and qpdf build the test PDFs
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-calc poppler-utils libopenjp2-tools qpdf
 
       # the runner ships Chrome and a matching chromedriver; the browser tests look for "chromium"
       - name: Chromium and chromedriver on PATH

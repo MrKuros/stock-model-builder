@@ -228,7 +228,9 @@ def check_deals(browser, url, slug, public=False):
         lines.append(f"{day:%Y-%m-%d},{price:.2f},{nifty:.2f}")
         day += timedelta(days=1)
     open_page(browser, url, slug, 'market')
-    browser.script("document.querySelector('details.fold summary').click()")
+    # the paste box's own fold, once Market risk has drawn (not a fold left over from the page before)
+    wait_for('market risk page', lambda: browser.script("return !!document.querySelector('#rk-in-h') && !!document.querySelector('textarea.paste')"))
+    browser.script("document.querySelector('textarea.paste').closest('details').open = true")
     browser.script("const t = document.querySelector('textarea.paste'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, arguments[0]); t.dispatchEvent(new Event('input', {bubbles: true}))", 'Date,Close,Nifty\n' + '\n'.join(lines))
     browser.click_text('Use these prices')
     last = (day - timedelta(days=1)).strftime('%Y-%m-%d')  # the pasted prices' last day: not the fetched ones' result
