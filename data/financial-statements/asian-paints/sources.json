@@ -1,0 +1,17 @@
+{
+  "downloaded_on": "2026-12-01",
+  "documents": [
+    {
+      "file": "Asian-Paints-Consolidated-Financial-Statements-FY2025-26.pdf",
+      "source": "https://static.asianpaints.com/content/dam/annual-report-2526/pdf/Consolidated.pdf",
+      "bytes": 1405701,
+      "sha256": "a9aea6fba0851f2f3e821eb7fe919a7912b13e5e9758eb6b29165b1d0b55869d"
+    },
+    {
+      "file": "Asian-Paints-Standalone-Financial-Statements-FY2025-26.pdf",
+      "source": "https://static.asianpaints.com/content/dam/annual-report-2526/pdf/Standalone.pdf",
+      "bytes": 1230807,
+      "sha256": "48d0f76974ab1a1a3caca9c033fb5d35484674a267ce46e6a4cfd71a68c9caf4"
+    }
+  ]
+}

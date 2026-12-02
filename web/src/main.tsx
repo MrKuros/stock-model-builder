@@ -1,5 +1,11 @@
 import { createRoot } from 'react-dom/client'
-import App from './App'
-import './styles.css'
+import './styles/index.css'
+import HostedNotice from './HostedNotice'
 
-createRoot(document.getElementById('root')!).render(<App />)
+if (import.meta.env.VITE_DEMO === '1') {
+  const { installDemoApi } = await import('./demo-api')
+  installDemoApi()
+}
+const { default: App } = await import('./App')
+
+createRoot(document.getElementById('root')!).render(<>{import.meta.env.VITE_DEMO === '1' && <HostedNotice />}<App /></>)

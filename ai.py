@@ -1,5 +1,6 @@
 """Reading and judging with a language model, provider-neutral and with no SDK: the shell command in LLM_CMD gets
-the prompt on stdin and prints the reply on stdout. model.py never imports this module. Nothing returned here
+the prompt on stdin and prints the reply on stdout; without LLM_CMD, a GROQ_API_KEY sends it to Groq's API (the
+hosted site). model.py never imports this module. Nothing returned here
 becomes a number by itself: callers turn it into a proposal that rules check and the user approves."""
 import json
 import math
@@ -12,6 +13,7 @@ import tempfile
 import unicodedata
 from datetime import date
 
+import pdf_ai
 from model import OPINIONS, _cr  # Rs crore with Indian grouping (ai may use model; model never imports ai)
 
 TIMEOUT = 180  # seconds per call
@@ -27,8 +29,14 @@ def available():
 
 
 def llm(prompt: str) -> str:
-    """One call: run LLM_CMD with the prompt on stdin, return its stdout."""
+    """One call: run LLM_CMD with the prompt on stdin, return its stdout. Without LLM_CMD but with GROQ_API_KEY,
+    one Groq chat call (available() stays LLM_CMD only, so the local app's AI features don't switch on with it)."""
     cmd = os.environ.get("LLM_CMD", "").strip()
+    if not cmd and os.environ.get("GROQ_API_KEY"):
+        try:
+            return pdf_ai.chat([{"role": "user", "content": prompt}])
+        except RuntimeError as e:
+            raise LLMError(str(e)) from None
     if not cmd:
         raise LLMError(NOT_SET)
     try:
@@ -761,7 +769,8 @@ ASSUME_WORDS = (("guidance", 3), ("outlook", 3), ("order book", 3), ("going forw
                 ("demand", 2), ("pricing", 2), ("price increase", 2), ("utilisation", 2), ("utilization", 2),
                 ("target", 2), ("double-digit", 2), ("double digit", 2), ("deal wins", 2), ("pipeline", 2),
                 ("payout", 2), ("tax rate", 2), ("deleverag", 2), ("we expect", 2), ("growth", 1), ("expect", 1),
-                ("working capital", 1), ("dividend", 1), ("debt", 1))
+                ("working capital", 1), ("dividend", 1), ("debt", 1), ("net interest margin", 3), ("credit cost", 3),
+                ("loan growth", 3), ("cost-to-income", 3), ("capital adequacy", 2), ("cet1", 2))
 ASSUME_PAGES, ASSUME_PER_DOC = 8, 2  # ponytail: 8 pages in all (~16k tokens), at least the 2 best of each document
 
 
@@ -792,7 +801,18 @@ def assume_prompt(name, years, rows, pages):
     table = "\n".join(f"- {r['key']} ({r['label']}; unit {_pct_unit(r['kind'])}): "
                       + ", ".join(f"{y} {v:.1f}" for y, v in r["hist"]) + f"; rule default {r['default']:.1f}" for r in rows)
     text = "\n\n".join(f"=== {lb} ({title}) PAGE {n} ===\n{t[:MAX_PAGE_CHARS]}" for lb, title, n, t in pages)
-    return (f"You set the forecast assumptions for {name}, an Indian listed company, for {years[0]} to {years[1]}. "
+    bank = any(r["key"] == "nim" for r in rows)
+    basis = ("This is a bank/NBFC lender model: NIM means NII divided by average TOTAL assets, not interest-earning assets. "
+             "Fee & other income is also divided by average total assets. Credit cost means provisions divided by average advances. "
+             "Use a document value only when its quoted denominator matches this definition; otherwise return history. "
+             "For credit cost and cost-to-income, lower is the better scenario. CET1 floor is a chosen capital constraint, not a predicted reported ratio. "
+             if bank else "")
+    example = {"drivers": [{"key": "adv_growth" if bank else "growth", "from": "documents",
+                            "base": {"start": 12.0, "end": 10.0}, "bull": {"start": 14.0, "end": 12.0},
+                            "bear": {"start": 8.0, "end": None}, "reasoning": "...", "doc": "D1", "page": 12,
+                            "quote": "...", "outside_history": None},
+                           {"key": "cost_income" if bank else "dso", "from": "history"}]}
+    return (basis + f"You set the forecast assumptions for {name}, an Indian listed company, for {years[0]} to {years[1]}. "
             f"Its drivers, each with its reported history and the default a fixed rule gives:\n{table}\n\n"
             f"Pages from its documents (only these were read):\n{text}\n\n"
             "For EVERY driver above give a base, bull and bear case, each {\"start\": first year, \"end\": last year or "
@@ -805,9 +825,7 @@ def assume_prompt(name, years, rows, pages):
             "by the quote. Reasoning: one or two sentences; every number in it must be in the driver list above or "
             "inside your quote (a figure from elsewhere on the page is rejected), written as it appears there. "
             "Bear must be no better than base and bull no worse. Don't say whether to buy or sell.\n"
-            'Answer as a JSON object: {"drivers": [{"key": "growth", "from": "documents", "base": {"start": 12.0, '
-            '"end": 10.0}, "bull": {"start": 14.0, "end": 12.0}, "bear": {"start": 8.0, "end": null}, "reasoning": '
-            '"...", "doc": "D1", "page": 12, "quote": "...", "outside_history": null}, {"key": "dso", "from": "history"}]}.')
+            f"Answer as a JSON object: {json.dumps(example)}.")
 
 
 def _assume_shape(keys):
@@ -837,6 +855,11 @@ BOUNDS = {"growth": (-0.5, 1.0), "ebitda_margin": (-0.5, 0.8), "oi_pct": (0.0, 0
           "int_rate": (0.0, 0.3), "tax_rate": (0.0, 0.5), "mi_pct": (-0.5, 0.5), "payout": (0.0, 1.0),
           "capex_pct": (0.0, 1.0), "dso": (0.0, 365.0), "cogs_pct": (0.0, 1.0), "dio": (0.0, 365.0),
           "dpo": (0.0, 365.0), "oca_pct": (0.0, 1.0), "ol_pct": (0.0, 1.0)}
+LENDER_BOUNDS = {"adv_growth": (-0.5, 1.0), "nim": (0.0, 0.2), "oi_pct": (0.0, 0.2),
+                 "cost_income": (0.0, 1.5), "credit_cost": (-0.1, 0.3), "tax_rate": (0.0, 0.5),
+                 "payout": (0.0, 1.0), "adv_assets": (0.01, 1.0), "rwa_density": (0.01, 3.0),
+                 "cet1_min": (0.01, 0.5)}
+LENDER_DIRECTION = {"adv_growth": 1, "nim": 1, "oi_pct": 1, "cost_income": -1, "credit_cost": -1, "tax_rate": -1}
 DEBT_MAX = 1.0  # planned borrowing change a year: at most 1x last year's revenue or borrowings, whichever is larger
 HIST_SLACK = {"pct": 0.005, "days": 2.0}  # "inside history" allows half a point or two days past the extremes
 # bull is better than base, base than bear: +1 = higher is better, -1 = lower is better; others have no clear direction
@@ -879,7 +902,7 @@ def assumption_checks(key, kind, value, bad, source, outside, reasoning, ctx):
                        "detail": f"Within ± {fmt(lim)} a year (the larger of revenue and borrowings)." if not out
                        else f"{fmt(out[0])} is more than the company's revenue or borrowings in a year."})
     else:
-        lo, hi = BOUNDS[key]
+        lo, hi = (LENDER_BOUNDS if ctx.get("lender") else BOUNDS)[key]
         out = [v for v in vals if not lo <= v <= hi]
         checks.append({"name": "Plausible", "pass": not out,
                        "detail": f"Inside {fmt(lo)} to {fmt(hi)}." if not out else f"{fmt(out[0])} is outside {fmt(lo)} to {fmt(hi)}."})
@@ -900,7 +923,24 @@ def assumption_checks(key, kind, value, bad, source, outside, reasoning, ctx):
                        + (f"the cited reason: {why[:200]}" if why and cited and holds
                           else f"the quote doesn't state {fmt(far[0])}, so it fails." if why and cited
                           else "no cited reason given, so it fails.")})
-    d = DIRECTION.get(key)
+    if ctx.get("lender") and key in ("nim", "oi_pct", "credit_cost"):
+        q = norm(raw_quote)
+        denominator = (r"\b(?:average|avg)\s+total\s+assets\b" if key != "credit_cost"
+                       else r"\b(?:average|avg)\s+(?:gross\s+)?(?:advances|loans?)\b")
+        wrong_basis = r"\b(?:interest[ -]?earning assets|ending assets|closing assets)\b" if key != "credit_cost" else r"\b(?:total assets|ending advances|closing advances)\b"
+        metric = {"nim": r"\b(?:nim|net interest margin)\b", "oi_pct": r"\b(?:fee|other income)\b",
+                  "credit_cost": r"\bcredit cost\b"}[key]
+        statements = re.split(r"[;!?\n]|\.(?=\s|$)", q)
+        basis = any(re.search(metric, piece) and re.search(denominator, piece) for piece in statements) and not re.search(wrong_basis, q)
+        checks.append({"name": "Lender denominator matches", "pass": basis,
+                       "detail": "The quote identifies the model's average balance denominator." if basis else
+                       "Quote the average total-assets basis (NIM/fee income), or average advances basis (credit cost); a management ratio on another base cannot be used."})
+    if ctx.get("lender") and key == "cet1_min":
+        floor = bool(re.search(r"\b(?:floor|minimum|target|at least)\b", norm(raw_quote)))
+        checks.append({"name": "Capital floor is a policy", "pass": floor,
+                       "detail": "The source describes a capital constraint or target." if floor else
+                       "A reported capital ratio alone is not a forecast capital floor; quote the policy or target."})
+    d = (LENDER_DIRECTION if ctx.get("lender") else DIRECTION).get(key)
     if d is None:
         checks.append({"name": "Bear ≤ base ≤ bull", "pass": None, "detail": "No clear better direction for this driver."})
     else:
@@ -919,6 +959,9 @@ def assumption_checks(key, kind, value, bad, source, outside, reasoning, ctx):
     checks.append(numbers_check(reasoning, ctx["given"], source.get("quote")))
     checks.append(wording_check(reasoning, outside))
     proj = ctx.get("project")
+    if ctx.get("lender") and key == "payout" and not proj and not ctx.get("consistency_pending"):
+        checks.append({"name": "Payout vs capital", "pass": False,
+                       "detail": "The proposed base set could not be projected, so capital coverage cannot be verified."})
     if key in ("capex_pct", "payout") and proj:
         year, rows = proj
         r0 = rows[0]
@@ -928,6 +971,13 @@ def assumption_checks(key, kind, value, bad, source, outside, reasoning, ctx):
                            "detail": f"{year} capex {_cr(r0['capex'])} against depreciation {_cr(r0['dep'])}"
                            + (" while revenue grows." if r0["revenue"] > ctx["revenue"] else ".")
                            + ("" if ok else f" Under {CAPEX_DEP:.0%} of depreciation: the plant would shrink while sales rise.")})
+        elif ctx.get("lender"):
+            need = sum(r.get("raised") or 0.0 for r in rows)
+            dividends = sum(r.get("dividend") or 0.0 for r in rows)
+            ok = need < 0.5 or dividends < 0.5
+            checks.append({"name": "Payout vs capital", "pass": ok,
+                           "detail": "No dividends alongside required capital issuance in the base case." if ok else
+                           f"The base case raises {_cr(need)} to meet its capital floor while paying {_cr(dividends)} dividends; review payout and capital needs."})
         else:
             need = sum(r.get("revolver") or 0.0 for r in rows)
             checks.append({"name": "Payout vs cash", "pass": need < 0.5,
@@ -960,6 +1010,8 @@ def thesis_prompt(name, facts, cites):
     """facts {key: text} (the app's numbers, written as shown); cites {id: {what, file, page, quote}} (approved quotes)."""
     f = "\n".join(f"- {k}: {t}" for k, t in facts.items())
     c = "\n".join(f'- {i}: {x["what"]} {x["file"]}, page {x["page"]}: "{x["quote"]}"' for i, x in cites.items())
+    if "lender_model" in facts:
+        return _lender_thesis_prompt(name, f, c)
     return (f"You write a short equity research note on {name}, an Indian listed company, in the register of a sell-side "
             "or buy-side analyst. Every number is already computed by the app's rules; your job is to read them and judge "
             "what matters: what CMP implies (reverse DCF) against the base case and track record, what fair value hinges "
@@ -1007,6 +1059,33 @@ def thesis_prompt(name, facts, cites):
             ' "bull_trigger": "under 300 characters: what would lift fair value toward or past CMP",\n'
             ' "bear_trigger": "under 300 characters: what would lower it",\n'
             ' "what_to_watch": [1 to 4 strings under 200 characters: monitorables for the next results or filings]}')
+
+
+
+def _lender_thesis_prompt(name, facts, cites):
+    return (f"Write a concise equity research note on {name}, a standalone Indian bank/NBFC. "
+            "This is a lender valued by residual income on book equity. Use Ke, RoA, RoE, NIM, credit cost, CET1, "
+            "capital issuance, justified P/B and market-implied RoE. Do not describe an FCFF DCF, WACC, EV/EBITDA "
+            "or implied revenue growth. Deposits and borrowing are funding/raw material. NIM is on average total assets. "
+            "Subsidiaries are not separately valued.\n\n"
+            f"FACTS (key: computed text):\n{facts}\n\nCITATIONS (approved page quotes):\n{cites or '(none)'}\n\n"
+            "Rules: use only these facts and approved quotations. Every number must appear in the facts or in a quote "
+            "you cite, with rounding allowed; never calculate new ratios, differences or sums. Every thesis point and risk "
+            "must cite its own supporting fact keys or citation ids in refs; its numbers must come from those refs "
+            "(CMP and fair values excepted). If no documents were approved, rely on computed facts and acknowledge that limit. "
+            "Compare market-implied RoE with the base steady-state RoE and reported profitability. Discuss loan growth, "
+            "asset quality, cost efficiency, capital needs and valuation assumptions as supported by the facts. State that "
+            "Ke is a chosen model input. Rank risks High, Medium, Low using the rule checks. Mention auditors only for a "
+            "modified opinion or a change. With trk_ and was_ facts, devote one thesis point to the newly reported variance. "
+            "Each of the three thesis points must make a different judgement; do not merely repeat CMP or the value range. "
+            "Never write buy, sell, target price, recommend, accumulate, outperform, underperform, never, always or ever. "
+            "Analysis only. Use standard lender terminology and Rs cr as printed in facts.\n\n"
+            'Return JSON: {"headline":"under 160 characters: implied expectations vs base case",'
+            '"thesis":[exactly 3 {"head":"under 90 characters","text":"under 650 characters","refs":["fact key or citation id"]}],'
+            '"priced_in":"under 450 characters: market-implied RoE vs base and reported returns",'
+            '"risks":[1 to 4 {"text":"under 350 characters","refs":["fact key or citation id"]}],'
+            '"bull_trigger":"under 300 characters","bear_trigger":"under 300 characters",'
+            '"what_to_watch":[1 to 4 strings under 200 characters]}.')
 
 
 def _points(v, key, n):

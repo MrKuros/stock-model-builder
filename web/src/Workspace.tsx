@@ -5,21 +5,29 @@ import ModelView, { UPGRADED, inputName, type Upgrade } from './Model'
 import Summary from './Summary'
 import RisksPage from './Risks'
 import Documents from './Documents'
-import AskPage from './Ask'
+import AskPage, { AskDock } from './Ask'
+import { CompsValuation, FootballPage, PrecedentsPage } from './Deals'
+import { LboPage, LenderNA } from './Lbo'
+import { MergerPage } from './Merger'
+import { QualityPage } from './Quality'
+import { QoePage, SotpPage } from './Sotp'
+import { RiskPage } from './Risk'
+import { MonteCarloPage, TearSheetPage } from './Outputs'
 import Fundamentals from './Fundamentals'
 import StatementsPage from './Statements'
 import ValuationPage, { PricedIn } from './Valuation'
 import { PeersSection, peerWords } from './Peers'
-import { LenderFinancials, LenderImpliedPage, LenderNote, LenderValuationPage, isLender, lenderOf } from './Lender'
-import { BottomBar, CHECK, Confirm, DL, Next, PageHead, PhoneTop, Rail, Scale, Sheet, Verdict, openFinder, slugOf, type Here, type RailNote } from './Shell'
+import BrowserPeers from './BrowserPeers'
+import { LenderFinancials, LenderImpliedPage, LenderValuationPage, isLender, lenderOf } from './Lender'
+import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, type Here, type MenuItem, type RailNote } from './Shell'
 import { ago, pendingMerge, streamFetch } from './Fetch'
-import { Accuracy, Changed, QuarterCard, latestScored, quarterWords, unreviewed } from './Tracking'
+import { Accuracy, Changed, QuarterCard, ResultsReview, latestScored, quarterWords, unreviewed } from './Tracking'
 import { path } from './Draft'
 import { HrefCtx, PAGES, REPORTED, STATEMENTS, pathOf, placed, type Href, type Page, type Route } from './route'
 import type { SaveState } from './App'
 import { T } from './Term'
 import {
-  NAMES, api, capOf, clock, fy, money, qfy, defaultPaths, flat, fmt, gap, groupKeys, isAnnual, postJson, rs, seed, sevCounts, verdict, when, SCENARIOS,
+  NAMES, api, clock, fy, signed, qfy, defaultPaths, flat, fmt, gap, groupKeys, isAnnual, postJson, rs, seed, sevCounts, verdict, when, SCENARIOS,
   type Company, type Kind, type Filing, type ModelDoc, type ModelSummary, type Parsed, type Projection, type Proposal, type Scenario,
 } from './lib'
 
@@ -53,6 +61,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   const { n, scenarios, valuation, filings, notes, flag_notes, assumption_sources, excluded_years } = doc
   const peers = doc.peers ?? null
   const track = doc.track ?? []
+  const deals = doc.deals ?? null
   const slug = route.slug!
   const ai = useAi()
   // any change to what the numbers come from puts the note back to draft; an input changed without a new source
@@ -88,7 +97,8 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     setEffect(null)
     setDocRaw(d => ({ ...d, ...e.undo }))
   }
-  const [projection, setProjection] = useState<Projection | null>(null)
+  const [projection, setProjection] = useState<{ data: Projection; signature: string } | null>(null)
+  const projectionSignature = JSON.stringify({ company, scenarios, n, valuation, filings, notes, flag_notes, assumption_sources, excluded_years, peers, track, deals })
   const [error, setError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [sheet, setSheet] = useState(false)
@@ -97,11 +107,11 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   useEffect(() => {
     const ctl = new AbortController()
     // the words' sources go too: they don't move a number, only the note's inputs hash (stale words)
-    api<Projection>('/api/project', postJson({ company, scenarios, n, valuation, filings, notes, flag_notes, assumption_sources, excluded_years, peers, track }, ctl.signal))
-      .then(p => { setProjection(p); setError(null) })
+    api<Projection>('/api/project', postJson({ company, scenarios, n, valuation, filings, notes, flag_notes, assumption_sources, excluded_years, peers, track, deals }, ctl.signal))
+      .then(p => { if (!ctl.signal.aborted) { setProjection({ data: p, signature: projectionSignature }); setError(null) } })
       .catch(e => { if (e.name !== 'AbortError') { setProjection(null); setError(e.message) } })
     return () => ctl.abort()
-  }, [company, scenarios, n, valuation, filings, notes, flag_notes, assumption_sources, excluded_years, peers, track])
+  }, [projectionSignature]) // eslint-disable-line react-hooks/exhaustive-deps -- the same inputs as a new object (the doc normalised on open) must not ask twice
 
   // A filing attached or removed changes the history (payables, leases, cash-flow capex) and so the defaults; like
   // excluding a year, it never changes the assumptions by itself. The upgraded defaults are offered in one click.
@@ -170,13 +180,14 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   }
 
   // ---- Check for new results: today's price, then any results filed since; never changes an assumption ----
-  const sym = company.source?.symbol ?? null
+  const sym = company.source?.symbol || null
   const [chk, setChk] = useState<Check>({ state: 'idle', msg: null })
   const chkCtl = useRef<AbortController | null>(null)
   useEffect(() => () => chkCtl.current?.abort(), [])
   const href: Href = (page, anchor = '', sub = '') => pathOf(slug, page, sub, route.version, anchor)
   const check = async () => {
     if (!sym) {
+      if (import.meta.env.VITE_DEMO === '1') { setChk({ state: 'done', msg: <>This model uses your uploaded statements. <a href="/add#upload">Add a newer PDF or Excel file</a> to review updated financials. Live exchange checks are not connected.</> }); return }
       setChk({ state: 'done', msg: <>{shortName(company.name)} came from an Excel export, so there’s no NSE symbol to check. Add newer years from a newer export on <a href={href('documents')}>Documents</a>.</> })
       return
     }
@@ -241,23 +252,22 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   const exportXlsx = async () => {
     setExporting(true)
     try {
-      const res = await fetch('/api/export', postJson({ company, scenarios, active: doc.active, n, valuation, filings, notes, peers }))
+      const res = await fetch('/api/export', postJson({ company, scenarios, active: doc.active, n, valuation, filings, notes, peers, deals }))
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? 'Export failed. Try again.')
       const url = URL.createObjectURL(await res.blob())
       const link = Object.assign(document.createElement('a'), { href: url, download: `${company.name} model.xlsx` })
       link.click()
-      URL.revokeObjectURL(url)
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
     } catch (e) { setError((e as Error).message) } finally { setExporting(false) }
   }
 
-  const proj = projection?.scenarios.base.length === n ? projection : null // null while a new horizon loads
+  const proj = projection?.signature === projectionSignature ? projection.data : null // stale values never describe newly edited inputs
   const v = proj?.valuation ?? null
   const m = company.market
   const price = v?.price ?? valuation.price ?? m?.price ?? null
   const pos = (x: number | null | undefined) => (x != null && x > 0 ? x : null) // zero or below is no value: the bar says so
   const values = { bear: pos(v?.scenarios.bear.per_share), base: pos(v?.scenarios.base.per_share), bull: pos(v?.scenarios.bull.per_share) }
   const mine = values[doc.active]
-  const cap = capOf(v)
   const short = sym ?? shortName(company.name)
   const hasQuarters = !!company.quarters?.dates.length
   const tracking = proj?.tracking
@@ -273,14 +283,28 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   const versions = (models ?? []).filter(x => slugOf(x.id) === slug)
   const fresh = !!latestScored(tracking) && unreviewed(doc, tracking)
   const lastQ = company.quarters?.dates.at(-1)
+  const deal = proj?.deals, lv = lenderOf(proj), q = proj?.quality, risk = proj?.risk
+  const nDeals = deals?.precedents?.length ?? 0, nParts = deals?.sotp?.parts?.length ?? 0, nAdj = deals?.qoe?.adjustments?.length ?? 0
+  const implied = lender ? lv?.implied_roe : v?.scenarios?.base?.implied_growth
+  const irr = deal?.lbo?.returns?.irr, accretion = deal?.merger?.years?.[0]?.accretion // an output can be { error } only
+  const nDocs = doc.reports.length
   const railNotes: Partial<Record<Page, RailNote>> = {
-    valuation: { text: vd.kind === 'none' ? 'no CMP' : vd.word, tone: vd.kind === 'fix' ? 'warn' : undefined },
-    ...(sev.signs ? { risks: { text: String(sev.signs), tone: 'warn' } } : {}),
-    tracking: fresh ? { text: 'New', tone: 'new' } : { text: lastQ ? qfy(lastQ) : fy(histYears[nHist - 1]) },
-    peers: { text: doc.peers?.approved_at ? `${doc.peers.chosen.length} peers` : 'not set' },
+    ...(gap(price, mine) ? { summary: { text: gap(price, mine)! } } : {}),
+    ...(vd.kind === 'none' ? { valuation: { text: 'no CMP', tone: 'warn' as const } } : {}),
+    ...(implied != null ? { 'reverse-dcf': { text: `${fmt(implied, 'pct')}${lender ? '' : ' implied'}` } } : {}),
+    ...(doc.peers?.approved_at ? { peers: { text: `${doc.peers.chosen.length} peers` } } : {}),
+    ...(nDeals ? { precedents: { text: `${nDeals} deal${nDeals > 1 ? 's' : ''}` } } : {}),
+    ...(nParts ? { sotp: { text: `${nParts} part${nParts > 1 ? 's' : ''}` } } : {}),
     ...(yours ? { forecast: { text: `${yours} edited` } } : {}),
-    note: { text: lender ? 'n/a' : doc.note ? when(doc.note.written_at).replace(/ \d{4}$/, '') : ai && !ai.available ? 'AI off' : 'not written' },
-    ...(doc.reports.length ? { documents: { text: String(doc.reports.length) } } : {}),
+    ...(sev.signs ? { risks: { text: String(sev.signs), tone: 'warn' as const } } : {}),
+    ...(nAdj ? { qoe: { text: `${nAdj} adj.` } } : {}),
+    ...(q?.altman || q?.piotroski ? { quality: { text: [q.altman?.z != null && `Z ${q.altman.z.toFixed(1)}`, q.piotroski?.score != null && `F ${q.piotroski.score}/${q.piotroski.tested}`].filter(Boolean).join(' · ') } } : {}),
+    ...(risk && !risk.error && risk.beta != null ? { market: { text: `beta ${risk.beta.toFixed(2)}` } } : {}),
+    ...(irr != null ? { lbo: { text: `${fmt(irr, 'pct')} IRR` } } : {}),
+    ...(accretion != null ? { merger: { text: `${signed(accretion, 'pct')} EPS` } } : {}),
+    tracking: fresh ? { text: 'New', tone: 'new' } : { text: lastQ ? qfy(lastQ) : fy(histYears[nHist - 1]) },
+    ...(doc.note ? { note: { text: when(doc.note.written_at).replace(/ \d{4}$/, '') } } : {}),
+    ...(nDocs ? { documents: { text: `${nDocs} doc${nDocs === 1 ? '' : 's'}` } } : {}),
     ...(versions.length > 1 ? { versions: { text: String(versions.length) } } : {}),
   }
   const here: Here = { slug, version: route.version, page: route.page, sub: route.sub, name: company.name, short, models, hasQuarters, notes: railNotes, lender }
@@ -320,7 +344,8 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   const review = () => setDocRaw(d => ({ ...d, reviewed_at: d.reviewed_at ? null : new Date().toISOString() }))
   const excelButton = (cls: string, word = 'Excel') => <button type="button" className={cls} onClick={exportXlsx} disabled={!proj || exporting}
     aria-label={exporting ? 'Exporting to Excel' : 'Download as Excel, with live formulas'}>{DL}<span>{exporting ? 'Exporting…' : word}</span></button>
-  const checkButton = (cls = 'btn') => chk.state === 'running'
+  // The hosted demo has no exchange connection, so there is nothing to check.
+  const checkButton = (cls = 'btn') => import.meta.env.VITE_DEMO === '1' ? null : chk.state === 'running'
     ? <span className="chk-run" role="status">Checking NSE… <button type="button" className="link" onClick={stopCheck}>Stop</button></span>
     : <button type="button" className={cls} onClick={check} aria-disabled={!sym || undefined}
         title={sym ? `Fetches CMP and any results filed since ${lastQ ? qfy(lastQ) : fy(histYears[nHist - 1])}` : 'Added from an Excel export: no NSE symbol to check'}>
@@ -338,44 +363,47 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     case 'documents': page = <Documents {...common} versions={versions} upgrades={upgrades} onApply={applyUpgrades} onProposals={onProposals}
       onCompany={onCompany} onDelete={onDelete} slug={slug} />; break
     case 'ask': page = <AskPage parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} />; break
-    case 'note': page = lender ? <LenderNote parsed={parsed} projection={proj} /> : <NotePage {...common} />; break
+    case 'note': page = <NotePage {...common} />; break
+    case 'football': page = lender ? <LenderNA page="football" what="The football field" /> : <FootballPage {...common} />; break
+    case 'precedents': page = lender ? <LenderNA page="precedents" what="Precedent transactions" /> : <PrecedentsPage {...common} />; break
+    case 'lbo': page = lender ? <LenderNA page="lbo" what="The LBO" /> : <LboPage {...common} />; break
+    case 'merger': page = lender ? <LenderNA page="merger" what="The merger model" /> : <MergerPage slug={slug} {...common} />; break
+    case 'sotp': page = lender ? <LenderNA page="sotp" what="Sum of the parts" /> : <SotpPage {...common} />; break
+    case 'quality': page = lender ? <LenderNA page="quality" what="Credit & scores" /> : <QualityPage parsed={parsed} projection={proj} />; break
+    case 'qoe': page = lender ? <LenderNA page="qoe" what="Quality of earnings" /> : <QoePage {...common} />; break
+    case 'market': page = <RiskPage {...common} />; break
+    case 'montecarlo': page = lender ? <LenderNA page="montecarlo" what="The Monte Carlo" /> : <MonteCarloPage parsed={parsed} doc={doc} projection={proj} />; break
+    case 'tearsheet': page = lender ? <LenderNA page="tearsheet" what="The tear sheet" /> : <TearSheetPage parsed={parsed} doc={doc} projection={proj} />; break
     case 'peers': {
       const t = proj?.peers, read = t && peers?.approved_at ? t.peers.filter(r => r.metrics && peers.chosen.includes(r.symbol ?? '')).length : 0
       page = <>
-        <PageHead label="Analysis · Peers" title="Peers" purpose={<>Relative valuation: {shortName(company.name)} against listed peers on
+        <PageHead page="peers" purpose={<>Relative valuation: {shortName(company.name)} against listed peers on
           multiples, scale, growth, margins, returns and leverage.</>}
-          answer={!peers?.approved_at ? <>No peer set yet. Rules shortlist listed companies in the same NSE industry{ai?.available ? '; AI can pick the closest' : ''}; you approve the set.</>
+          answer={!peers?.approved_at && import.meta.env.VITE_DEMO === '1' ? <>No peer set yet. Choose peers from the companies saved in this browser.</> : !peers?.approved_at ? <>No peer set yet. Rules shortlist listed companies in the same NSE industry{ai?.available ? '; AI can pick the closest' : ''}; you approve the set.</>
             : read && t ? peerWords(t, read, subjectOf(company)) : <>Peer set chosen; financials not read yet.</>} />
-        <PeersSection parsed={parsed} doc={doc} setDoc={setDoc} projection={proj} short={shortName(company.name)} />
+        {import.meta.env.VITE_DEMO === '1' ? <BrowserPeers slug={slug} parsed={parsed} doc={doc} setDoc={setDoc} projection={proj} /> : <PeersSection parsed={parsed} doc={doc} setDoc={setDoc} projection={proj} short={shortName(company.name)} />}
+        {!lender && <CompsValuation deals={proj?.deals} short={shortName(company.name)} />}
         <Next lead="Multiples at CMP and at fair value, against the peer median."><a className="btn" href={href('valuation', 'yardsticks')}>Valuation</a></Next></>
       break
     }
-    case 'tracking': if (lender) {
-      page = <>
-        <PageHead label="Analysis · Results tracking" title="Results tracking"
-          purpose="Reported results vs this model’s forecast."
-          answer={<>Results aren’t scored against the forecast for banks and NBFCs yet. Checking still adds new annual results to the model
-            (assumptions unchanged). Latest filed: {fy(histYears[nHist - 1])}.</>} />
-        <p className="chk-line">{checkButton('primary')} {chk.msg && <span className="small" role="status">{chk.msg}</span>}</p>
-        <Next lead="Earlier versions of this model, one per day it changed."><a className="btn" href={href('versions')}>Versions</a></Next></>
-      break
-    } else {
+    case 'tracking': {
       const since = company.source?.fetched_at ?? doc.saved_at
       const scored = latestScored(tracking)
       const qt = proj?.quarter
       const qline = qt && quarterWords({ ...qt, rev: qt.lines.find(l => l.key === 'revenue')?.gap ?? null, pat: qt.lines.find(l => l.key === 'pat')?.gap ?? null, lines: qt.lines })
       page = <>
-        <PageHead label="Analysis · Results tracking" title="Results tracking" purpose={`Reported results vs this model’s forecast: quarters against the current year’s run-rate, variance by line and driver${scored ? ', forecast hit rate, and the effect on fair value' : ''}.`}
+        <PageHead page="tracking" purpose={`Reported results vs this model’s forecast: ${lender ? 'annual' : 'quarters against the current year’s run-rate,'} variance by line and driver${scored ? ', forecast hit rate, and the effect on fair value' : ''}.`}
           answer={scored ? <><Changed doc={doc} setDoc={setDoc} projection={proj} answerOnly />{qline ? ` ${qline}.` : ''}</>
             : qline ? <>{qline}.</>
             : <>No new results since the model was built{since ? ` (${when(since).replace(/ \d{4}$/, '')})` : ''}. Latest filed: {lastQ ? qfy(lastQ) : fy(histYears[nHist - 1])}.</>} />
+        <ResultsReview doc={doc} setDoc={setDoc} projection={proj} />
         {qt && <QuarterCard q={qt} />}
         {scored
           ? <><Changed doc={doc} setDoc={setDoc} projection={proj} full />
               <section className="blk" id="by-input" tabIndex={-1}><Accuracy doc={doc} setDoc={setDoc} projection={proj} /></section>
               <p className="chk-line">{checkButton()} {chk.msg && <span className="small" role="status">{chk.msg}</span>}</p></>
           : <div className="empty-state">
-              <p>Quarterly results are due within 45 days of quarter-end (60 for Q4). Checking fetches CMP and any results filed since.</p>
+              <p>{import.meta.env.VITE_DEMO === '1' ? 'To add a new year, upload the next annual report from Add company and choose “Update financials”.' : lender ? 'Checking fetches CMP and new annual results. Forecasts are recorded before new years replace the history; quarterly lender tracking is not available yet.' : 'Quarterly results are due within 45 days of quarter-end (60 for Q4). Checking fetches CMP and any results filed since.'}</p>
               <p className="chk-line">{checkButton('primary')} {chk.msg && <span className="small" role="status">{chk.msg}</span>}</p>
             </div>}
         <Next lead="Earlier versions of this model, one per day it changed."><a className="btn" href={href('versions')}>Versions</a></Next></>
@@ -385,66 +413,72 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     default: page = <Summary {...common} check={checkButton()} checkMsg={chk.msg} onReview={review} />
   }
 
-  // ---- the company bar: who, CMP against fair value, then case, years, check and Excel in the same place everywhere ----
+  // ---- the tape: one line, the same place on every page: who, CMP against fair value, case, years, go to, Excel, ⋯ ----
+  const HOSTED = import.meta.env.VITE_DEMO === '1'
   const inert = REPORTED.includes(route.page)
-  const priceSrc = valuation.price != null ? 'entered' : sym ? `NSE, ${ago(company.source?.price_at)}` : 'Excel export'
-  const facts = (
-    <>
-      {price != null
-        ? <span className="bf"><span className="bl"><T k="cmp" /></span> <b className="num mkt">Rs {rs(price)}</b> <span className="bs">({priceSrc})</span></span>
-        : <a className="bf" href={href('valuation', 'v-price')}>No CMP: enter one</a>}
-      {cap && <><span className="bf"><span className="bl"><T k="mcap">Mcap</T></span> <b className="num">{money(cap.mcap)}</b>{lender && <> <span className="bs">Rs cr</span></>}</span>
-        {lender ? <span className="bf"><span className="bl"><T k="pb" /></span> <b className="num">{fmt(lenderOf(proj)?.pb, 'x')}</b></span>
-          : <span className="bf"><span className="bl"><T k="ev" /></span> <b className="num">{money(cap.ev)}</b> <span className="bs">Rs cr</span></span>}</>}
-      <span className={`bf${yours ? ' you' : ''}`} title={yours ? `Includes ${yours} edited driver${yours > 1 ? 's' : ''}` : undefined}>
-        <span className="bl">{NAMES[doc.active]} <T k="fv" /></span>{' '}
-        {mine != null ? <b className="num ours">Rs {rs(mine)}</b> : <b>{proj ? 'n/a' : '…'}</b>}</span>
-      <Verdict price={price} values={{ ...values, base: mine }} to={NAMES[doc.active].toLowerCase()} />
-    </>
+  const quoteExchange = company.source?.exchange ?? 'NSE'
+  // where CMP came from, said truthfully: nothing here claims a review (doc.reviewed_at is the only review status)
+  const priceSrc = valuation.price != null ? 'typed on DCF valuation' : sym ? `${quoteExchange}, ${ago(company.source?.price_at)}`
+    : company.source?.exchange === 'Uploaded statements' ? 'typed at import; not a live quote' : 'from the Excel export'
+  const tv = verdict(price, { ...values, base: mine }), tg = gap(price, mine)
+  const menu: MenuItem[] = [
+    ...(HOSTED ? [] : [{ label: 'Check for new results', onClick: check }]),
+    { label: doc.reviewed_at ? 'Mark as draft' : 'Mark as reviewed', onClick: review },
+  ]
+  const tape = (
+    <header className="tape" aria-label={`${company.name}: CMP, fair value, scenario and forecast years`}>
+      <a className="t-mark" href="/" aria-label="All companies">{MARK}</a>
+      <button type="button" className="t-co" onClick={() => openFinder('switch')} aria-label={`Company: ${company.name}. Switch company`} title={company.name}>
+        <b>{short}</b><span aria-hidden="true">▾</span></button>
+      <div className="t-facts">
+        {price != null
+          ? <span className="tf" title={`CMP source: ${priceSrc}`}><span className="tl"><T k="cmp" /></span> <b className="num mkt">Rs {rs(price)}</b></span>
+          : <a className="tf t-nocmp" href={href('valuation', 'v-price')}>Enter CMP</a>}
+        <span className={`tf${yours ? ' you' : ''}`} title={yours ? `Includes ${yours} edited driver${yours > 1 ? 's' : ''}` : undefined}>
+          <span className="tl"><span className="t-cs">{NAMES[doc.active]} </span><T k="fv" /></span>{' '}
+          {mine != null ? <b className="num ours">Rs {rs(mine)}</b> : <b>{proj ? 'n/a' : '…'}</b>}</span>
+        {proj && price != null && <span className={`vd ${tv.kind}`} title={`${tv.word}${tg ? ` · ${tg} to ${NAMES[doc.active].toLowerCase()} FV` : ''}`}>
+          <span className="sr">{tv.word}: </span><span className="t-long">{tg ?? tv.word}</span>
+          {mine != null && <span className="t-short" aria-hidden="true">{mine >= price ? '+' : '−'}{Math.abs(Math.round((mine / price - 1) * 100))}%</span>}</span>}
+      </div>
+      <div className="t-ctl"><Controls where="bar" doc={doc} setDoc={setDoc} inert={inert} lender={lender} /></div>
+      <button type="button" className="t-case btn" onClick={() => setSheet(true)} aria-haspopup="dialog">
+        {inert ? 'Reported years' : `${NAMES[doc.active]} · ${n}Y`} ▾</button>
+      <GoTo className="t-go" />
+      {excelButton('btn t-xl')}
+      <Menu label="More: results check, review, theme and keys" items={[...menu, { label: 'Switch light or dark theme', onClick: toggleTheme }, { label: 'Keyboard keys', onClick: openKeys }]} />
+    </header>
   )
-  const controls = (where: 'bar' | 'sheet') => <Controls where={where} doc={doc} setDoc={setDoc} inert={inert} lender={lender} check={checkButton(where === 'sheet' ? 'btn wide' : 'btn')}
-    excel={excelButton(where === 'sheet' ? 'btn wide' : 'btn')} />
   const foot = (
-    <>
+    <div className="workspace-status">
+      <p>{doc.reviewed_at ? <span className="reviewed">● Reviewed {when(doc.reviewed_at).replace(/ \d{4}$/, '')}</span> : <span className="draft">○ Draft</span>}{' · '}
+        <button type="button" className="link" onClick={review}>{doc.reviewed_at ? 'Mark as draft' : 'Mark reviewed'}</button></p>
       <p className={save.error ? 'bad' : 'saved'}>{save.error
         ? <>Couldn’t save · <button type="button" className="link" onClick={onRetry}>Try again</button></>
-        : route.version ? 'Older version: read only' : save.at ? `✓ Saved ${clock(save.at)}` : 'Not changed yet'}</p>
-      <p>{doc.reviewed_at ? <span className="reviewed">● Reviewed {when(doc.reviewed_at).replace(/ \d{4}$/, '')}</span> : <span className="draft">○ Draft</span>}{' · '}
-        <button type="button" className="link" onClick={review}>
-          {doc.reviewed_at ? 'Mark as draft' : 'Mark as reviewed'}</button></p>
-      {sym && <p>CMP checked {ago(company.source?.price_at)}</p>}
-    </>
+        : route.version ? 'Older version: read only' : save.at ? `✓ Saved ${clock(save.at)}${HOSTED ? ' in this browser' : ''}` : 'Not changed yet'}</p>
+    </div>
   )
   const verLabel = route.version ? when(versions.find(x => x.id.endsWith(`/${route.version}`))?.saved_at ?? route.version.slice(0, 10)).replace(/ \d{4}$/, '') : ''
+  const inPage = route.page === 'tracking' || route.page === 'summary' // these pages show the check and its message themselves
+  const msg = merging ?? (inPage ? null : chk.state === 'running' ? <>Checking NSE… <button type="button" className="link" onClick={stopCheck}>Stop</button></> : chk.msg)
 
   return (
     <HrefCtx.Provider value={href}>
-      <div className="app">
+      <div className="app co">
         <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }}>Skip to the page</a>
+        <PhoneTop short={short} menu={menu} />
+        {tape}
         <Rail here={here} foot={foot} />
         <div className="col">
-          <PhoneTop short={short} menu={[{ label: doc.reviewed_at ? 'Mark as draft' : 'Mark as reviewed', onClick: review }]} />
-          <header className="bar" aria-label={`${company.name}: CMP, fair value, scenario and forecast years`}>
-            <div className="bar-in">
-              <div className="bar-id">
-                <button type="button" className="switch" onClick={() => openFinder('switch')} aria-label={`Company: ${company.name}. Switch company`}>
-                  <b>{short}</b> <span aria-hidden="true">▾</span></button>
-                {short !== shortName(company.name) && <span className="bar-name">{shortName(company.name)}</span>}
-              </div>
-              <div className="bar-facts">{facts}<Scale price={price} bear={values.bear} base={values.base} bull={values.bull} size="mini" ghost={effect?.from} /></div>
-              <div className="bar-ctl">{controls('bar')}</div>
-              <button type="button" className="m-ctl btn" onClick={() => setSheet(true)} aria-haspopup="dialog">
-                {inert ? 'Reported years' : `${NAMES[doc.active]} · ${n}Y`} ▾</button>
-            </div>
-            {(merging || (chk.msg && route.page !== 'tracking' && route.page !== 'summary')) && <p className="bar-msg" role="status">{merging ?? chk.msg}</p>}
-          </header>
           {effect && <EffectBar e={effect} now={mine} price={price} active={doc.active} save={save} onUndo={undo}
             changes={yoursKeys.map(k => {
               const kind = (byKey[k]?.[2] ?? 'pct') as Kind, p = scenarios[doc.active][k], d = rules[doc.active][k]
-              return p && d ? `${inputName(k, byKey[k]?.[1])} ${path(d, kind)} → ${path(p, kind)}` : null
+              return p && d ? `${inputName(k, byKey[k]?.[1], lender)} ${path(d, kind, lender)} → ${path(p, kind, lender)}` : null
             }).filter((x): x is string => !!x)}
             onReset={() => setDoc(d => ({ ...d, scenarios: { ...d.scenarios, [d.active]: rules[d.active] }, assumption_sources: { ...d.assumption_sources, [d.active]: {} } }))} />}
-          <Sheet open={sheet} title="Scenario, forecast years, results and Excel" onClose={() => setSheet(false)}>{controls('sheet')}</Sheet>
+          <Sheet open={sheet} title="Scenario, forecast years, results and Excel" onClose={() => setSheet(false)}>
+            <Controls where="sheet" doc={doc} setDoc={setDoc} inert={inert} lender={lender} check={checkButton('btn wide')} excel={excelButton('btn wide')} /></Sheet>
+          {msg && <p className="notice-bar" role="status">{msg}</p>}
           {route.version && <div className="notice-bar ro" role="region" aria-label="Older version">
             Viewing the {verLabel} version, read-only.{' '}
             <a href={pathOf(slug, route.page, route.sub, null, '')}>Back to current</a> · <button type="button" className="link" onClick={() => onRestore()}>Restore this version</button></div>}
@@ -452,9 +486,11 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
             <button type="button" className="link" onClick={onRetry}>Try again</button></div>}
           {notice && <div className="notice-bar" role="status">{notice} <button type="button" className="link" onClick={onNotice}>OK</button></div>}
           {error && <div className="notice-bar bad" role="alert">{error}</div>}
+          {proj?.deal_input_error && <div className="notice-bar bad" role="alert">{proj.deal_input_error}</div>}
           <main id="main" className="page" tabIndex={-1}>{page}</main>
         </div>
         <BottomBar here={here} />
+        {!route.version && route.page !== 'ask' && <AskDock parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} />}
       </div>
     </HrefCtx.Provider>
   )
@@ -467,15 +503,15 @@ const CASE_HINT = 'Base is the central forecast. Bear and bull start at base rev
 const LENDER_HINT = 'Base is the central forecast. Bear and bull start at base loan growth ∓/±3 pp, NIM ∓/±15 bps and credit cost ±/∓25 bps.'
 
 function Controls({ where, doc, setDoc, inert, lender, check, excel }: {
-  where: 'bar' | 'sheet'; doc: ModelDoc; setDoc: (f: (d: ModelDoc) => ModelDoc) => void; inert: boolean; lender: boolean; check: ReactNode; excel: ReactNode
+  where: 'bar' | 'sheet'; doc: ModelDoc; setDoc: (f: (d: ModelDoc) => ModelDoc) => void; inert: boolean; lender: boolean; check?: ReactNode; excel?: ReactNode
 }) {
   const id = useId()
   const hint = lender ? LENDER_HINT : CASE_HINT
   const pick = (s: Scenario) => { if (!inert) setDoc(d => ({ ...d, active: s })) }
   return (
-    <div className={`ctl ${where}${inert ? ' inert' : ''}`}>
+    <div className={`ctl ${where}${inert ? ' inert' : ''}`} title={inert ? 'Reported years only: this page shows no forecast' : undefined}>
       <div className="ctl-g">
-        <span className="ctl-l" id={`${id}-c`} title={hint}>Scenario</span>
+        <span className={where === 'bar' ? 'sr' : 'ctl-l'} id={`${id}-c`} title={hint}>Scenario</span>
         <div className="seg" role="group" aria-labelledby={`${id}-c`} aria-describedby={`${id}-ch`}>
           {ORDER.map(s => (
             <button key={s} type="button" aria-pressed={doc.active === s} aria-disabled={inert || undefined}
@@ -484,16 +520,15 @@ function Controls({ where, doc, setDoc, inert, lender, check, excel }: {
         </div>
       </div>
       <div className="ctl-g">
-        <label className="ctl-l" htmlFor={`${id}-y`} title="Explicit forecast period, years">Forecast years</label>
+        <label className={where === 'bar' ? 'sr' : 'ctl-l'} htmlFor={`${id}-y`} title="Explicit forecast period, years">Forecast years</label>
         <select id={`${id}-y`} className="sel" value={doc.n} aria-disabled={inert || undefined}
           onChange={e => { if (!inert) setDoc(d => ({ ...d, n: +e.target.value })) }}>
-          {HORIZONS.map(h => <option key={h} value={h}>{h}</option>)}
+          {HORIZONS.map(h => <option key={h} value={h}>{where === 'bar' ? `${h}Y` : `${h} years`}</option>)}
         </select>
       </div>
       <p id={`${id}-ch`} className={where === 'sheet' ? 'small muted ctl-hint' : 'sr'}>{hint}</p>
-      {inert && <span className="ctl-note">Reported years only</span>}
-      {check}
-      {excel}
+      {inert && where === 'sheet' && <p className="small muted ctl-hint">Reported years only: this page shows no forecast.</p>}
+      {(check || excel) && <div className="ctl-actions" role="group" aria-label="Model actions">{check}{excel}</div>}
     </div>
   )
 }
@@ -535,7 +570,7 @@ function Versions({ versions, slug, open, name, onRestore, href }: {
   const [ask, setAsk] = useState<ModelSummary | null>(null)
   const label = (x: ModelSummary) => { const ver = x.id.split('/')[1]; return x.saved_at ? `${when(x.saved_at)}${ver.length > 10 ? `, ${clock(x.saved_at).slice(-5)}` : ''}` : ver }
   return <>
-    <PageHead label="Data · Versions" title="Versions" purpose={<>One saved version of the {name} model per day it changed, plus any kept on
+    <PageHead page="versions" purpose={<>One saved version of the {name} model per day it changed, plus any kept on
       a replace or restore. Open one read-only, or restore it.</>}
       answer={versions.length <= 1 ? <>Only the current version so far. A new one is kept each day the model changes.</>
         : <>{versions.length} versions, the newest {versions[0].saved_at ? when(versions[0].saved_at) : 'today'}.</>} />
@@ -554,3 +589,4 @@ function Versions({ versions, slug, open, name, onRestore, href }: {
     <Next lead="Latest results against the forecast."><a className="btn" href={href('tracking')}>Results tracking</a></Next>
   </>
 }
+

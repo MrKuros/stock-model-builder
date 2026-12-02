@@ -4,7 +4,7 @@ import { inputName } from './Model'
 import { path } from './Draft'
 import { Next, PageHead, Sheet } from './Shell'
 import { navigate, useHref } from './route'
-import { docLabel, NAMES, api, isAnnual, postJson, when, type Check, type DocKind, type Drafted, type Kind, type ModelDoc, type Parsed, type Proposal } from './lib'
+import { docLabel, NAMES, api, postJson, when, type Check, type DocKind, type Drafted, type Kind, type ModelDoc, type Parsed, type Proposal } from './lib'
 import { isLender } from './Lender'
 
 /** A page of an attached document: what the answer cites, or a page the rules picked. */
@@ -33,6 +33,8 @@ const SUGGESTED_LENDER: [string, string][] = [
   ['Capital', 'What are CAR and CET1, and is a capital raise planned?'],
   ['Risks', 'Which risks and headwinds does management call out?'],
 ]
+
+const HOSTED = import.meta.env.VITE_DEMO === '1'
 
 const docName = docLabel
 const STATUS = { answered: 'Answered from the filings', partial: 'Partly answered from the filings', failed: 'Couldn’t answer from the filings', not_found: 'Couldn’t answer from the filings' }
@@ -74,7 +76,7 @@ export default function AskPage({ parsed, doc, setDoc, slug }: Props) {
           page and every number is printed there. Answers never change the model.</>}
         answer={!doc.reports.length ? <>No documents attached yet, so there is nothing to ask.</>
           : <>{doc.reports.length} document{doc.reports.length > 1 ? 's' : ''}, {pages.toLocaleString('en-IN')} pages searchable
-            {ai && !ai.available ? ' (AI off: keyword search only)' : ''}.{list.length ? ` ${ok} of ${list.length} question${list.length > 1 ? 's' : ''} answered.` : ''}</>} />
+            {ai && !ai.available && !ai.ask ? ' (AI off: keyword search only)' : ''}.{list.length ? ` ${ok} of ${list.length} question${list.length > 1 ? 's' : ''} answered.` : ''}</>} />
       {doc.reports.length > 0 && <section className="blk first" aria-labelledby="ask-h">
         <h2 id="ask-h" className="sr">Ask a question</h2>
         <AskBox parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} answers={answers} onOpen={setOpen} suggest />
@@ -110,7 +112,7 @@ export function AskBox({ parsed, doc, setDoc, slug, answers, onOpen, suggest }: 
   const [got, setGot] = useState<Reply | null>(null)
   const box = useRef<HTMLInputElement>(null)
   const ctl = useRef<AbortController | null>(null)
-  const on = !!ai?.available
+  const on = !!(ai?.available || ai?.ask)
   const run = async (searchOnly: boolean) => {
     const question = q.trim()
     if (busy || question.length < 3) { box.current?.focus(); return }
@@ -145,8 +147,10 @@ export function AskBox({ parsed, doc, setDoc, slug, answers, onOpen, suggest }: 
               {on && <button type="button" className="link" onClick={() => run(true)}>Keyword search only</button>}
             </>}
         </div>
-        {ai && !on && <p className="small muted">AI is off (<code>LLM_CMD</code> isn’t set), so this finds the pages that use your words; no answer is written.
-          {' '}<a href={href('documents', 'ai')}>How to turn it on</a></p>}
+        {ai && !on && <p className="small muted">{HOSTED
+          ? 'AI answers are unavailable on this shared site right now, so this finds the pages and passages that use your words.'
+          : <>AI is off (<code>LLM_CMD</code> isn’t set), so this finds the pages that use your words; no answer is written.</>}
+          {' '}<a href={href('documents', 'ai')}>{HOSTED ? 'Available features' : 'How to turn it on'}</a></p>}
       </form>
       {suggest && <div className="ask-sugg" role="group" aria-label="Suggested questions">
         {sugg.map(([k, text]) => <button key={k} type="button" className="chip" title={text}
@@ -156,9 +160,8 @@ export function AskBox({ parsed, doc, setDoc, slug, answers, onOpen, suggest }: 
       <div aria-live="polite">
         {got && (got.answer ? <div className="ask-now"><AnswerCard a={got.answer} doc={doc} setDoc={setDoc} onOpen={onOpen} /></div>
           : <Hits r={got} onOpen={onOpen} />)}
-        {got?.missing.length ? <p className="small muted">Not searched (its text isn’t on this machine any more; attach it again): {got.missing.join(', ')}.</p> : null}
+        {got?.missing.length ? <p className="small muted">Not searched (the document text is unavailable; attach it again): {got.missing.join(', ')}.</p> : null}
       </div>
-      {!suggest && (answers.list?.length ?? 0) > 0 && <p className="small"><a href={href('ask', 'asked')}>All {answers.list!.length} questions asked</a></p>}
     </div>
   )
 }
@@ -211,6 +214,7 @@ function AnswerCard({ a, doc, setDoc, onOpen, onDelete }: {
 /** A driver figure management gave: as a proposal for the Forecast review (Use / Keep mine there), never applied here. */
 function Driver({ p, doc, setDoc, toForecast }: { p: Proposal; doc: ModelDoc; setDoc: Props['setDoc']; toForecast: string }) {
   const kind: Kind = p.unit === 'days' ? 'days' : p.unit === 'num' ? 'num' : 'pct'
+  const lender = doc.company.kind === 'lender'
   const v = p.value as Drafted
   const sent = doc.proposals.find(x => x.id === p.id)
   const bad = p.status === 'rejected' || p.checks.some(c => c.pass === false)
@@ -220,8 +224,8 @@ function Driver({ p, doc, setDoc, toForecast }: { p: Proposal; doc: ModelDoc; se
   }
   return (
     <div className="ask-drv">
-      <p><b>{inputName(p.field)}</b>: {NAMES.base} <span className="num ai-num">{path(v.base, kind)}</span>
-        {v.bull.start !== v.base.start && <span className="small muted"> (Bull {path(v.bull, kind)}, Bear {path(v.bear, kind)})</span>} from p.{p.source.page}</p>
+      <p><b>{inputName(p.field, p.field, lender)}</b>: {NAMES.base} <span className="num ai-num">{path(v.base, kind, lender)}</span>
+        {v.bull.start !== v.base.start && <span className="small muted"> (Bull {path(v.bull, kind, lender)}, Bear {path(v.bear, kind, lender)})</span>} from p.{p.source.page}</p>
       {bad ? <p className="small bad">Not usable as an input: {p.checks.find(c => c.pass === false)?.detail}</p>
         : sent ? <p className="small">Sent to Forecast{sent.status !== 'proposed' ? ` · ${sent.status === 'approved' ? 'used' : 'kept yours'}` : ''}. <a href={toForecast}>Review</a></p>
         : <p className="small"><button type="button" className="btn" onClick={send}>Propose as an input</button>{' '}
@@ -258,18 +262,51 @@ function PageText({ cite, onClose }: { cite: Cite | null; onClose: () => void })
   )
 }
 
-/** On Documents: the box only, with a link to the full page. */
-export function AskDocs({ parsed, doc, setDoc, slug }: Props) {
+/** Open the floating Ask panel from anywhere on a company's pages (the Documents link, the finder). */
+export const openAsk = () => window.dispatchEvent(new Event('ask:open'))
+
+/** Ask the filings, floating: a button on every company page (or the A key) opens a panel over the bottom right corner.
+ * It is not a modal: the page stays readable and usable beside it. Esc or Close closes it (the button hides while it is open); the question and the latest answer
+ * stay while you move between pages. Every question asked is on the Ask the filings page. */
+export function AskDock({ parsed, doc, setDoc, slug }: Props) {
+  const href = useHref()
   const answers = useAnswers(slug)
-  const [open, setOpen] = useState<Cite | null>(null)
-  if (!doc.reports.length) return null
-  const annual = doc.reports.some(isAnnual)
+  const [open, setOpen] = useState(false)
+  const [cite, setCite] = useState<Cite | null>(null)
+  const panel = useRef<HTMLElement>(null)
+  const fab = useRef<HTMLButtonElement>(null)
+  const id = useId()
+  useEffect(() => {
+    const show = () => setOpen(true)
+    window.addEventListener('ask:open', show)
+    return () => window.removeEventListener('ask:open', show)
+  }, [])
+  useEffect(() => { if (open) window.setTimeout(() => panel.current?.querySelector<HTMLElement>('input, a, button:not(.ask-x)')?.focus()) }, [open])
+  // the button is hidden while the panel is open: focus it once it is back
+  const close = () => { setOpen(false); window.setTimeout(() => fab.current?.focus()) }
+  const n = answers.list?.length ?? 0
   return (
-    <section className="blk" id="ask" tabIndex={-1} aria-labelledby="askd-h">
-      <h2 id="askd-h">Ask the filings</h2>
-      <p className="small muted">Answers come only from the {annual ? 'documents above' : 'transcripts and presentations above'}, with page citations checked by rules.</p>
-      <AskBox parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} answers={answers} onOpen={setOpen} />
-      <PageText cite={open} onClose={() => setOpen(null)} />
-    </section>
+    <>
+      <button ref={fab} type="button" className="ask-fab" hidden={open} aria-expanded={open} aria-controls={`${id}-p`}
+        aria-keyshortcuts="A" title="Ask the filings (A)" onClick={() => setOpen(true)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8.5 14.5h-6v-13h6l3 3v2.5M8.5 1.5v3h3M4.5 6.5h4M4.5 9h2.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          <circle cx="11.25" cy="11.25" r="2.25" fill="none" stroke="currentColor" strokeWidth="1.2" /><path d="M13 13l1.75 1.75" stroke="currentColor" strokeWidth="1.2" /></svg>
+        <span>Ask the filings</span><kbd aria-hidden="true">A</kbd>
+      </button>
+      <section ref={panel} id={`${id}-p`} className="ask-dock" hidden={!open} aria-labelledby={`${id}-h`}
+        onKeyDown={e => { if (e.key === 'Escape' && !cite) { e.stopPropagation(); close() } }}>
+        <div className="ask-dock-h">
+          <h2 id={`${id}-h`}>Ask the filings</h2>
+          <button type="button" className="tbtn ask-x" onClick={close} aria-label="Close Ask the filings">Close</button>
+        </div>
+        {doc.reports.length ? <>
+          <p className="small muted">Answers come only from {doc.reports.length === 1 ? 'the attached document' : `the ${doc.reports.length} attached documents`}, with page citations checked by rules. Answers never change the model.</p>
+          <AskBox parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} answers={answers} onOpen={setCite} suggest />
+          {n > 0 && <p className="small"><a href={href('ask', 'asked')} onClick={() => setOpen(false)}>All {n} question{n === 1 ? '' : 's'} asked</a></p>}
+        </> : <p className="small">Attach an annual report, call transcript or investor presentation to ask questions of it.{' '}
+          <a href={href('documents', 'add')} onClick={() => setOpen(false)}>Attach documents</a></p>}
+      </section>
+      <PageText cite={cite} onClose={() => setCite(null)} />
+    </>
   )
 }

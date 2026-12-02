@@ -1,18 +1,23 @@
+import { FundReturnsSection, PortfolioRiskSection } from './PortfolioRisk'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { DL, Menu, PageHead, Verdict, slugOf } from './Shell'
 import { pathOf, placed } from './route'
-import { api, dec2, fmt, money, pc, postJson, properName, qfy, rs, type Holding, type HoldingRow, type ModelSummary, type PortfolioView } from './lib'
+import { api, dec2, fmt, money, pc, postJson, properName, qfy, rs, signed, type Holding, type HoldingRow, type ModelSummary, type PortfolioView } from './lib'
 import { Prices } from './Watch'
 import { Q_WORD } from './Tracking'
 import { T } from './Term'
+import { EmptyState } from './ui/EmptyState'
+import { Notice } from './ui/Notice'
+import { TableWrap } from './ui/Table'
 
 const SORTS = { weight: 'Weight', upside: 'Upside to base FV', pnl: 'P&L %', name: 'A–Z' } as const
 type Sort = keyof typeof SORTS
 /** "1,250" or "Rs 1,250.50" as a number; NaN for anything else. */
 const num = (s: string) => Number(s.replace(/^\s*(rs\.?|₹)/i, '').replace(/[,\s]/g, '') || 'x')
 const name = (r: HoldingRow) => properName(r.name ?? r.symbol).replace(/\s+(ltd\.?|limited)$/i, '')
-const signed = (v: number | null | undefined, kind: 'pct' | 'rs') => v == null ? '–'
-  : `${v > 0 ? '+' : ''}${kind === 'pct' ? pc(v) : `Rs ${money(v)}`}`
+/** +2.1% (rounded before the sign, lib.signed) or +Rs 1,250 (no sign when it rounds to 0). */
+const sgn = (v: number | null | undefined, kind: 'pct' | 'rs') => v == null ? '–' : kind === 'pct' ? signed(v, 'pct')
+  : `${money(v) !== '0' && v > 0 ? '+' : ''}Rs ${money(v)}`
 
 /** Portfolio: your holdings (symbol, quantity, average cost; stored in models/portfolio.json) at CMP against each
  * company's base-case fair value, with look-through multiples, NSE sector exposure, concentration, red flags and new
@@ -59,10 +64,10 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
   const unmodelled = p.holdings.filter(r => !r.id && r.name)
   const fresh = p.holdings.filter(r => r.new_results?.length)
   const withFv = p.holdings.filter(r => r.fv != null && r.value != null).length
-  const answer = !p.holdings.length ? 'No holdings yet. Enter each as symbol, quantity and average cost, or paste them as CSV.'
-    : t.value == null ? `${p.holdings.length} holding${p.holdings.length > 1 ? 's' : ''}, none with a CMP yet: refresh prices.`
+  const answer = !p.holdings.length ? 'No holdings yet: add one under Add a holding, or paste them as CSV.'
+    : t.value == null ? `${p.holdings.length} holding${p.holdings.length > 1 ? 's' : ''}, none with a CMP yet: ${import.meta.env.VITE_DEMO === '1' ? 'enter one on each company’s Valuation page' : 'refresh prices'}.`
     : <>Market value <b className="num mkt">Rs {money(t.value)}</b> across {p.holdings.length} holding{p.holdings.length > 1 ? 's' : ''}{t.unpriced.length ? ` (${t.unpriced.length} without a CMP)` : ''}; unrealised P&L{' '}
-      <b className="num">{signed(t.pnl, 'rs')}</b> ({signed(t.pnl != null && t.invested ? t.pnl / t.invested : null, 'pct')}).
+      <b className="num">{sgn(t.pnl, 'rs')}</b> ({sgn(t.pnl != null && t.invested ? t.pnl / t.invested : null, 'pct')}).
       {t.upside != null && <> Base-case FV of the {withFv} modelled holding{withFv > 1 ? 's' : ''} ({pc(t.fv_cover)} of value) implies{' '}
         <b className="num ours">{pc(Math.abs(t.upside))} {t.upside >= 0 ? 'upside' : 'downside'}</b> to CMP.</>}
       {m.pe.value != null && <> Look-through P/E <b className="num">{fmt(m.pe.value, 'x')}</b>;</>} top-5 weight {pc(c.top5)}.</>
@@ -75,16 +80,23 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
     <main id="main" className="page portfolio" tabIndex={-1}>
       <PageHead label="Library" title="Portfolio"
         purpose={<>Your holdings at <T k="cmp" /> against each company’s base-case <T k="fv" />, with look-through multiples, sector exposure
-          and concentration. Stored on this computer in <code>models/portfolio.json</code>. Analysis, not a recommendation.</>}
+          and concentration. {import.meta.env.VITE_DEMO === '1' ? 'Saved in this browser. Match holdings to the uploaded-company identifiers listed below.' : <>Stored on this computer in <code>models/portfolio.json</code>.</>} Analysis, not a recommendation.</>}
         answer={answer} next={next} />
+      {import.meta.env.VITE_DEMO === '1' && <BrowserHoldingNames />}
       {p.damaged && <p className="notice-bar inline bad" role="alert"><code>portfolio.json</code> in the models folder is damaged, so no holdings
         are shown and nothing will be saved over it. Move the file away (or fix it) and reload.</p>}
 
+      <div className="pf-bench">
+      <div className="pf-main">
+      {!p.holdings.length && <EmptyState title="No holdings yet"
+        example={<pre className="pf-ex">{'symbol,qty,cost\nTCS,100,3200\nHDFCBANK,250,1610.50'}</pre>}>
+        Add each holding as symbol, quantity and average cost, or paste them as CSV. Each one is valued at CMP against its company’s
+        base-case fair value, with look-through multiples and concentration.</EmptyState>}
       {p.holdings.length > 0 && <>
         <dl className="pf-kpis">
           <Kpi k={<T k="mv" />} v={t.value == null ? '–' : `Rs ${money(t.value)}`} sub={`Invested Rs ${money(t.invested)}`} />
-          <Kpi k={<T k="upnl" />} v={signed(t.pnl, 'rs')} sub={signed(t.pnl != null && t.invested ? t.pnl / t.invested : null, 'pct')} />
-          <Kpi k={<>To base <T k="fv" /></>} v={t.upside == null ? '–' : `${t.upside >= 0 ? '+' : ''}${pc(t.upside)}`} sub={t.upside == null ? 'No holding has a model' : `${pc(t.fv_cover)} of value modelled`} tone="ours" />
+          <Kpi k={<T k="upnl" />} v={sgn(t.pnl, 'rs')} sub={sgn(t.pnl != null && t.invested ? t.pnl / t.invested : null, 'pct')} />
+          <Kpi k={<>To base <T k="fv" /></>} v={sgn(t.upside, 'pct')} sub={t.upside == null ? 'No holding has a model' : `${pc(t.fv_cover)} of value modelled`} tone="ours" />
           <Kpi k={<><T k="lookthrough">Look-through</T> <T k="pe" /></>} v={fmt(m.pe.value, 'x')} sub={`${pc(m.pe.cover)} of value`} />
           <Kpi k={<><T k="ev_ebitda" /> ex-lenders</>} v={fmt(m.ev_ebitda.value, 'x')} sub={`${pc(m.ev_ebitda.cover)} of value`} />
           <Kpi k={<><T k="pb" /> lenders</>} v={fmt(m.pb.value, 'x')} sub={m.pb.cover ? `${pc(m.pb.cover)} of value` : 'No lender held'} />
@@ -100,7 +112,7 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
               <a className="btn" href="/api/portfolio.xlsx" download>{DL}Excel</a>
             </div>
           </div>
-          <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="hold-h">
+          <TableWrap label="Holdings">
             <table className="pf-table">
               <thead><tr>
                 {/* valuation first, so a phone shows CMP, upside, FV and P&L beside the sticky name */}
@@ -116,7 +128,7 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
                 <td>{fmt(m.pe.value, 'x')}</td><td /><td>{p.flags} flag{p.flags === 1 ? '' : 's'}</td><td />
               </tr></tfoot>
             </table>
-          </div>
+          </TableWrap>
           <p className="small-note">CMP: NSE last price kept by this app (Refresh prices); a typed price in a model stays. Mkt value and totals in Rs.
             Base FV: the base case of each company’s saved model; total = Σ quantity × base FV over modelled holdings. P/E, EV/EBITDA
             and P/B at CMP on the last reported year (consolidated; lenders standalone); portfolio figures are <T k="lookthrough">look-through</T>.
@@ -152,8 +164,8 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
           </ul>
         </section>}
       </>}
-
-      <section className="blk" aria-labelledby="add-h">
+      </div>
+      <aside className="pf-panel" aria-labelledby="add-h">
         <h2 id="add-h">{edit && p.holdings.some(h => h.symbol === edit.symbol) ? `Edit ${edit.symbol}` : 'Add a holding'}</h2>
         <HoldingForm key={edit ? `${edit.symbol}-${edit.qty}-${edit.cost}` : 'new'} formRef={formRef} edit={edit} models={models}
           onCancel={() => setEdit(null)}
@@ -167,9 +179,13 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
           }} />
         <Paste onDone={x => { setP(x); setMsg('Holdings saved from the pasted lines.') }} />
         {msg && <p className="small" role="status">{msg}</p>}
-      </section>
+      </aside>
+      </div>
+
+      {p.holdings.length > 0 && <PortfolioRiskSection p={p} />}
+      <FundReturnsSection />
       <footer className="foot">
-        <p>Rules only: CMPs are the last NSE prices kept, fair values come from each saved model, and nothing here calls the AI or
+        <p>Rules only: {import.meta.env.VITE_DEMO === '1' ? 'CMPs come from your uploaded statements' : 'CMPs are the last NSE prices kept'}, fair values come from each saved model, and nothing here calls the AI or
           changes a model. The Excel export holds these figures as values.</p>
       </footer>
     </main>
@@ -190,7 +206,7 @@ function Row({ r, onEdit, onRemove }: { r: HoldingRow; onEdit: () => void; onRem
         <span className="pf-sym">{r.symbol}{r.lender ? ' · lender' : ''}</span></th>
       <td className="mkt">{r.price != null ? rs(r.price) : '–'}</td>
       {!slug ? <td colSpan={2} className="pf-none">{r.name ? <>No model yet · <a href={`/add?symbol=${encodeURIComponent(r.symbol)}`}>Build model</a></>
-          : <>Not found on NSE/BSE: no quote for {r.symbol}. Check the symbol, or refresh prices.</>}</td>
+          : import.meta.env.VITE_DEMO === '1' ? <>No saved company with identifier {r.symbol}. Check it against the list below.</> : <>Not found on NSE/BSE: no quote for {r.symbol}. Check the symbol, or refresh prices.</>}</td>
         : r.fv == null ? <td colSpan={2} className="pf-none">No FV: {r.why ?? 'see Valuation'} · <a href={pathOf(slug, 'valuation')}>Valuation</a></td>
         : <><td className="ours">{fmt(r.upside, 'pct')}<span className="pf-sub"><Verdict price={r.price} values={{ bear: r.bear, base: r.fv, bull: r.bull }} words={false} /></span></td><td className="ours">{rs(r.fv)}</td></>}
       <td>{money(r.pnl)}<span className="pf-sub">{r.pnl != null && r.invested ? fmt(r.pnl / r.invested, 'pct') : ''}</span></td>
@@ -233,11 +249,14 @@ function HoldingForm({ edit, models, onSave, onCancel, formRef }: {
   const syms = [...new Set((models ?? []).map(m => m.symbol).filter((s): s is string => !!s))]
   return (
     <form ref={formRef} className="pf-form" onSubmit={submit} noValidate>
-      <label>Symbol<input ref={symRef} value={sym} onChange={e => setSym(e.target.value)} list="pf-syms" autoComplete="off" spellCheck={false}
-        placeholder="e.g. TCS" aria-describedby={bad ? 'pf-bad' : undefined} readOnly={!!edit} /></label>
+      <div className="field pf-sym-f"><label className="field-l" htmlFor="pf-sym">Symbol</label><span className="field-box">
+        <input id="pf-sym" className="field-in" ref={symRef} value={sym} onChange={e => setSym(e.target.value)} list="pf-syms" autoComplete="off" spellCheck={false}
+          aria-describedby={bad ? 'pf-bad' : undefined} readOnly={!!edit} /></span><span className="field-hint">NSE symbol or BSE scrip code</span></div>
       <datalist id="pf-syms">{syms.map(s => <option key={s} value={s} />)}</datalist>
-      <label>Quantity<input value={qty} onChange={e => setQty(e.target.value)} inputMode="decimal" autoComplete="off" placeholder="e.g. 100" /></label>
-      <label>Avg cost, Rs<input value={cost} onChange={e => setCost(e.target.value)} inputMode="decimal" autoComplete="off" placeholder="e.g. 3,250" /></label>
+      <div className="field"><label className="field-l" htmlFor="pf-qty">Quantity</label><span className="field-box">
+        <input id="pf-qty" className="field-in" value={qty} onChange={e => setQty(e.target.value)} inputMode="decimal" autoComplete="off" /></span></div>
+      <div className="field"><label className="field-l" htmlFor="pf-cost">Average cost</label><span className="field-box"><span className="field-u pre" aria-hidden="true">Rs</span>
+        <input id="pf-cost" className="field-in" value={cost} onChange={e => setCost(e.target.value)} inputMode="decimal" autoComplete="off" /></span></div>
       <span className="pf-act"><button type="submit" className="primary">{edit ? 'Save' : 'Add holding'}</button>
         {edit && <button type="button" className="btn" onClick={onCancel}>Cancel</button>}</span>
       {bad && <p id="pf-bad" className="error" role="alert">{bad}</p>}
@@ -262,7 +281,7 @@ function Paste({ onDone }: { onDone: (p: PortfolioView) => void }) {
     <details className="fold pf-paste">
       <summary>Paste holdings as CSV <span className="small muted">symbol,qty,cost, one per line</span></summary>
       <label className="sr" htmlFor="pf-csv">Holdings, one per line: symbol, quantity, average cost</label>
-      <textarea id="pf-csv" rows={6} value={text} onChange={e => setText(e.target.value)} spellCheck={false}
+      <textarea id="pf-csv" className="paste" rows={6} value={text} onChange={e => setText(e.target.value)} spellCheck={false}
         placeholder={'symbol,qty,cost\nTCS,100,3200\nHDFCBANK,250,"1,610.50"'} aria-describedby={err ? 'pf-csv-err' : undefined} />
       <fieldset className="pf-mode"><legend className="sr">With the current holdings</legend>
         <label><input type="radio" name="pf-mode" checked={!replace} onChange={() => setReplace(false)} /> Add to holdings</label>
@@ -273,4 +292,10 @@ function Paste({ onDone }: { onDone: (p: PortfolioView) => void }) {
       <p className="small-note">Comma or tab separated (a spreadsheet copy works); a broker’s holdings export pastes as it is, header included (Instrument, Qty., Avg. cost; other columns ignored); without a header, put numbers with commas in quotes.</p>
     </details>
   )
+}
+
+function BrowserHoldingNames() {
+  const [names, setNames] = useState<{ name: string; symbol: string }[]>([])
+  useEffect(() => { import('./demo-api').then(m => setNames(m.browserCompanies())) }, [])
+  return names.length ? <details className="fold"><summary>Uploaded company identifiers for holdings</summary><p className="small">Use these identifiers in the Symbol field or pasted CSV. Prices come from your saved models.</p><ul>{names.map(n => <li key={n.symbol}><b>{n.symbol}</b> · {n.name}</li>)}</ul></details> : <Notice>Upload company financials first to value holdings from your own models. Live ticker prices are not connected on this shared site.</Notice>
 }

@@ -1,8 +1,11 @@
+import CompanyImport from './CompanyImport'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { PageHead, latestOf, slugOf } from './Shell'
 import { navigate, pathOf } from './route'
 import { api, clock, postJson, when, type ModelSummary, type Parsed, type Report, type WatchList } from './lib'
 import { pendingMerge, sameCompany, streamFetch } from './Fetch'
+
+const HOSTED = import.meta.env.VITE_DEMO === '1'
 
 export interface AddOpts { keep?: boolean; name?: string }
 /** Saves a new company: keep = Replace (today's version is kept first), name = the saved company it replaces. */
@@ -262,6 +265,7 @@ function Duplicate({ d, onCancel, onPick }: { d: Dup; onCancel: () => void; onPi
 export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first }: {
   models: ModelSummary[] | null; build: BuildApi; onAdd: OnAdd; onWatch: (s: string) => void; watchMsg: ReactNode; first?: boolean
 }) {
+  if (HOSTED) return <CompanyImport onAdd={onAdd} models={models} first={first} />
   const [dup, setDup] = useState<Dup | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<ReactNode>(null)
@@ -278,7 +282,7 @@ export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first
   }
   useEffect(() => { // /add?symbol=WIPRO: Build model from Watching
     const s = new URLSearchParams(location.search).get('symbol')?.toUpperCase()
-    if (!s) return
+    if (!s || HOSTED) return
     history.replaceState(history.state, '', '/add')
     if (SYMBOL.test(s) && models) ticker(s, s)
   }, [models == null]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -316,21 +320,21 @@ export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first
     else run('Replacing it…', () => onAdd({ ...d.p!, restated: null }, [], { keep: true, name: d.m.company }))
   }
   const toUpload = () => { document.getElementById('upload')?.scrollIntoView({ block: 'center' }); file.current?.focus() }
-  const sample = <button type="button" className="link" disabled={!!busy} onClick={() => run('Opening the sample…', async () => onAdd(await api<Parsed>('/api/sample')))}>Try the sample company</button>
+  const openSample = () => run('Opening the sample…', async () => onAdd(await api<Parsed>('/api/sample')))
+  const building = build.b.symbol && build.b.state !== 'done' && <BuildCard build={build} onWatch={onWatch} onUpload={toUpload} onClose={build.clear} />
 
   return (
     <>
-      {!first && <PageHead title="Add company" purpose="Enter a name or NSE symbol. The app reads exchange filings (XBRL), CMP, annual reports and
-        concall transcripts, then builds a first forecast, DCF and forensic checks for review. About a minute; you can keep working meanwhile." />}
-      <div className="add-grid">
+      {!first && <PageHead label="Library" title="Add company" purpose="Find a listed company by name or NSE symbol, or upload a financials Excel export. Building from NSE takes about a minute; you can keep working meanwhile." />}
+      <div className={first ? 'first-cards three' : 'add-grid'}>
         <section className="pane" aria-labelledby="find-h">
-          <h2 id="find-h">Find it on NSE</h2>
+          <h2 id="find-h">{first ? 'Build from an NSE symbol' : 'Find it on NSE'}</h2>
           <SearchBox models={models} onBuild={ticker} onWatch={onWatch} busy={running} />
           {watchMsg && <p className="small" role="status">{watchMsg}</p>}
         </section>
-        {build.b.symbol && build.b.state !== 'done' && <BuildCard build={build} onWatch={onWatch} onUpload={toUpload} onClose={build.clear} />}
+        {!first && building}
         <section className="pane" id="upload" aria-labelledby="up-h" tabIndex={-1}>
-          <h2 id="up-h">Or upload an Excel export</h2>
+          <h2 id="up-h">Upload an Excel export</h2>
           <p className="small">A 10-year financials Excel export with a <b>Data Sheet</b> tab. Useful for companies NSE filings don’t cover, or for years before FY2019.</p>
           <label className={`drop${over ? ' is-over' : ''}`} aria-busy={!!busy}
             onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
@@ -341,9 +345,15 @@ export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first
             {!busy && <span>or <u className="btn">Choose a file</u></span>}
           </label>
           {error && <p className="error" role="alert">{error}</p>}
-          <p className="small">New here? {sample}: a made-up firm with ten clean years.</p>
+          {!first && <p className="small">New here? <button type="button" className="link" disabled={!!busy} onClick={openSample}>Open the sample company</button>: a made-up firm with ten clean years.</p>}
         </section>
+        {first && <section className="pane sample-card" aria-labelledby="sample-h">
+          <h2 id="sample-h">Explore the sample company</h2>
+          <p className="small">Ten years of fictional financials, with every page filled in: valuation, forecast, risks, deals and the research tools.</p>
+          <p><button type="button" className="btn" disabled={!!busy} onClick={openSample}>{busy === 'Opening the sample…' ? busy : 'Open the sample'}</button></p>
+        </section>}
       </div>
+      {first && building}
       {dup && <Duplicate d={dup} onCancel={() => setDup(null)} onPick={pick} />}
     </>
   )

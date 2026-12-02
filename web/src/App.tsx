@@ -3,10 +3,13 @@ import Home from './Home'
 import Portfolio from './Portfolio'
 import AddPage, { useBuild, watchSymbol, type AddOpts } from './Add'
 import Workspace from './Workspace'
+import { openAsk } from './Ask'
 import { BottomBar, Finder, HomeRail, KeysDialog, PhoneTop, keysOn, slugOf } from './Shell'
 import { ANSWERS, navigate, onLinkClick, pathOf, placed, readRoute, type Route } from './route'
 import { api, defaultPaths, postJson, seed, type ModelDoc, type AutoState, type ModelSummary, type Opened, type Parsed, type Report, type WatchList } from './lib'
 import { shortName } from './Note'
+import { isLender } from './Lender'
+import { LibraryNotice } from './HostedNotice'
 
 const LAST = 'financial-model:last' // id of the last open model: only the old #note/#model/#evidence links need it now
 const SAVE_DELAY = 1500
@@ -266,7 +269,7 @@ export default function App() {
     return () => window.clearInterval(t)
   }, [])
 
-  // ---- keys: / go to, ? the keys, 1-6 the answer pages; never while typing, and not at all when turned off ----
+  // ---- keys: / go to, ? the keys, A ask the filings, 1-7 the first page of each group; never while typing, and not at all when turned off ----
   const [find, setFind] = useState<'goto' | 'switch' | null>(null)
   const [keys, setKeys] = useState(false)
   useEffect(() => {
@@ -280,7 +283,8 @@ export default function App() {
       const r = routeRef.current
       if (e.key === '/') { e.preventDefault(); setFind('goto'); return }
       if (e.key === '?') { e.preventDefault(); setKeys(true); return }
-      const i = '123456'.indexOf(e.key)
+      if (e.key === 'a' && r.slug && r.page !== 'ask' && !r.version) { e.preventDefault(); openAsk(); return }
+      const i = '1234567'.indexOf(e.key)
       if (i < 0 || !e.key || !r.slug || e.shiftKey) return
       e.preventDefault()
       if (ANSWERS[i] !== r.page) navigate(pathOf(r.slug, ANSWERS[i], '', r.version))
@@ -387,7 +391,7 @@ export default function App() {
 
   const global = <>
     <Finder mode={find} onClose={() => setFind(null)} models={models}
-      here={open && route.slug ? { slug: route.slug, short: doc!.company.source?.symbol ?? shortName(doc!.company.name), name: doc!.company.name, page: route.page, sub: route.sub } : null} />
+      here={open && route.slug ? { slug: route.slug, short: doc!.company.source?.symbol || shortName(doc!.company.name), name: doc!.company.name, page: route.page, sub: route.sub, lender: isLender(parsed!) } : null} />
     <KeysDialog open={keys} onClose={() => setKeys(false)} />
     {ready && <p className="toast" role="status">{ready.name} is ready · <a href={ready.href} onClick={() => setReady(null)}>Open</a>{' '}
       <button type="button" className="link" onClick={() => setReady(null)}>Dismiss</button></p>}
@@ -406,7 +410,7 @@ export default function App() {
   return (
     <div className="app">
       <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }}>Skip to the page</a>
-      <HomeRail here={top} count={n} foot={building ? <p><a href="/add">Adding {build.b.name ?? build.b.symbol}…</a></p> : undefined} />
+      <HomeRail here={top} count={n} watching={watch?.watch.length ?? null} foot={building ? <p><a href="/add">Adding {build.b.name ?? build.b.symbol}…</a></p> : undefined} />
       <div className="col">
         <PhoneTop menu={[]} />
         {route.slug
@@ -425,8 +429,8 @@ export default function App() {
           : route.top === 'add'
           ? <main id="main" className="page" tabIndex={-1}>
               <AddPage models={models} build={build} onAdd={add} onWatch={watchIt} watchMsg={watchMsg} /></main>
-          : <Home models={models} error={listError} build={build} onAdd={add} onWatch={watchIt} watch={watch} setWatch={setWatch}
-              watchMsg={watchMsg} onDeleted={deleted} onChecked={checked} onReload={() => { loadList(); loadWatch() }} />}
+          : <><LibraryNotice /><Home models={models} error={listError} build={build} onAdd={add} onWatch={watchIt} watch={watch} setWatch={setWatch}
+              watchMsg={watchMsg} onDeleted={deleted} onChecked={checked} onReload={() => { loadList(); loadWatch() }} /></>}
       </div>
       <BottomBar here={top} />
       {global}

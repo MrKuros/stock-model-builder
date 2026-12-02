@@ -1,0 +1,206 @@
+/* DCF valuation, reverse DCF, peers, football field, precedents (Valuation.tsx, Deals.tsx, Peers.tsx, BrowserPeers.tsx, Lender.tsx). */
+/* valuation: inputs in pencil, today's price in ink */
+.valuation { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--radius); padding: 14px 16px 6px; }
+.valuation > p { margin: 4px 0 10px; }
+.wacc { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; margin: 6px 0 12px; }
+.implied { font-size: 14px; color: var(--ink-2); }
+.implied b { color: var(--ink); font-weight: 600; }
+.wacc-sum b { color: var(--ink); font-weight: 600; }
+.val-error { color: var(--flag); font-weight: 500; }
+.val-empty { padding: 16px; text-align: center; border: 1px dashed var(--rule); border-radius: var(--radius); color: var(--ink-2); }
+.ruler { width: 100%; overflow: hidden; margin: 4px 0 6px; }
+.ruler svg { display: block; }
+.ruler-axis { stroke: var(--ink-3); stroke-width: 1.2; }
+.ruler-tick { stroke: var(--ink-3); }
+.ruler-num { font: 11px var(--num); fill: var(--ink-3); }
+.mark-bg { fill: var(--panel); }
+.mark-text { font: 500 12px var(--num); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
+.mark-ink .mark-text { fill: var(--ink); font-weight: 600; }
+.mark-ink .mark-lead { stroke: var(--ink); stroke-width: 2; }
+.mark-ink .mark-dot { fill: var(--ink); }
+.mark-pencil .mark-text { fill: var(--ours); }
+.mark-pencil .mark-lead { stroke: var(--ours); stroke-width: 1.2; stroke-dasharray: 2 2; }
+.mark-pencil .mark-dot { fill: var(--panel); stroke: var(--ours); stroke-width: 2; }
+.mark-pencil.is-active .mark-text { font-weight: 700; }
+.mark-pencil.is-active .mark-dot { fill: var(--ours); }
+.val-table tbody th { font-weight: 500; }
+.val-table tr.is-active th, .val-table tr.is-active td { color: var(--ours); font-weight: 600; }
+.val-table td { color: var(--ours); }
+.split { display: inline-flex; align-items: center; gap: 8px; }
+.sens-grids { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 8px 20px; }
+.sens-table caption { text-align: left; font: 13px var(--ui); color: var(--ink-2); padding: 0 0 6px; caption-side: top; }
+.sens-table th, .sens-table td { padding: 5px 8px; }
+.sens-table thead th { font: 12px var(--num); }
+.sens-table thead th:first-child, .sens-table tbody th { font: 12px var(--num); color: var(--ink-2); padding-left: 4px; }
+.sens-table td { color: var(--ink); }
+/* the shade carries pencil vs amber; ink text keeps 4.5:1 on it */
+.mult { margin: 14px 0 8px; }
+.mult h3 { font: 600 15px/1.3 var(--ui); }
+.mult > p { margin: 2px 0 8px; }
+.mult .table-wrap { margin: 0; }
+.mult-table { width: auto; }
+.mult-table thead th { font: 12px var(--num); color: var(--ink-2); }
+.mult-table thead tr:first-child th { text-align: center; border-bottom: 1px solid var(--rule); }
+.mult-table tbody th { font: 500 13px var(--ui); text-align: left; padding-left: 4px; }
+.mult-table td { color: var(--ink); }
+.mult-table thead th.pencil-num, .mult-table td.pencil-num { color: var(--ours); }
+.mult-table td.is-out { font-weight: 700; position: relative; }
+/* keeps the hidden flag text inside the scroller */
+.mult-flag { color: var(--market); }
+.sens-table td.is-current { outline: 2px solid var(--ink); outline-offset: -2px; font-weight: 700; }
+.wacc { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 18px; }
+.wacc-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 4px; padding: 10px 12px; background: var(--inset); border-radius: 6px; }
+.wacc-sum .vcheck { padding: 0; }
+#worth .sec { margin-top: 22px; max-width: 520px; }
+#worth .table-wrap { margin: 12px 0 0; }
+#gap .change { margin-top: 6px; }
+.mult tbody th { background: var(--ground); }
+.mult tbody tr:hover th { background: var(--ours-soft); }
+.sens-wrap, .mult .table-wrap { margin: 0; }
+/* ---------- peers (5.2) ---------- */
+#peers { display: grid; gap: 10px; }
+#peers > .why, #peers > p { margin: 0; }
+.peer-acts { display: flex; gap: 14px; flex-wrap: wrap; }
+.peer-off { padding: 10px 14px; border-left: 3px solid var(--market); background: var(--market-soft); border-radius: 0 6px 6px 0; font-size: 14px; }
+.peer-sym, .peer-add { display: grid; gap: 6px; max-width: 560px; }
+.peer-sym label, .peer-add label { font-size: 14px; font-weight: 600; }
+.peer-prop { display: grid; gap: 6px; font-size: 14px; }
+.peer-prop p { margin: 0; }
+.peer-list { border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); padding: 6px 0; margin: 0; min-width: 0; }
+.peer-list legend { font: 600 13px var(--ui); padding: 0 8px; margin-left: 10px; color: var(--ink-2); }
+.peer-list ul { list-style: none; margin: 0; padding: 0; }
+.peer-list li { border-top: 1px solid var(--rule); }
+.peer-list li:first-child { border-top: 0; }
+.peer-list li.on { background: color-mix(in srgb, var(--ours-soft) 55%, transparent); }
+.peer-list label { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; align-items: start; padding: 9px 14px; cursor: pointer; font-size: 14px; line-height: 1.4; min-height: 44px; }
+.peer-list input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--ours); }
+.peer-list .tag { border: 1px solid var(--rule-2); color: var(--ink-2); margin-left: 4px; }
+.peer-why { display: block; margin-top: 3px; color: var(--ink); font-family: var(--prose); }
+.peer-rej { margin: 0; padding: 4px 18px 12px 34px; display: grid; gap: 6px; font-size: 13.5px; }
+.peer-wrap { margin: 0; }
+.peer-table th:first-child { min-width: 170px; }
+.peer-table thead th { white-space: normal; vertical-align: bottom; min-width: 68px; font-size: 12px; }
+.peer-table thead th:first-child { text-align: left; }
+.peer-table tbody th .tag { border: 1px solid var(--rule-2); color: var(--ink-3); margin: 0 0 0 4px; }
+.peer-table tr.is-own th, .peer-table tr.is-own td { color: var(--ours); font-weight: 600; background: var(--ours-soft); }
+.peer-table tr.is-miss td.peer-err { text-align: left; white-space: normal; color: var(--ink-2); font: 13px var(--ui); }
+.peer-table tr.peer-rank td { font: 12px var(--num); color: var(--ink-2); }
+.val-empty a { white-space: nowrap; }
+@media (max-width: 760px) {
+  .how { grid-template-columns: minmax(0, 1fr); }
+  .wacc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Lender valuation: the shared scale at a readable size */
+.lv-scale { margin: 6px 0 14px; }
+.lv-scale .scale.row { width: 100%; }
+/* Is it cheap? */
+.v-line > h2, .grid-f figcaption b { font: 700 17px/1.3 var(--ui); }
+.grid-f { margin: 0; min-width: 0; display: grid; gap: 6px; align-content: start; }
+.grid-f figcaption { display: grid; gap: 2px; }
+.sens-table td { position: relative; white-space: nowrap; }
+.sens-table td.hit { outline: 1.5px solid var(--ours); outline-offset: -2px; }
+.sens-table td.is-current { outline: 2px solid var(--ink); outline-offset: -2px; }
+.ours-tag { position: absolute; top: 1px; right: 2px; font: 600 var(--fs-11)/1 var(--ui); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.yard { width: 100%; border-collapse: collapse; font-size: 14px; }
+.yard th, .yard td { padding: 9px 10px; border-bottom: 1px solid var(--rule); text-align: right; }
+.yard th[scope="row"], .yard thead th:first-child { text-align: left; font-weight: 500; }
+.yard thead th { font: 600 12px/1.2 var(--ui); color: var(--ink-2); }
+.two-bar { display: flex; border-radius: 6px; overflow: hidden; border: 1px solid var(--ours); font: 600 13px/1 var(--ui); max-width: 1060px; }
+.two-bar span { padding: 9px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ours); background: var(--ours-soft); flex: 1; }
+.two-bar span:first-child { flex: none; background: var(--ours); color: var(--panel); min-width: 9em; }
+details#how .vcheck { margin: 0 16px 10px; }
+/* What does the price assume? */
+.moves { width: 100%; border-collapse: collapse; font-size: 14px; }
+.moves th, .moves td { padding: 10px 8px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: middle; }
+.moves thead th { font: 600 12px/1.2 var(--ui); color: var(--ink-2); }
+.moves tbody th { display: grid; gap: 2px; font-weight: 400; min-width: 150px; }
+.moves td.num { text-align: right; white-space: nowrap; }
+.mv-bar { width: 22%; min-width: 120px; }
+.mv-track { position: relative; display: block; height: 14px; }
+.mv-track i { position: absolute; top: 2px; height: 10px; display: block; }
+.mv-track .lo { background: var(--ink-3); }
+.mv-track .hi { background: var(--ours); }
+.mv-track .mid { left: 50%; top: -2px; height: 18px; border-left: 1.5px solid var(--ink); }
+.tg { font: 600 12px/1.3 var(--ui); white-space: nowrap; padding: 1px 6px; border-radius: 3px; }
+.tg.never { color: var(--flag); background: var(--flag-soft); }
+.tg.judge { color: var(--ink-2); border: 1px dashed var(--rule-2); }
+.tg.ok { color: var(--clear); background: var(--clear-soft); }
+.tg.none { color: var(--ink-2); white-space: normal; }
+/* peers, changes, versions, note */
+.col-dir { display: block; font: 400 11px/1.2 var(--ui); color: var(--ink-3); text-transform: none; letter-spacing: 0; }
+@media (max-width: 760px) {
+  .moves-wrap { overflow: visible; }
+  .moves thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .moves, .moves tbody, .moves tr, .moves td, .moves tbody th { display: block; width: auto; }
+  .moves tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+  .moves td, .moves th { border: 0; padding: 0; }
+  .moves tbody th, .moves .mv-bar, .moves td:nth-child(5), .moves td:last-child { grid-column: 1 / -1; }
+  .moves td.num { text-align: left; }
+  .moves td[data-label]::before { content: attr(data-label); display: block; font: 600 11px/1.2 var(--ui); color: var(--ink-3); }
+  .two-bar span:first-child { min-width: 7em; }
+}
+.moves-wrap, .yard-wrap { margin: 0; }
+.moves .go, .moves td:not(.num) { font-family: var(--ui); }
+.sens-table td.is-current { padding-top: 14px; }
+.ours-tag { top: 2px; left: 0; right: 0; text-align: center; }
+.mark-ink .mark-text { fill: var(--market); }
+.mark-ink .mark-lead { stroke: var(--market); }
+.mark-ink .mark-dot { fill: var(--market); }
+.moves tbody th .small { display: block; }
+@media (max-width: 760px) {
+  .moves tbody th { order: 0; }
+  .moves td:nth-child(2) { order: 1; }
+  .moves td:nth-child(4) { order: 2; }
+  .moves .mv-bar { order: 3; }
+  .moves td:nth-child(5) { order: 4; }
+  .moves td:last-child { order: 5; }
+}
+.sens-table thead th.g-corner { font: 600 11px/1.3 var(--ui); color: var(--ink-2); text-align: left; white-space: nowrap; }
+.grid-key .gk { display: inline-block; padding: 0 5px; border-radius: 3px; background: color-mix(in srgb, var(--market-soft) 70%, var(--panel)); color: var(--ink); }
+.grid-key .gk.hit { background: color-mix(in srgb, var(--ours-soft) 70%, var(--panel)); outline: 1.5px solid var(--ours); outline-offset: -1.5px; }
+@media screen {
+  .valuation { border-radius: 6px; }
+  .sens-table td { font-size: 11.5px; padding: 9px 7px; }
+  .sens-table thead th { background: var(--inset); }
+}
+textarea.paste { width: 100%; font: 13px var(--num); background: var(--ground); color: var(--ink); border: 1px solid var(--rule-2); border-radius: 6px; padding: 8px; }
+svg.ff { width: 100%; max-width: 900px; height: auto; display: block; margin: 8px 0 18px; }
+.ff-grid { stroke: var(--rule); stroke-width: 1; }
+.ff-tick { font: 11px var(--num); fill: var(--ink-3); }
+.ff-label { font: 13px var(--ui); fill: var(--ink); }
+.ff-bar { fill: var(--ours-tint); }
+.ff-bar.g-dcf { fill: var(--ours); }
+.ff-bar.g-trading { fill: var(--clear); }
+.ff-bar.g-precedent { fill: var(--watch); }
+.ff-bar.g-historical { fill: var(--ink-3); }
+.ff-bar.g-market { fill: var(--ai); }
+.ff-mid { stroke: var(--ground); stroke-width: 2.5; }
+.ff-cmp { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.ff-cmp-t { font: 600 11px var(--ui); fill: var(--ink); }
+.browser-peers { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--rule); border-radius: var(--radius); margin: 18px 0; }
+.browser-peers label { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.browser-peers input { width: 18px; height: 18px; accent-color: var(--ours); }
+
+/* Workbench pages here (DCF valuation, precedents, football) use the shared .wb layout in deals.css; only what differs: */
+.wb-out > * { min-width: 0; } /* a wide table scrolls inside its region instead of widening the column */
+.wb-h { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); }
+.wb-h h2 { margin: 0; font: 600 var(--fs-16)/1.3 var(--ui); }
+.wb-in > p, .wb-in .wb-g p { margin: 0; }
+.wb-in details.fold { margin: 0; }
+.field-in.text { font-family: var(--ui); }
+.deal-table td.acts { white-space: nowrap; text-align: left; }
+.peer-src { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--sp-4); align-items: start; }
+.peer-src > .card { display: grid; gap: var(--sp-3); }
+.peer-src .h3 { margin: 0; }
+.peer-row { display: flex; gap: var(--sp-2); align-items: flex-start; }
+.peer-row .field-box { flex: 1; min-width: 0; }
+.deal-table th.txt { text-align: left; }
+.browser-peers { padding: 0; border: 0; margin: 0; }
+.deal-table th .cell-sub { display: block; font-weight: 400; }
+.deal-table td.small { min-width: 26ch; }
+/* the Ruler (Reverse DCF, research note): bear and bull pins in the scenario colours, words kept */
+.r-pin.bear text { fill: var(--bear); }
+.r-pin.bull text { fill: var(--bull); }
+/* precedents on a narrow screen: the deals first, the form to add one after them */
+@media (max-width: 1200px) { .wb.res-first > .wb-out { order: -1; } }
+@media (max-width: 1200px) { .wb-in > .wb-h, .wb-in > p, .wb-in > .vcheck, .wb-in > details { grid-column: 1 / -1; } }

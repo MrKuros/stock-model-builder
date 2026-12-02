@@ -1,0 +1,17 @@
+/* The stylesheet, in cascade order. tokens, base and components are shared (one owner); each page file belongs to
+   the pages it names. Moved verbatim from the old styles.css, import.css and hosted.css. */
+@import './tokens.css';
+@import './base.css';
+@import './components.css';
+@import './shell.css';
+@import './pages/home.css';
+@import './pages/add.css';
+@import './pages/portfolio.css';
+@import './pages/summary.css';
+@import './pages/valuation.css';
+@import './pages/model.css';
+@import './pages/diligence.css';
+@import './pages/deals.css';
+@import './pages/monitor.css';
+@import './pages/ask.css';
+@import './print.css';

@@ -1,0 +1,12 @@
+FROM python:3.13-slim
+WORKDIR /app
+RUN pip install --no-cache-dir uv==0.11.28
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+# Explicit files only: never copy the personal library, .env, vault or handoff.
+COPY demo_server.py server.py model.py lender.py ai.py sources.py guidance.py test_model.py ./
+ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 AUTO_CHECKS=0
+RUN useradd --uid 10001 --create-home demo
+USER demo
+EXPOSE 8000
+CMD ["sh", "-c", "exec uvicorn demo_server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --limit-concurrency 8 --timeout-keep-alive 5"]

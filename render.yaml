@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: stock-model-demo-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile.demo
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: AUTO_CHECKS
+        value: "0"
+      - key: DEMO_ORIGINS
+        sync: false

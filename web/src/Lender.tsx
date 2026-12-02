@@ -2,10 +2,12 @@ import type { ReactNode } from 'react'
 import { Field, Grid, signed } from './Valuation'
 import { Plot, cagrOf, med } from './Fundamentals'
 import { Bars } from './Summary'
-import { subjectOf, type Fix } from './Note'
-import { More, Next, PageHead, Scale, ScaleHead } from './Shell'
+import type { Fix } from './Note'
+import { Next, PageHead } from './Shell'
+import { PriceAxis } from './ui/PriceAxis'
+import { Notice } from './ui/Notice'
 import { useHref } from './route'
-import { T, def } from './Term'
+import { T } from './Term'
 import {
   NAMES, copyBase, dec2, drifted, fmt, fy, gap, money, properName, rs, verdict, type LenderValuation, type ModelDoc, type Parsed,
   type Projection, type Row, type Scenario, type ValInputs,
@@ -75,22 +77,46 @@ export function LenderValuationPage({ parsed, doc, setDoc, projection }: Props) 
   const answer: ReactNode = !v ? 'Running the valuation…'
     : shown == null || shown <= 0 ? lenderWords(parsed, projection).answer
     : price == null ? <>{our.replace(/^./, c => c.toUpperCase())} {V}/share. No CMP: enter one under valuation inputs.</>
-    : <><T k="cmp" /> {P} at {xx(v.pb)} <T k="pb" /> is {k === 'dear' ? 'above all three fair values' : k === 'cheap' ? 'below all three fair values' : 'within the bear–bull range'}:{' '}
+    : <><T k="cmp" /> {P} at {xx(v.pb)} <T k="pb" /> is {k === 'dear' ? 'above all three fair values' : k === 'cheap' ? 'below all three fair values' : k === 'fix' ? 'not comparable to a full range (bear or bull case has no value)' : 'within the bear–bull range'}:{' '}
       {gap(price, shown)} to {our} of {V} ({xx(sa?.pb_value)} book).</>
   const peerMed = doc.peers?.approved_at ? proj?.peers?.median ?? null : null
   const last = fy(histYears[histYears.length - 1])
   const cells = sa ? sa.grid.flat().filter((x): x is number => x != null) : []
   return (
     <>
-      <PageHead label="Analysis · Valuation" title="Valuation"
+      <PageHead page="valuation" title="Valuation"
         purpose={<>Residual income (<T k="ri" />): book value plus the present value of profit above the cost of equity (<T k="ke" />), by
           scenario. No <T k="fcff" /> DCF for a lender: deposits and borrowings are its raw material, not financing. What CMP implies is on{' '}
           <a href={href('reverse-dcf')}>Implied RoE</a>.</>}
-        answer={answer} />
+        loading={!v} answer={v && answer} />
+      {v?.error && <Notice kind="error" title="No valuation">{v.error}</Notice>}
+      <div className="wb">
+      <section className="card wb-in" id="how" aria-labelledby="how-h" tabIndex={-1}>
+        <div className="wb-h"><h2 id="how-h">Assumptions</h2>
+          {edited && <button type="button" className="link small" onClick={() => onChange(() => parsed.valuation)}>Reset all to defaults</button>}</div>
+        <p className="small muted">Common to all three scenarios. Loan growth, NIM and credit cost are on <a href={href('forecast')}>Forecast</a>.</p>
+        <div className="wb-g">
+          <Field id="v-price" label={<T k="cmp" />} hint={company.source?.symbol ? 'From NSE' : 'Blank if unlisted'} unit="Rs" value={inputs.price} nullable positive
+            defaultValue={inputs.price == null ? market?.price ?? null : undefined} fallback="Not set" onCommit={set('price')} />
+          <Field id="v-shares" label="Shares" hint="Crore" unit="cr" value={inputs.shares} nullable positive
+            defaultValue={inputs.shares == null && market?.shares != null ? Math.round(market.shares * 100) / 100 : undefined} fallback="Not set" onCommit={set('shares')} />
+          <Field id="v-rf" label={<T k="rf">Risk-free (Rf)</T>} unit="%" step={0.0025} min={0} max={0.25} value={inputs.rf} defaultValue={parsed.valuation.rf} onCommit={x => x != null && set('rf')(x)} />
+          <Field id="v-erp" label={<T k="erp">ERP</T>} unit="%" step={0.0025} min={0} max={0.2} value={inputs.erp} defaultValue={parsed.valuation.erp} onCommit={x => x != null && set('erp')(x)} />
+          <Field id="v-beta" label={<T k="beta" />} unit="" step={0.05} min={0} max={5} value={inputs.beta} defaultValue={parsed.valuation.beta} onCommit={x => x != null && set('beta')(x)} />
+          <Field id="v-wacc" label="Ke override" unit="%" step={0.0025} min={0.01} max={0.5} value={inputs.wacc_override} nullable
+            defaultValue={inputs.wacc_override == null && v ? Math.round(v.ke_build * 10000) / 10000 : undefined} defaultSource="CAPM build-up" onCommit={set('wacc_override')} />
+          <Field id="v-g" label={<T k="tg">Terminal growth</T>} unit="%" step={0.0025} min={-0.05} max={0.15} value={inputs.g} defaultValue={parsed.valuation.g}
+            onCommit={x => x != null && set('g')(x)} />
+        </div>
+        {v && <p className="wacc-sum small"><T k="ke" /> <b className="num ours">{pc(v.ke)}</b>{inputs.wacc_override != null
+          ? <> (override; build-up {pc(v.ke_build)})</> : <> = {pc(inputs.rf)} + {inputs.beta} × {pc(inputs.erp)}</>}. Cost of debt and WACC don’t
+          apply: a lender is valued on equity.</p>}
+      </section>
+      <div className="wb-out">
       {v && !v.error && shown != null && v.shares != null && <>
-        <section className="pane v-line" aria-labelledby="line-h">
-          <h2 id="line-h">CMP vs fair value <span className="cnt">Rs/share</span></h2>
-          <div className="lv-scale"><ScaleHead /><Scale price={price} bear={v.scenarios.bear.per_share} base={shown} bull={v.scenarios.bull.per_share} /></div>
+        <section className="card v-hero" aria-labelledby="line-h">
+          <h2 id="line-h">CMP vs fair value <span className="cnt">Rs per share</span></h2>
+          <PriceAxis size="full" price={price} bear={v.scenarios.bear.per_share} base={shown} bull={v.scenarios.bull.per_share} cmpHref={href('valuation', 'v-price')} />
           <div className="table-wrap" tabIndex={0} role="region" aria-label="Fair value by scenario">
             <table className="val-table">
               <thead><tr><th scope="col">Scenario</th><th scope="col">FV/share (Rs)</th><th scope="col">Upside/(downside)</th>
@@ -157,29 +183,8 @@ export function LenderValuationPage({ parsed, doc, setDoc, projection }: Props) 
             as a negative dividend, so dilution is in the value.</p>
         </details>}
       </>}
-
-      <details className="fold blk" id="how">
-        <summary><span><b>Valuation inputs (7)</b>{v && <> · Ke {pc(v.ke)} · TG {pc(v.g)}{edited ? ' · edited' : ' · defaults'}</>}</span></summary>
-        <p className="why">Common to all three scenarios.
-          {edited && <> <button type="button" className="link" onClick={() => onChange(() => parsed.valuation)}>Reset to defaults</button></>}</p>
-        <div className="wacc" role="group" aria-label="Cost of equity and terminal growth inputs">
-          <Field id="v-rf" label="Risk-free rate (Rf)" term={def('rf')} unit="%" value={inputs.rf} onCommit={x => x != null && set('rf')(x)} />
-          <Field id="v-erp" label="Equity risk premium (ERP)" term={def('erp')} unit="%" value={inputs.erp} onCommit={x => x != null && set('erp')(x)} />
-          <Field id="v-beta" label="Beta" term={def('beta')} unit="" value={inputs.beta} onCommit={x => x != null && set('beta')(x)} />
-          <Field id="v-g" label="Terminal growth (TG)" term="Growth of book and residual income after the explicit period" unit="%" value={inputs.g}
-            onCommit={x => x != null && set('g')(x)} />
-          <Field id="v-wacc" label="Ke override" term="Blank = CAPM build-up" unit="%" value={inputs.wacc_override} nullable
-            fallback={v ? (v.ke_build * 100).toFixed(2) : ''} onCommit={set('wacc_override')} />
-          <Field id="v-price" label="CMP" term={company.source?.symbol ? 'From NSE; enter to override' : 'From the export; enter to override'} unit="Rs"
-            value={inputs.price} nullable fallback={market?.price != null ? String(market.price) : 'none'} onCommit={set('price')} />
-          <Field id="v-shares" label="Shares outstanding" term="Crore" unit="cr" value={inputs.shares} nullable
-            fallback={market?.shares != null ? dec2(market.shares).replace(/,/g, '') : 'none'} onCommit={set('shares')} />
-        </div>
-        {v && <p className="wacc-sum small"><T k="ke" /> <b className="num ours">{pc(v.ke)}</b>{inputs.wacc_override != null
-          ? <> (override; build-up {pc(v.ke_build)})</> : <> = {pc(inputs.rf)} + {inputs.beta} × {pc(inputs.erp)}</>}. Cost of debt and WACC don’t
-          apply: a lender is valued on equity.</p>}
-        {v?.error && <p className="val-error" role="alert">{v.error}</p>}
-      </details>
+      </div>
+      </div>
       <Next lead="Fair value moves most with loan growth, credit cost and NIM; edit them in Forecast."><a className="btn" href={href('forecast')}>Forecast</a></Next>
     </>
   )
@@ -197,14 +202,15 @@ export function LenderImpliedPage({ parsed, doc, projection }: Omit<Props, 'setD
   const P = price != null ? <span className="num mkt">Rs {rs(price)}</span> : null
   const answer: ReactNode = !v ? 'Running the valuation…'
     : value == null || value <= 0 ? lenderWords(parsed, projection).answer
-    : price == null || v.implied_roe == null ? <>No CMP, so nothing to solve for.</>
+    : price == null ? <>No CMP, so nothing to solve for.</>
+    : v.implied_roe == null ? <>No steady-state RoE between the solver's bounds reconciles CMP {P} with the model at Ke {pc(v.ke)} and g {pc(v.g)}.</>
     : <><T k="cmp" /> {P} at {xx(v.pb)} <T k="pb" /> implies a <T k="roe_ss">steady-state RoE</T> of <b className="num mkt">{pc(v.implied_roe)}</b> at Ke {pc(v.ke)} and
       g {pc(v.g)}, vs {pc(sv!.roe_t)} in our base case ({end} PAT on opening book){last != null ? <> and {pc(last)} reported <T k="roe_l" /> on average book ({fy(parsed.years[parsed.years.length - 1])})</> : null}.
       {v.implied_ke != null && <> At our base-case RoE the price implies a Ke of {pc(v.implied_ke)}.</>}</>
   const imp = v?.note?.impact ?? []
   return (
     <>
-      <PageHead label="Analysis · Implied RoE" title="Implied RoE"
+      <PageHead page="reverse-dcf" title="Implied RoE"
         purpose={<>Implied expectations for a lender: the <T k="roe_ss">steady-state RoE</T> at which the justified P/B, (RoE − g) ÷ (Ke − g), equals P/B
           at CMP. The reverse DCF’s counterpart; fair value is on <a href={href('valuation')}>Valuation</a>.</>}
         answer={answer} />
@@ -267,7 +273,7 @@ export function LenderFinancials({ parsed }: { parsed: Parsed }) {
   const g3 = cagrOf(adv, Math.min(3, n - 1))
   const cards: { id: string; title: string; big: string; says: ReactNode; chart: ReactNode; to: string; table: string; lit?: ReturnType<typeof lit> }[] = [
     { id: 'advances', title: 'Advances and deposits', big: `Rs ${money(adv[n - 1])} cr`, to: st('balance-sheet', 'advances'), table: 'Balance sheet',
-      says: <>{g3 != null ? <>Loan <T k="cagr" /> {pc(g3)} over {Math.min(3, n - 1)} years. </> : null}{dep[n - 1] ? <><T k="cd_ratio" /> {pc(rc('cd_ratio')[n - 1])}.</> : 'Not deposit-funded.'}</>,
+      says: <>{g3 != null ? <>{n - 1 === 1 ? <>Loan growth {pc(g3)} over 1 year</> : <>Loan <T k="cagr" /> {pc(g3)} over {Math.min(3, n - 1)} years</>}. </> : null}{dep[n - 1] ? <><T k="cd_ratio" /> {pc(rc('cd_ratio')[n - 1])}.</> : 'Not deposit-funded.'}</>,
       chart: <Plot years={years} kind="bars" lines={[{ v: adv, name: 'Advances' }, { v: dep, cls: 'out', name: 'Deposits' }]} show={money} label="Advances and deposits by year, Rs cr" /> },
     { id: 'nii', title: 'NII and PAT', big: `Rs ${money(nii[n - 1])} cr`, to: st('profit-and-loss', 'nii'), table: 'P&L',
       says: <><T k="nii" /> and <T k="pat" />, Rs cr. PAT {last}: Rs {money(pat[n - 1])} cr.</>,
@@ -291,11 +297,11 @@ export function LenderFinancials({ parsed }: { parsed: Parsed }) {
         : <Plot years={years} kind="bars" lines={[{ v: eq }]} show={money} label="Net worth by year, Rs cr" /> },
   ]
   const growthRows: [ReactNode, (number | null)[]][] = [['Advances', adv], ['Deposits', dep], [<T k="nii" key="n" />, nii], [<T k="pat" key="p" />, pat], ['Net worth', eq]]
-  const story = <>{g3 != null ? <>Loan <T k="cagr" /> {pc(g3)} over {Math.min(3, n - 1)} years; </> : null}{last} <T k="roa" /> {pc(roa[n - 1])},{' '}
+  const story = <>{g3 != null ? <>{n - 1 === 1 ? <>Loan growth {pc(g3)} over 1 year</> : <>Loan <T k="cagr" /> {pc(g3)} over {Math.min(3, n - 1)} years</>}; </> : null}{last} <T k="roa" /> {pc(roa[n - 1])},{' '}
     <T k="roe_l" /> {pc(roe[n - 1])}, <T k="nim" /> {pc(nim[n - 1])}{gnpa[n - 1] != null ? <>, <T k="gnpa" /> {pc(gnpa[n - 1])}</> : null}.</>
   return (
     <>
-      <PageHead label="Data · Financials" title="Financials"
+      <PageHead page="financials"
         purpose={<>{n}-year reported fundamentals for {short} ({first}–{last.slice(-2)}), lender template: growth, the RoA tree and asset quality.
           Each chart links to its statement line.</>} answer={story} />
       <section className="blk first" id="growth" aria-labelledby="growth-h">
@@ -429,21 +435,5 @@ export function LenderReadout({ parsed, projection, active, n }: { parsed: Parse
     <p className="compare">{Y} PAT (Rs cr): {ORDER.map((s, i) => <span key={s}>{i > 0 && ' · '}{NAMES[s]} {s === active
       ? <b className="num ours">{money(all[s][n - 1].pat)}</b> : <span className="num">{money(all[s][n - 1].pat)}</span>}</span>)}. RoE:{' '}
       {ORDER.map((s, i) => <span key={s}>{i > 0 && ' · '}{NAMES[s]} {pc(all[s][n - 1].roe)}</span>)}.</p>
-  </>
-}
-
-/** The note page for a lender: the rules' answer line and why the written note waits. */
-export function LenderNote({ parsed, projection }: { parsed: Parsed; projection: Projection | null }) {
-  const href = useHref()
-  return <>
-    <PageHead label="Model · Research note" title="Research note" purpose={<>The AI-drafted note for {subjectOf(parsed.company)}.</>}
-      answer={lenderWords(parsed, projection).answer} />
-    <p className="empty-state">The written note isn’t available for banks and NBFCs yet: its writer reads the non-financial model’s lines.
-      Everything on the other pages is computed by rules.</p>
-    <More title="What the rules say instead">
-      <p className="small">Valuation, implied RoE, the RoA tree and the lender forensic checks are complete; the note will be drafted from them
-        when the writer learns the lender template.</p>
-    </More>
-    <Next lead="The red flags a note would discuss."><a className="primary" href={href('risks')}>Risks & forensics</a></Next>
   </>
 }

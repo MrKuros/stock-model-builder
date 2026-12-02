@@ -9,7 +9,10 @@ import {
   type Parsed, type Projection, type Proposal,
 } from './lib'
 import { T } from './Term'
-import { AskDocs } from './Ask'
+import { openAsk } from './Ask'
+import { Notice } from './ui/Notice'
+
+const HOSTED = import.meta.env.VITE_DEMO === '1'
 
 const pc = (v: number) => fmt(v, 'pct')
 /** "FY2019 to FY2022, FY2024" from year labels. */
@@ -62,15 +65,16 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
   const [gone, setGone] = useState(false)
   const [delErr, setDelErr] = useState<string | null>(null)
   const onNse = (s?.documents ?? []).filter(d => !doc.reports.some(r => r.kind === d.kind && d.date?.startsWith(r.year.slice(2)))) // ponytail: listed, not fetched
-  const status = (y: string, annualDoc: boolean) => !annualDoc ? 'Read by AI only when drafting forecast drivers'
+  const status = (y: string, annualDoc: boolean) => HOSTED && !ai?.available ? `Searchable${ai?.ask ? ' · Ask the filings answers from it' : ''} · cited guidance checks` : !annualDoc ? 'Read by AI only when drafting forecast drivers'
     : arRead(y) ? `Read by AI · ${arRead(y)} note${arRead(y) > 1 ? 's' : ''} approved` : ai && !ai.available ? 'Not read yet: AI reading is off' : 'Not read yet'
   const row = (name: ReactNode, st: ReactNode, act?: ReactNode, missing?: boolean) =>
     <li className={missing ? 'missing' : undefined}><span className="d-name">{name}</span><span className="d-st">{st}</span>{act && <span className="d-act">{act}</span>}</li>
 
   return (
     <>
-      <PageHead label="Data · Documents" title="Documents"
+      <PageHead page="documents"
         purpose={<>Filings and documents read for {short}, data lineage for every number, and what each missing document would unlock.</>}
+        actions={doc.reports.length > 0 && (ai?.available || ai?.ask) ? <button type="button" className="btn" onClick={openAsk}>Ask the filings</button> : undefined}
         answer={<>Built from {from.map(([l, y], i) => <span key={l}>{i > 0 && (i === from.length - 1 ? ' and ' : ', ')}{l} {y}</span>)}.{' '}
           {doc.reports.length ? `${doc.reports.length} document${doc.reports.length > 1 ? 's' : ''} attached.` : 'No documents attached yet.'}</>} />
 
@@ -78,6 +82,7 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
         <h2 id="docs-h">Documents</h2>
         <ul className="doc-rows">
           {from.filter(([l]) => l.startsWith('an Excel')).map(([, y]) => row(<>Excel export, {y}</>, 'Read by rules'))}
+          {from.filter(([l]) => l === 'uploaded financial statements').map(([, y]) => row(<>Uploaded financial statements, {y}</>, 'Read by rules; figures checked by you at import'))}
           {from.filter(([l]) => l === LOCAL).map(([, y]) => row(<>Older years, {y}</>, <>{firstFiled ? `${exch} filings start ${fy(firstFiled)}; earlier` : 'Earlier'} years
             from the 10-yr Excel export · read by rules</>))}
           {s?.symbol && row(<>{s.exchange === 'BSE' ? 'BSE' : 'NSE'} annual results filings, {from.find(f => f[0] === `${s.exchange === 'BSE' ? 'BSE' : 'NSE'} filings`)?.[1] ?? 'none'}</>, 'Read by rules')}
@@ -89,22 +94,25 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
             <span className="d-act"><button type="button" className="link" aria-label={`Remove ${r.file}`} onClick={() => {
               if (window.confirm(`Remove ${r.file} from this model? What AI read from it and you approved stays.`)) onReports(rs => rs.filter(x => x.id !== r.id))
             }}>Remove</button></span></li>)}
-          {!latestAr && row(<>{years[years.length - 1]} annual report</>, <>Missing: unlocks {waiting ? `${waiting} disclosure checks on Risks & forensics and ` : ''}cited flag explanations</>, undefined, true)}
-          {!talk.length && row(<>Call transcripts and presentations</>, 'Missing: lets AI propose forecast drivers from management guidance, with quotes', undefined, true)}
+          {!latestAr && row(<>{years[years.length - 1]} annual report</>, HOSTED ? 'Attach for document search and source quotations; AI disclosure extraction is not connected' : <>Missing: unlocks {waiting ? `${waiting} disclosure checks on Risks & forensics and ` : ''}cited flag explanations</>, undefined, true)}
+          {!talk.length && row(<>Call transcripts and presentations</>, HOSTED ? 'Attach for page search and cited management-guidance checks' : 'Missing: lets AI propose forecast drivers from management guidance, with quotes', undefined, true)}
         </ul>
         {onNse.length > 0 && <More title={<>More on NSE: annual reports, call transcripts and presentations</>} n={onNse.length}>
           <p className="small">Open one, save the PDF, then attach it below.</p>
           <ul className="doc-links">{onNse.map((d, i) => <li key={i}>
             <a href={d.url} target="_blank" rel="noreferrer">{d.kind === 'annual' ? d.title : `${d.kind === 'transcript' ? 'Call transcript' : 'Presentation'}, ${d.date ? when(d.date) : ''}`}</a></li>)}</ul>
         </More>}
+        {ai && (ai.available || ai.ask) && <p className="small doc-ask">{doc.reports.length > 0
+          ? <><button type="button" className="link" onClick={openAsk}>Ask a question about these documents</button>, answered from their pages with citations.</>
+          : 'Attach a document below to ask questions about it in Ask the filings, answered from its pages with citations.'}</p>}
         <div className="attach">
           <h3 className="h3">Attach a document</h3>
           <AttachReport years={years} ai={ai} onReports={onReports} />
-          <AddYears company={company} onCompany={onCompany} />
+          {HOSTED ? <p className="small"><a href="/add#upload">Update financials from a PDF or Excel file</a>. Review the figures, then choose to update this saved company and keep its assumptions and notes.</p> : <AddYears company={company} onCompany={onCompany} />}
         </div>
       </section>
 
-      <AskDocs parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} />
+      {s?.import_evidence && <details className="fold blk" id="import-evidence"><summary>Imported figures and calculation sources · {s.import_evidence.file}</summary><p className="small muted">Extracted rows and calculated classifications are kept separately. An edited figure may differ from its original source.</p><ul>{s.import_evidence.fields.map(field => <li key={field.key}><b>{field.label}</b> · {field.method === 'calculated' ? 'Calculated from source cash flows' : field.method === 'edited' ? 'Edited after import' : 'Extracted from statement'}<details><summary>Source pages</summary>{field.sources.map((item, i) => <p className="small" key={i}>p. {item.page}: {item.quote}</p>)}</details></li>)}</ul></details>}
 
       <section className="blk" id="sources" tabIndex={-1} aria-labelledby="from-h">
         <h2 id="from-h">Data lineage</h2>
@@ -133,11 +141,17 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
 
       <section className="blk" id="ai" tabIndex={-1} aria-labelledby="ai-h">
         <h2 id="ai-h">AI reading and writing</h2>
-        <p className="serif para">{!ai ? 'Checking…' : ai.available
-          ? <><b>On.</b> AI can read the documents above, explain red flags, propose drivers and draft the research note. Every number it
-            returns is a proposal, rule-checked and used only after your approval. The model never depends on it.</>
-          : <><b>Off.</b> Set <code>LLM_CMD</code> to a command that reads a prompt and prints a reply (the README shows examples), then
-            restart the app, to let AI read documents and draft the note. The model never depends on it.</>}</p>
+        {!ai ? <p className="small muted">Checking…</p> : ai.available
+          ? <Notice kind="success" title="On">AI can read the documents above, explain red flags, propose drivers and draft the research note. Every
+            number it returns is a proposal, rule-checked and used only after your approval. The model never depends on it.</Notice>
+          : HOSTED ? <Notice title={ai.ask ? 'Ask the filings is on; AI reading and drafting aren’t available on this shared site' : 'AI isn’t available on this shared site'}>
+              {ai.ask && 'Ask the filings answers questions from the best-matching pages of your attached documents; rules check every quote and number before an answer is shown. '}
+              Everything else on these pages is computed by rules: valuation, forecast, ratios, forensic checks, statements and the Excel export.
+              Attached PDF text can be searched, and cited management guidance checked against its source. The research note,
+              annual-report reading and driver suggestions need AI drafting, which this site doesn’t offer.</Notice>
+          : <Notice title="Off">Set <code>LLM_CMD</code> to a command that reads a prompt and prints a reply (the README shows examples), then
+              restart the app, to let AI read documents and draft the note. Everything else is computed by rules; the model never depends on AI.</Notice>}
+        {HOSTED && <p className="small muted">Clearing this site’s browser data removes its local model library and document text. Other devices and visitors cannot see or recover it; download the model when you want to keep or share your work.</p>}
       </section>
 
       <section className="blk" id="model" tabIndex={-1} aria-labelledby="model-h">
@@ -218,7 +232,8 @@ function WhereFrom({ parsed, doc, onCompany }: { parsed: Parsed; doc: ModelDoc; 
       <ul className="from-list">
         {yearSources(company, years).map(([l, y]) => <li key={l}><b>{y}</b>: {l}{l === 'NSE filings' || l === 'BSE filings' ? ` (annual results, ${s?.basis ?? 'consolidated'}), read by rules` : ', read by rules'}.</li>)}
         {s?.missing.map(m => <li key={m} className="miss">Not available: {m}.</li>)}
-        <li>CMP and share count: {doc.valuation.price != null ? 'entered by you' : s?.symbol ? `NSE, checked ${ago(s.price_at)}` : 'from the Excel export'}.</li>
+        <li>CMP and share count: {doc.valuation.price != null ? 'entered by you' : s?.symbol ? `NSE, checked ${ago(s.price_at)}` : s?.exchange !== 'Uploaded statements' ? 'from the Excel export'
+          : company.market?.price == null ? 'no CMP yet; enter one on DCF valuation' : 'from the import (typed, or read from the file); not a live quote'}.</li>
       </ul>
       {(s?.mismatches.length ?? 0) > 0 && <More title="Differences between the filings and the export over 1% (the filings’ numbers are used)" n={s!.mismatches.length}>
         <div className="scroll" tabIndex={0} role="region" aria-label="Differences between filings and the export"><table className="mini-t">
@@ -272,8 +287,8 @@ function Audit({ parsed, doc, projection }: { parsed: Parsed; doc: ModelDoc; pro
     <div className="ledger">
       <div className="lg head" aria-hidden="true"><div>Claim</div><div>Source and calculation</div><div>Check</div></div>
       {sv && sv.per_share != null && sv.per_share > 0 && v && <Claim id="verdict" kind="rule"
-        claim={<>Fair value: bear <span className="num">Rs {rs(v.scenarios.bear.per_share ?? NaN)}</span>, base <span className="num ours">Rs {rs(sv.per_share)}</span>,
-          bull <span className="num">Rs {rs(v.scenarios.bull.per_share ?? NaN)}</span></>}
+        claim={<>Fair value: bear <span className="num">{v.scenarios.bear.per_share != null && v.scenarios.bear.per_share > 0 ? `Rs ${rs(v.scenarios.bear.per_share)}` : 'n/a'}</span>, base <span className="num ours">Rs {rs(sv.per_share)}</span>,
+          bull <span className="num">{v.scenarios.bull.per_share != null && v.scenarios.bull.per_share > 0 ? `Rs ${rs(v.scenarios.bull.per_share)}` : 'n/a'}</span></>}
         src={<><T k="fcff" /> over {projection!.years.length} years discounted at <T k="wacc" /> <span className="num">{pc(v.wacc)}</span> (<T k="ke" /> {pc(v.ke)}, post-tax
           <T k="kd" /> {pc(v.kd_after_tax)}, {pc(v.we)} equity weight), terminal growth <span className="num">{pc(v.g)}</span>;
           equity value = EV − debt + cash + investments, over {v.shares != null ? `${money(v.shares)} cr` : 'no'} shares.</>} st="Rules ✓" />}

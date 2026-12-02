@@ -3,7 +3,8 @@ import { useWidth } from './Ruler'
 import { More, Next, PageHead, Sev } from './Shell'
 import { useHref } from './route'
 import { forecastOf } from './Tracking'
-import { fmt, money, properName, fy, type ArNote, type Forensic, type Parsed, type Row, type Tracking } from './lib'
+import { kpiHistory } from './kpis'
+import { fmt, money, properName, fy, type Forensic, type Parsed, type Row, type Tracking } from './lib'
 
 /** Financials: what the company reported, before any forecast. Everything here derives from the parsed history
  * (parsed.hist, parsed.ratios) and the forensic radar's lit flags; nothing is computed on the server for it. */
@@ -33,8 +34,11 @@ function series(parsed: Parsed) {
   const revenue = col('revenue'), ebitda = col('ebitda'), pat = col('pat'), cfo = col('cfo')
   const margin = hist.map(h => div(h.ebitda, h.revenue))
   const lit = (key: string) => (parsed.forensic ?? []).find(f => f.key === key && ['high', 'medium', 'low'].includes(f.severity)) ?? null
-  const k5 = Math.min(5, n), conv5 = div(sum(cfo.slice(-k5)), sum(pat.slice(-k5)))
-  return { hist, years, n, col, revenue, ebitda, pat, cfo, margin, lit, k5, conv5, long: Math.min(10, n - 1) }
+  // Only years with both CFO and PAT reported; a cumulative loss makes the ratio meaningless.
+  const both = hist.slice(-5).filter(h => fin(h.cfo) && fin(h.pat)), k5 = both.length
+  const patSum = sum(both.map(h => h.pat)), conv5 = k5 && patSum > 0 ? div(sum(both.map(h => h.cfo)), patSum) : null
+  const convWhy = !k5 ? 'No operating cash flow in the reported years.' : patSum <= 0 ? 'Not meaningful: cumulative PAT is a loss.' : null
+  return { hist, years, n, col, revenue, ebitda, pat, cfo, margin, lit, k5, conv5, convWhy, long: Math.min(10, n - 1) }
 }
 
 interface Line { v: S; cls?: 'alt' | 'out' | 'flag'; name?: string }
@@ -109,7 +113,7 @@ export default function Fundamentals({ parsed, tracking, notes, hasAnnual }: { p
   const top = spans[spans.length - 1]
   const growthRows: [string, S][] = [['Revenue', revenue], ['EBITDA', f.ebitda], ['PAT', pat], ['CFO', cfo]]
 
-  const mx = margin.filter(fin), g = cagrOf(revenue, long), g3 = cagrOf(revenue, Math.min(3, long)), gp = cagrOf(pat, long)
+  const mx = margin.filter(fin), g = cagrOf(revenue, long), s3 = Math.min(3, long), g3 = cagrOf(revenue, s3), gp = cagrOf(pat, long)
   const payout5 = div(sum(dividend.slice(-5)), sum(fcf.slice(-5)))
   const pos = nc.filter(x => fin(x) && x >= 0).length, ncN = nc.filter(fin).length
   const dsoNow = dso[n - 1], dsoThen = n > 3 ? dso[n - 4] : null
@@ -129,7 +133,7 @@ export default function Fundamentals({ parsed, tracking, notes, hasAnnual }: { p
       says: <>{gp != null ? <>{long}-year CAGR {pc(gp)}. </> : null}{last} PAT margin {pc(div(pat[n - 1], revenue[n - 1]))}.</>,
       chart: <Plot years={years} kind="bars" lines={[{ v: pat }]} show={money} neg label="PAT by year, Rs cr" marks={fc(fPat)} /> },
     { id: 'cash', title: 'Cash conversion (CFO/PAT)', big: xx(f.conv5), to: st(CF, 'cfo'), table: 'Cash flow', lit: cashLit,
-      says: f.conv5 == null ? <>No operating cash flow in the export.</>
+      says: f.conv5 == null ? <>{f.convWhy ?? 'Not available.'}</>
         : <>Cumulative {f.k5}-year CFO/PAT {xx(f.conv5)}: {f.conv5 >= 0.9 ? 'strong' : f.conv5 >= 0.8 ? 'adequate' : 'weak'} cash conversion.</>,
       chart: <Plot years={years} kind="bars" lines={[{ v: pat, name: 'PAT' }, { v: cfo, cls: 'out', name: 'CFO' }]} show={money} label="PAT and CFO by year, Rs cr" /> },
     { id: 'returns', title: 'ROCE and ROE', big: pc(roce[n - 1]), to: st(RT, 'roce'), table: 'Ratios',
@@ -176,12 +180,12 @@ export default function Fundamentals({ parsed, tracking, notes, hasAnnual }: { p
   const r3 = parsed.cagrs?.['3'] ?? []
   const slowest = r3.length > 2 && g3 != null && r3.every(c => c.value >= r3[r3.length - 1].value - 1e-9)
   const story = g3 == null ? <>Too few positive years to compute revenue CAGR.</>
-    : <>3-year revenue CAGR {pc(g3)}{slowest ? `, the slowest 3-year run since ${first}` : g != null && long > 3 ? ` vs ${pc(g)} over ${long} years (${g3 < g - 0.01 ? 'decelerating' : g3 > g + 0.01 ? 'accelerating' : 'steady'})` : ''}.
+    : <>{s3}-year revenue {s3 === 1 ? 'growth' : 'CAGR'} {pc(g3)}{slowest ? `, the slowest 3-year run since ${first}` : g != null && long > 3 ? ` vs ${pc(g)} over ${long} years (${g3 < g - 0.01 ? 'decelerating' : g3 > g + 0.01 ? 'accelerating' : 'steady'})` : ''}.
       {mx.length > 0 && <> {last} EBITDA margin {pc(margin[n - 1])} (range {pc(Math.min(...mx))}–{pc(Math.max(...mx))}).</>}</>
 
   return (
     <>
-      <PageHead label="Data · Financials" title="Financials"
+      <PageHead page="financials"
         purpose={<>{n}-year reported fundamentals for {short} ({first}–{last.slice(-2)}), before any forecast. Each chart links to its
           statement line.</>}
         answer={story} />
@@ -234,20 +238,34 @@ export default function Fundamentals({ parsed, tracking, notes, hasAnnual }: { p
   )
 }
 
-/** Operating numbers from the latest approved annual-report note (order book, headcount, attrition, volumes...), each in
- * the unit printed, with its quote. Read by AI, checked by rules, approved by you; they never feed a number. */
+/** Approved operating observations across reports, with deliberately strict year-on-year comparisons. */
 function OperatingNumbers({ notes, hasAnnual }: { notes: Record<string, unknown>; hasAnnual: boolean }) {
   const href = useHref()
-  const n = Object.entries(notes).filter(([k]) => k.startsWith('ar:kpis:')).map(([, x]) => x as ArNote)
-    .sort((a, b) => b.year.localeCompare(a.year))[0]
+  const rows = kpiHistory(notes)
+  const number = (x: number) => x.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+  const signed = (x: number) => `${x > 0 ? '+' : ''}${number(x)}`
   return (
     <section className="blk" id="kpis" aria-labelledby="kpis-h">
       <h2 id="kpis-h">Operating KPIs</h2>
-      {n ? <>
-        <p className="why">{n.year}, as printed in {n.file ?? 'the annual report'}: AI-read, rule-checked, approved by you. Not used in the model.</p>
-        <ul className="kpi-list">{n.rows.map((r, i) => (
-          <li key={i}><span>{r.label}</span> <b className="num">{r.amount == null ? '–' : r.amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}{r.unit === '%' ? '%' : ` ${r.unit ?? ''}`}</b>
-            <span className="small dim"> p.{r.page}<span className="sr">: “{r.quote}”</span></span></li>))}</ul>
+      {rows.length ? <>
+        <p className="why">Approved annual-report observations, newest year first, in their original units. YoY compares only adjacent annual
+          periods with the same metric label and unit. Duplicate observations stay separate. Not used in the model.</p>
+        <div className="table-wrap src-wrap" tabIndex={0} role="region" aria-labelledby="kpis-h">
+          <table className="src-table ar-table">
+            <caption className="visually-hidden">Operating KPI history with year-on-year changes and source quotations</caption>
+            <thead><tr><th scope="col">Metric</th><th scope="col">Year</th><th scope="col">Reported</th><th scope="col">Unit</th>
+              <th scope="col">YoY change</th><th scope="col">Source and comparison</th></tr></thead>
+            <tbody>{rows.map(r => <tr key={r.id}>
+              <th scope="row">{r.label || 'Unlabelled metric'}</th><td>{r.year || 'Year unavailable'}</td>
+              <td className="num">{r.amount == null ? '–' : number(r.amount)}</td><td>{r.unit || 'Unit not recorded'}</td>
+              <td className="num">{r.change == null ? '–' : r.unit === '%' ? `${signed(r.change)} pp`
+                : <>{signed(r.change)} {r.unit}{r.growth != null ? ` (${signed(r.growth * 100)}%)` : ''}</>}</td>
+              <td className="ar-quote"><details><summary>{r.file ?? 'Annual report'}{r.page != null ? ` · p. ${r.page}` : ' · page unavailable'}</summary>
+                <p>{r.comparison}</p>{r.quote ? <blockquote>“{r.quote}”</blockquote> : <p>Source quote unavailable.</p>}
+              </details></td>
+            </tr>)}</tbody>
+          </table>
+        </div>
       </> : <p className="why">Order book, headcount, attrition or volumes from the annual report. None read yet: {hasAnnual
         ? <>the report is attached; <a href={href('documents', 'reading')}>have AI read “Operating numbers”</a> from it.</>
         : <>attach the report on <a href={href('documents', 'add')}>Documents</a> and have AI read “Operating numbers”.</>}</p>}

@@ -1,11 +1,15 @@
 import { useState } from 'react'
 import { useHref } from './route'
-import { AiOffNote, useAi } from './Sources'
+import { useAi } from './Sources'
 import {
-  NAMES, SCENARIOS, api, fmt, fy, money, postJson, qfy, rs, when,
+  NAMES, SCENARIOS, api, fmt, fy, money, postJson, qfy, rs, signed, when,
   type ModelDoc, type Projection, type QStatus, type QuarterLine, type QuarterTrack, type Scenario, type ThesisNote, type Tracking, type TrackProposal,
 } from './lib'
 import { T } from './Term'
+import { TableWrap } from './ui/Table'
+export { ResultsReview } from './Guidance'
+
+const HOSTED = import.meta.env.VITE_DEMO === '1'
 
 /** Tracking new results (5.3): your saved forecast against what was reported, by rules. Nothing here changes a number
  * by itself: a missed input becomes a proposal you accept or keep; the note is rewritten only when you press the button. */
@@ -13,8 +17,8 @@ import { T } from './Term'
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
 const DAYS = new Set(['dso', 'dio', 'dpo'])
 const show = (k: string, x: number | null | undefined) => (DAYS.has(k) ? `${fmt(x, 'days')} days` : fmt(x, 'pct'))
-const diffOf = (k: string, d: number) => (DAYS.has(k) ? `${d > 0 ? '+' : '−'}${Math.round(Math.abs(d))} days` : `${d > 0 ? '+' : '−'}${(Math.abs(d) * 100).toFixed(1)} pp`)
-const errOf = (e: number | null) => (e == null ? '–' : `${e > 0 ? '+' : '−'}${(Math.abs(e) * 100).toFixed(1)}%`)
+const diffOf = (k: string, d: number) => signed(d, DAYS.has(k) ? 'days' : 'pp')
+const errOf = (e: number | null) => signed(e, 'pct')
 const sh = (x: number) => (x < 0 ? `−Rs ${rs(-x)}` : `Rs ${rs(x)}`)
 const range = (v: Record<Scenario, number | null> | null | undefined) =>
   v && v.bear != null && v.bull != null ? `${sh(Math.min(v.bear, v.bull))}–${sh(Math.max(v.bear, v.bull))}` : 'n/a'
@@ -43,12 +47,11 @@ export function forecastOf(t: Tracking | null | undefined, key: string): Record<
 }
 
 export const Q_WORD: Record<QStatus, string> = { ahead: 'Ahead of run-rate', in_line: 'In line with run-rate', behind: 'Behind run-rate' }
-const gapOf = (key: string, g: number | null) => g == null ? '–' : key === 'ebitda_margin'
-  ? `${g >= 0 ? '+' : '−'}${Math.round(Math.abs(g) * 10000)} bps` : `${g >= 0 ? '+' : '−'}${(Math.abs(g) * 100).toFixed(1)}%`
+const gapOf = (key: string, g: number | null) => signed(g, key === 'ebitda_margin' ? 'bps' : 'pct')
 
 /** "H1 FY27 behind FY27E run-rate: revenue −2.1%, PAT −8.0%", for the answer line, Summary and the coverage list. */
 export function quarterWords(q: Pick<QuarterTrack, 'quarter' | 'period' | 'year' | 'status'> & { rev: number | null; pat: number | null; lines?: QuarterLine[] }): string {
-  const part = (label: string, g: number | null) => g == null ? null : `${label} ${g >= 0 ? '+' : '−'}${(Math.abs(g) * 100).toFixed(1)}%`
+  const part = (label: string, g: number | null) => g == null ? null : `${label} ${signed(g, 'pct')}`
   const bits = [part('revenue', q.rev), part('PAT', q.pat)].filter(Boolean)
   // the overall status reads revenue and PAT (model.quarter_track); a margin outside tolerance is said too
   const m = q.lines?.find(l => l.key === 'ebitda_margin')
@@ -67,7 +70,7 @@ export function QuarterCard({ q }: { q: QuarterTrack }) {
       <h2 id="q-h">{q.period} {fyq} vs {fyq}E run-rate <span className="cnt">{q.quarters} quarter{q.quarters > 1 ? 's' : ''} to {qfy(q.through)}</span></h2>
       <p className="serif">{q.status ? <b>{Q_WORD[q.status]}.</b> : null} Run-rate = base-case {fyq}E × the share of last year the same
         {q.quarters > 1 ? ` ${q.quarters} quarters` : ' quarter'} made{q.basis === 'straight' ? <> (last year’s quarters aren’t all filed, so {q.quarters} of 4 is used)</> : null}.</p>
-      <div className="tw" tabIndex={0} role="region" aria-label={`${q.period} ${fyq} against the ${fyq}E run-rate`}>
+      <TableWrap label={`${q.period} ${fyq} against the ${fyq}E run-rate`}>
         <table className="mini-t trk-t">
           <thead><tr><th scope="col">Rs cr</th><th scope="col" className="r">{q.period} actual</th><th scope="col" className="r">Run-rate</th>
             <th scope="col" className="r">Variance</th><th scope="col" className="r"><T k="yoy" /> vs {fyq}E</th><th scope="col">Status</th></tr></thead>
@@ -83,7 +86,7 @@ export function QuarterCard({ q }: { q: QuarterTrack }) {
             </tr>
           })}</tbody>
         </table>
-      </div>
+      </TableWrap>
       <p className="small-note">In line: revenue within 2%, PAT within 5%, EBITDA margin within 100 bps of the run-rate. Quarterly PAT is
         the owners’ share as filed. Assumptions unchanged; to revise, open <a href={href('forecast', 'growth')}>Forecast</a>.</p>
     </section>
@@ -148,10 +151,12 @@ export function Changed({ doc, setDoc, projection, full, answerOnly }: { doc: Mo
   const s = latestScored(t)
   if (!t || !s) return null
   const { year } = s
-  const rev = year.lines.find(l => l.key === 'revenue'), pat = year.lines.find(l => l.key === 'pat')
+  const lender = doc.company.kind === 'lender'
+  const rev = year.lines.find(l => l.key === (lender ? 'advances' : 'revenue')), pat = year.lines.find(l => l.key === 'pat')
   const fresh = unreviewed(doc, t)
-  const vs = (e: number | null) => (e == null ? '' : `${(Math.abs(e) * 100).toFixed(1)}% ${e >= 0 ? 'ahead of' : 'below'}`)
-  const head = rev ? `${fy(year.year)} revenue ${vs(rev.err)} forecast` : `${fy(year.year)} results reported`
+  // rounded before the word is chosen, so a tiny miss never reads "0.0% below"
+  const vs = (e: number | null) => { const r = e == null ? 0 : +(e * 100).toFixed(1); return e == null ? '' : r === 0 ? 'in line with' : `${Math.abs(r).toFixed(1)}% ${r > 0 ? 'ahead of' : 'below'}` }
+  const head = rev ? `${fy(year.year)} ${lender ? 'advances' : 'revenue'} ${vs(rev.err)} forecast` : `${fy(year.year)} results reported`
   if (answerOnly) return <>New results: {head}{pat ? `; PAT ${vs(pat.err)} forecast` : ''}.</>
   if (!fresh && !full) return (
     <p className="trk-line"><span className="label">Latest results</span> {head}{pat ? `; PAT ${vs(pat.err)} forecast` : ''}.{' '}
@@ -162,18 +167,18 @@ export function Changed({ doc, setDoc, projection, full, answerOnly }: { doc: Mo
   return (
     <section className="provenance trk" id="changed" aria-labelledby="changed-h" tabIndex={-1}>
       <h2 id="changed-h">Actual vs forecast: {fy(year.year)}{t.was.made_at ? <span className="cnt">forecast of {when(t.was.made_at)}</span> : null}</h2>
-      <div className="scroll" tabIndex={0} role="region" aria-label={`${year.year}: forecast against reported`}>
+      <TableWrap label={`${year.year}: forecast against reported`}>
         <table className="mini-t">
           <thead><tr><th scope="col">Rs cr</th><th scope="col" className="r">Forecast</th><th scope="col" className="r">Actual</th><th scope="col" className="r">Variance</th></tr></thead>
           <tbody>{year.lines.map(l => <tr key={l.key}><th scope="row">{l.label}</th><td className="r num ours">{money(l.forecast)}</td>
             <td className="r num">{money(l.actual)}</td><td className="r num">{errOf(l.err)}</td></tr>)}</tbody>
         </table>
-      </div>
+      </TableWrap>
       <h3 className="h3">Model impact</h3>
       <ul>
         <li>Bear–bull FV range: <b className="num">{range(was.values)}</b> before, <b className="num">{range(now.values)}</b> now
           (base {was.values?.base != null ? sh(was.values.base) : 'n/a'} → <span className="num ours">{now.values.base != null ? sh(now.values.base) : 'n/a'}</span>).</li>
-        <li>Reverse-DCF implied revenue growth: {was.implied == null && now.implied == null ? <>{needs(null)}, before or now</> : <><b className="num">{needs(was.implied)}</b> before, <b className="num">{needs(now.implied)}</b> now</>}{now.price != null && was.price != null && Math.abs(now.price - was.price) > 0.005 ? ` (CMP Rs ${rs(was.price)} then, Rs ${rs(now.price)} now)` : ''}.</li>
+        <li>{lender ? 'Market-implied RoE' : 'Reverse-DCF implied revenue growth'}: {was.implied == null && now.implied == null ? <>{lender ? 'unavailable' : needs(null)}, before or now</> : <><b className="num">{lender ? fmt(was.implied, 'pct') : needs(was.implied)}</b> before, <b className="num">{lender ? fmt(now.implied, 'pct') : needs(now.implied)}</b> now</>}{now.price != null && was.price != null && Math.abs(now.price - was.price) > 0.005 ? ` (CMP Rs ${rs(was.price)} then, Rs ${rs(now.price)} now)` : ''}.</li>
         <li>Red flags: {newFlags.length || gone.length
           ? <>{newFlags.length ? <>new: <b>{newFlags.map(f => f.name).join(', ')}</b>. </> : null}{gone.length ? <>cleared: {gone.map(f => f.name).join(', ')}.</> : null} <a href={href('risks')}>Risks & forensics</a></>
           : <>no change ({now.flags.length} flagged).</>}</li>
@@ -192,6 +197,7 @@ export function Changed({ doc, setDoc, projection, full, answerOnly }: { doc: Mo
  * gets now include what came in against the forecast and the value range before and after. */
 function Rewrite({ doc, setDoc }: { doc: ModelDoc; setDoc: SetDoc }) {
   const ai = useAi()
+  const href = useHref()
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const stale = !doc.note || !doc.track?.length || doc.note.written_at < doc.track[doc.track.length - 1].recorded_at
@@ -209,11 +215,12 @@ function Rewrite({ doc, setDoc }: { doc: ModelDoc; setDoc: SetDoc }) {
       {stale
         ? <p className="small"><b>Note predates these results</b> ({when(doc.note!.written_at)}); its text is stale.</p>
         : <p className="small">Note written after these results.</p>}
-      <button type="button" className="btn" onClick={write} disabled={busy || !ai?.available} aria-describedby="rewrite-why">
-        {busy ? 'Rewriting…' : 'Rewrite the note with the new results'}</button>
-      <span id="rewrite-why" className="small-note"> {!ai ? 'Checking whether an AI command is set…' : !ai.available ? 'AI is off on this computer.'
-        : 'AI drafts text only, from computed facts and the variance; every number is rule-checked. About a minute.'}</span>
-      <AiOffNote ai={ai} />
+      {ai?.available ? <>
+        <button type="button" className="btn" onClick={write} disabled={busy} aria-describedby="rewrite-why">
+          {busy ? 'Rewriting…' : 'Rewrite the note with the new results'}</button>
+        <span id="rewrite-why" className="small-note">AI drafts text only, from computed facts and the variance; every number is rule-checked. About a minute.</span>
+      </> : ai && <p className="small-note">{HOSTED ? 'Rewriting the note needs AI drafting, which isn’t available on this shared site.'
+        : <>Rewriting the note needs AI drafting, which is off. <a href={href('documents', 'ai')}>Set up AI (LLM_CMD)</a></>}</p>}
       {msg && <p className="small" role="status">{msg}</p>}
     </div>
   )
@@ -225,14 +232,14 @@ export function Accuracy({ doc, setDoc, projection }: { doc: ModelDoc; setDoc: S
   const t = projection?.tracking
   const s = latestScored(t)
   if (!t || !s) return null
+  const lender = doc.company.kind === 'lender'
   const rate = Object.fromEntries(t.hit_rate.map(h => [h.key, h]))
   const n = t.records.filter(r => r.years.length).length
   return (
     <section aria-labelledby="trk-h">
       <h2 id="trk-h">Variance by driver <span className="cnt">{fy(s.year.year)} · forecast saved {s.rec.made_at ? when(s.rec.made_at) : 'before the results'}</span></h2>
-      <p className="small">Blue: {fy(s.year.year)} forecast before reporting; black: filed actual. Hit tolerance: 2 pp for revenue growth, 1 pp for
-        margins and % of revenue items, 10 days for working-capital days. Hit rate {n === 1 ? 'for this forecast' : `across ${n} saved forecasts and every reported year each covered`}.</p>
-      <div className="tw" tabIndex={0} role="region" aria-labelledby="trk-h">
+      <p className="small">Blue: {fy(s.year.year)} forecast before reporting; black: filed actual. Hit tolerance: {lender ? '2 pp for loan growth and cost-to-income, 15 bps for NIM, 25 bps for credit cost and fee income/assets, 5 pp for tax and payout.' : '2 pp for revenue growth, 1 pp for margins and % of revenue items, 10 days for working-capital days.'} Hit rate {n === 1 ? 'for this forecast' : `across ${n} saved forecasts and every reported year each covered`}.</p>
+      <TableWrap label="Variance by driver">
         <table className="mini-t trk-t">
           <thead><tr><th scope="col">Driver</th><th scope="col" className="r">Forecast</th><th scope="col" className="r">Actual</th>
             <th scope="col" className="r">Variance</th><th scope="col">Hit?</th><th scope="col" className="r">Hit rate</th></tr></thead>
@@ -243,9 +250,9 @@ export function Accuracy({ doc, setDoc, projection }: { doc: ModelDoc; setDoc: S
               <td className="r num">{rate[d.key] ? `${rate[d.key].hits} of ${rate[d.key].scored}` : '–'}</td>
             </tr>))}</tbody>
         </table>
-      </div>
+      </TableWrap>
       <TrackProposals t={t} setDoc={setDoc} />
-      {!t.proposals.length && <p className="small-note">No revisions: {s.year.drivers.every(d => d.hit) ? 'all drivers within tolerance.'
+      {lender ? <p className="small-note">Assumptions unchanged. Review any missed drivers in Forecast; no automatic revisions are proposed for lenders.</p> : !t.proposals.length && <p className="small-note">No revisions: {s.year.drivers.every(d => d.hit) ? 'all drivers within tolerance.'
         : `the updated default incl. ${fy(s.year.year)} doesn’t move the ${NAMES.base.toLowerCase()} case toward the actual, or it was kept.`}</p>}
       {(doc.track?.length ?? 0) > 1 && <p className="small-note">Saved forecasts: {doc.track!.map(r => `before ${r.new_years.join(', ')}${r.made_at ? ` (${when(r.made_at)})` : ''}`).join('; ')}.</p>}
     </section>

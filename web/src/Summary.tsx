@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { last3Of, subjectOf, useWrite, verdictWords } from './Note'
 import { riskWords } from './Risks'
 import { peerWords } from './Peers'
@@ -9,8 +9,12 @@ import { growth } from './Statements'
 import { latestScored, quarterWords, unreviewed } from './Tracking'
 import { useAi } from './Sources'
 import { ImpliedCard, LenderKeyFinancials, isLender } from './Lender'
-import { Next, PageHead, Scale, Stepper, Verdict } from './Shell'
-import { useHref } from './route'
+import { Next, PageHead, Stepper, Verdict } from './Shell'
+import { PriceAxis } from './ui/PriceAxis'
+import { Notice } from './ui/Notice'
+import { PageIndex } from './ui/PageIndex'
+import { BOUNDS, markVisit, seen, visitKey } from './Model'
+import { readRoute, useHref } from './route'
 import { T } from './Term'
 import { NAMES, SEV_WORD, capOf, fmt, fy, money, properName, rs, sevCounts, when, type Cagr, type ModelDoc, type Parsed, type Projection, type Severity } from './lib'
 
@@ -43,45 +47,58 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
   const t = projection?.tracking
   const s = latestScored(t)
   const fresh = !!s && unreviewed(doc, t)
-  const rev = s?.year.lines.find(l => l.key === 'revenue')
-  const vs = (e: number | null | undefined) => (e == null ? '' : `Revenue ${pc(Math.abs(e))} ${e >= 0 ? 'ahead of' : 'behind'} forecast.`)
+  const rev = s?.year.lines.find(l => l.key === (company.kind === 'lender' ? 'advances' : 'revenue'))
+  const vs = (e: number | null | undefined) => (e == null ? '' : `${company.kind === 'lender' ? 'Advances' : 'Revenue'} ${pc(Math.abs(e))} ${e >= 0 ? 'ahead of' : 'behind'} forecast.`)
   const since = company.source?.fetched_at ?? doc.saved_at
   const lastQ = company.quarters?.dates.at(-1)
   const qt = projection?.quarter
   const qline = qt && quarterWords({ ...qt, rev: qt.lines.find(l => l.key === 'revenue')?.gap ?? null, pat: qt.lines.find(l => l.key === 'pat')?.gap ?? null, lines: qt.lines })
   const c = sevCounts(parsed.forensic)
   const tn = doc.note
+  const noteStale = !!tn && projection?.inputs_hash != null && tn.inputs_hash !== projection.inputs_hash
   const w = useWrite(doc, setDoc)
   const peers = doc.peers
   const read = peers?.approved_at ? projection?.peers?.peers.filter(r => r.metrics && peers.chosen.includes(r.symbol ?? '')).length ?? 0 : 0
   const fixLink = fix && <a className="primary" href={href(fix.page, fix.anchor)}>{fix.label}</a>
   const lender = isLender(parsed)
 
+  const warnings = (v as { warnings?: string[] } | null)?.warnings ?? []
+  const route = readRoute()
+
   return (
     <>
-      <PageHead label="Summary" title={properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}
-        purpose={lender ? 'Lender template: residual-income valuation, implied RoE, asset-quality and capital checks, and peers.'
-          : 'Valuation, implied expectations, forensics, latest results and peers.'}
-        answer={answer} />
+      <PageHead page="summary" purpose={`${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: ${lender ? 'residual-income valuation' : 'three-statement forecast and DCF'}, financials through ${fy(years[years.length - 1])}, ${doc.n}-year forecast.`}
+        loading={!v && !answer} answer={answer} />
       {fixLink && <p className="fix-line">{fixLink}</p>}
+      {!doc.reviewed_at && <Ready price={price} doc={doc} onReview={onReview} />}
+      {warnings.length > 0 && <Notice kind="warn" title="Check the valuation inputs" action={<a href={href('valuation', 'how')}>DCF assumptions</a>}>
+        {warnings.map((w, i) => <p key={i}>{w}</p>)}</Notice>}
       {doc.active !== 'base' && <p className="small-note">This page shows the base case. {NAMES[doc.active]}-case fair value:
         {v && (v.scenarios[doc.active].per_share ?? 0) > 0 ? <> <span className="num ours">Rs {rs(v.scenarios[doc.active].per_share!)}</span>/share</> : ' n/a'}.{' '}
-        <a href={href('valuation')}>All scenarios on Valuation</a></p>}
+        <a href={href('valuation')}>All scenarios on DCF valuation</a></p>}
       {fresh && <div className="banner new" role="status"><p><b>New results: {fy(s!.year.year)}.</b> {vs(rev?.err)}</p>
         <div className="banner-act"><a className="btn" href={href('tracking')}>Results tracking</a></div></div>}
 
-      {lender ? <LenderKeyFinancials parsed={parsed} projection={projection} /> : <KeyFinancials parsed={parsed} projection={projection} />}
-      <div className="cards">
-        <article className="acard" aria-labelledby="q1">
-          <h2 id="q1">Valuation</h2>
-          {noValue ? <p className="serif">No fair value yet.</p> : <>
-            <p className="serif">{price == null ? 'No CMP to compare with.' : <><Verdict price={price} values={values} /> Base-case fair value{' '}
-              <span className="num ours">Rs {rs(values.base!)}</span> vs <T k="cmp" /> <span className="num mkt">Rs {rs(price)}</span>.</>}</p>
-            <Scale price={price} bear={values.bear} base={values.base} bull={values.bull} />
-            <p className="small dim">Ochre: CMP. Blue band: bear–bull fair-value range; blue line: base.</p>
-          </>}
-          <a className="go" href={href('valuation')}>{lender ? 'Residual income and sensitivity' : 'DCF and sensitivity'}</a>
-        </article>
+      <article className="summary-valuation" aria-labelledby="q1">
+        <div className="summary-valuation-head">
+          <div><p className="label">Valuation overview</p><h2 id="q1">Market price and model value</h2></div>
+          {v && <Verdict price={price} values={values} />}
+        </div>
+        <dl className="summary-values" aria-label="CMP and scenario fair values, rupees per share">
+          <div className="market-value"><dt><T k="cmp" /></dt><dd className="num mkt">{price == null ? <a href={href('valuation', 'v-price')}>Enter CMP</a> : `Rs ${rs(price)}`}</dd></div>
+          {(['bear', 'base', 'bull'] as const).map(scenario => <div key={scenario} className={scenario === 'base' ? 'base-value' : undefined}>
+            <dt>{NAMES[scenario]} fair value</dt><dd className={`num${scenario === 'base' ? ' ours' : ''}`}>
+              {(values[scenario] ?? 0) > 0 ? `Rs ${rs(values[scenario]!)}` : 'n/a'}</dd>
+          </div>)}
+        </dl>
+        {noValue ? <p className="small">The current assumptions do not produce a positive fair value. Review the forecast and valuation checks.</p>
+          : v ? <PriceAxis size="full" price={price} bear={values.bear} base={values.base} bull={values.bull} cmpHref={href('valuation', 'v-price')} />
+          : <p className="answer skel-line" aria-busy="true"><span className="sr">Calculating</span></p>}
+        <a className="go" href={href('valuation')}>{lender ? 'Residual income and sensitivity' : 'DCF valuation and sensitivity'}</a>
+      </article>
+
+      <div className="summary-workbench">
+      <div className="cards summary-analysis">
 
         {lender ? <ImpliedCard parsed={parsed} projection={projection} /> : <article className="acard" aria-labelledby="q2">
           <h2 id="q2">Reverse DCF</h2>
@@ -104,8 +121,7 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
 
         <article className="acard" aria-labelledby="q4">
           <h2 id="q4">Results tracking</h2>
-          {lender ? <p className="serif">Not scored against the forecast for lenders yet. Latest filed: {fy(years[years.length - 1])}.</p>
-            : fresh ? <p className="serif">New results: {fy(s!.year.year)}. {vs(rev?.err)}</p>
+          {fresh ? <p className="serif">New results: {fy(s!.year.year)}. {vs(rev?.err)}</p>
             : <p className="serif">No new results since the model was built{since ? ` (${when(since).replace(/ \d{4}$/, '')})` : ''}.
               {' '}Latest filed: {lastQ ? qfy(lastQ) : fy(years[years.length - 1])}.</p>}
           {qline && <p className="small"><a href={href('tracking', 'quarter')}>{qline}</a>.</p>}
@@ -114,46 +130,73 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
           <a className="go" href={href('tracking')}>Results vs forecast</a>
         </article>
 
-        <article className="acard wide" aria-labelledby="q5">
-          <h2 id="q5">Peers</h2>
+        <article className="acard" aria-labelledby="q5">
+          <h2 id="q5">Peers & trading comps</h2>
           <p className="serif">{!peers?.approved_at ? 'No peer set yet.' : !read || !projection?.peers ? 'Peer set chosen; financials not read yet.'
             : peerWords(projection.peers, read, name)}</p>
           <a className="go" href={href('peers')}>{peers?.approved_at ? 'Relative valuation' : 'Choose peers'}</a>
         </article>
       </div>
+      {lender ? <LenderKeyFinancials parsed={parsed} projection={projection} /> : <KeyFinancials parsed={parsed} projection={projection} />}
+      </div>
       <TryIt doc={doc} setDoc={setDoc} projection={projection} lender={lender} />
 
-      {lender ? <section className="note-x" aria-labelledby="nx-h">
-        <h2 id="nx-h">Research note</h2>
-        <p className="serif">The written note isn’t available for banks and NBFCs yet. Valuation, implied RoE and the checks are all by rules.</p>
-      </section> : <section className="note-x" aria-labelledby="nx-h">
-        <h2 id="nx-h">Research note <span className="ai-tag">AI-drafted · numbers rule-checked</span></h2>
+      <section className="note-x" aria-labelledby="nx-h">
+        <h2 id="nx-h">Research note {tn && <span className="ai-tag">AI-drafted · numbers rule-checked</span>}</h2>
         {tn ? <>
           <p className="small dim">Written {when(tn.written_at)} from this model’s outputs.</p>
+          {noteStale && <p className="stale-note">Written for earlier inputs. <a href={href('note')}>Review and rewrite the note</a>.</p>}
           <ol className="nx-points">{tn.thesis.map((p, i) => <li key={i} className="serif"><b>{p.head}</b></li>)}</ol>
           <a className="btn" href={href('note')}>Read the full note</a>
-        </> : ai && !ai.available ? <>
-          <p className="serif">AI drafting is off. Everything else here is computed by rules.</p>
-          <a href={href('documents', 'ai')}>How to turn it on</a>
-        </> : <>
-          <p className="serif">Not written yet. AI drafts a three-point thesis from this model’s outputs; every number is checked before saving.</p>
+        </> : ai && !ai.available ? <p className="small muted">{HOSTED
+          ? 'AI drafting isn’t available on this shared site; everything on this page is computed by rules.'
+          : <>AI drafting is off; everything on this page is computed by rules. <a href={href('documents', 'ai')}>Set up AI (LLM_CMD)</a></>}</p>
+        : <>
+          <p className="serif">Not written yet. AI drafts a three-point thesis from this model’s outputs{lender ? ', including residual-income value, implied RoE and capital and asset-quality checks' : ''}; every number is checked before saving.</p>
           <p><button type="button" className="btn" onClick={w.write} disabled={w.busy || !ai}>{w.busy ? 'Writing the note · about a minute…' : 'Write the note (about a minute)'}</button></p>
-          {w.fail && <p className="error" role="alert">{w.fail.text}{w.fail.checks?.length ? ` ${w.fail.checks.map(x => x.detail).join(' ')}` : ''} Nothing was saved.{' '}
-            <button type="button" className="link" onClick={w.write}>Try again</button></p>}
+          {w.fail && <Notice kind="error" alert action={<button type="button" className="link" onClick={w.write}>Try again</button>}>{w.fail.text}{w.fail.checks?.length ? ` ${w.fail.checks.map(x => x.detail).join(' ')}` : ''} Nothing was saved.</Notice>}
         </>}
-      </section>}
+      </section>
 
       <p className="src-line-s small">Source: {yearSources(company, years).map(([l, y]) => `${l} ${y}`).join(' and ')}
         {company.source?.symbol ? ` · CMP ${ago(company.source.price_at)}` : ''} · <a href={href('documents', 'sources')}>Details</a>
         {restatedOpen.length > 0 && <> · {restatedOpen.join(', ')} restated later, not like-for-like:{' '}
           <a href={href('documents', 'restated')}>choose filed or restated</a></>}</p>
 
-      <Next lead={doc.reviewed_at ? <>Reviewed {when(doc.reviewed_at).replace(/ \d{4}$/, '')}.</>
-        : <>Before relying on this: read <a href={href('risks')}>Risks & forensics</a> and {tn ? <a href={href('note')}>the note</a>
-          : <a href={href('valuation')}>Valuation</a>}, then mark it reviewed.</>}>
-        <button type="button" className={doc.reviewed_at || fix ? 'btn' : 'primary'} onClick={onReview}>{doc.reviewed_at ? 'Mark as draft' : 'Mark as reviewed'}</button>
+      {route.slug && <section className="summary-index"><PageIndex slug={route.slug} version={route.version} lender={lender} current="summary"
+        title={`Everything for ${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}`} /></section>}
+
+      <Next lead={doc.reviewed_at ? <>Reviewed {when(doc.reviewed_at).replace(/ \d{4}$/, '')}.</> : <>The DCF behind these numbers: inputs beside the results.</>}>
+        {doc.reviewed_at ? <button type="button" className="btn" onClick={onReview}>Mark as draft</button> : <a className="btn" href={href('valuation')}>DCF valuation</a>}
       </Next>
     </>
+  )
+}
+
+const HOSTED = import.meta.env.VITE_DEMO === '1'
+
+/** First run: what to do before relying on the model, each step ticked from the model's state; gone once reviewed. */
+function Ready({ price, doc, onReview }: { price: number | null; doc: ModelDoc; onReview: () => void }) {
+  const href = useHref()
+  const [hidden, setHidden] = useState(() => seen(visitKey('ready-hidden')))
+  if (hidden) return null
+  const edits = Object.values(doc.assumption_sources).some(src => Object.values(src ?? {}).some(x => x !== 'history'))
+  const steps: [string, boolean, string, string | null][] = [
+    ['Check the import', true, href('statements'), null],
+    ['Enter CMP', price != null, href('valuation', 'v-price'), null],
+    ['Review the forecast drivers', edits || seen(visitKey('forecast')), href('forecast'), 'forecast'],
+    ['Read the red flags', seen(visitKey('risks')), href('risks'), 'risks'],
+  ]
+  return (
+    <section className="card ready" aria-labelledby="ready-h">
+      <div className="ready-h"><h2 id="ready-h">Get this model ready</h2>
+        <button type="button" className="link small" onClick={() => { markVisit('ready-hidden'); setHidden(true) }}>Dismiss</button></div>
+      <ol>{steps.map(([text, done, to, key]) => <li key={text} className={done ? 'done' : undefined}>
+        <span className="tick" aria-hidden="true">{done ? '✓' : ''}</span>
+        <a href={to} onClick={() => key && markVisit(key)}>{text}</a>{done && <span className="sr"> (done)</span>}</li>)}
+        <li><span className="tick" aria-hidden="true" /><button type="button" className="primary" onClick={onReview}>Mark reviewed</button></li>
+      </ol>
+    </section>
   )
 }
 
@@ -229,21 +272,23 @@ function TryIt({ doc, setDoc, projection, lender }: { doc: ModelDoc; setDoc: Pro
   const a = doc.scenarios[doc.active], src = doc.assumption_sources[doc.active] ?? {}
   const value = projection?.scenarios[doc.active].length === doc.n ? projection.valuation.scenarios[doc.active].per_share : null
   const set = (k: string) => (x: number) => setDoc(d => ({ ...d, scenarios: { ...d.scenarios, [d.active]: { ...d.scenarios[d.active], [k]: { start: x, end: null } } } }))
-  const box = (k: string, label: string) =>
-    <Stepper id={`try-${k}`} label={label} kind="pct" value={a[k]?.start ?? 0} onChange={set(k)} you={!!src[k] && src[k] !== 'history'} />
   const fv = <b className="num ours">{value != null && value > 0 ? `Rs ${rs(value)}/share` : 'n/a'}</b>
-  // a year-by-year input can't sit in one sentence: say what it does and send it to the forecast
+  // a year-by-year input can't sit in one box: say what it does and send it to the forecast
   const keys: [string, string][] = lender ? [['adv_growth', 'Loan growth'], ['credit_cost', 'Credit cost']] : [['growth', 'Revenue growth'], ['ebitda_margin', 'EBITDA margin']]
-  const moving = keys.filter(([k]) => a[k]?.end != null)
   return (
     <section className="try" aria-labelledby="try-h">
       <h2 id="try-h">Quick sensitivity <span className="cnt">{NAMES[doc.active]} case</span></h2>
-      {moving.length
-        ? <p className="answer s">{moving.map(([k, l]) => `${l} fades ${pc(a[k].start)} → ${pc(a[k].end!)}`).join('; ')};
-            edit in <a href={href('forecast', moving[0][0])}>Forecast</a>. Fair value {fv}.</p>
-        : <p className="answer s">{keys[0][1]} {box(keys[0][0], keys[0][1])} a year, {keys[1][1].toLowerCase()} {box(keys[1][0], keys[1][1])}:
-            fair value {fv}.</p>}
-      <p className="small muted">Same drivers as in <a href={href('forecast')}>Forecast</a>; a change here changes them there.</p>
+      <div className="try-row">
+        {keys.map(([k, label]) => <div key={k} className="field">
+          <label className="field-l" htmlFor={`try-${k}`}>{label}</label>
+          {a[k]?.end != null
+            ? <span className="small">Fades {pc(a[k].start)} → {pc(a[k].end!)}: <a href={href('forecast', k)}>edit in Forecast</a></span>
+            : <Stepper id={`try-${k}`} label={label} kind="pct" value={a[k]?.start ?? 0} onChange={set(k)} you={!!src[k] && src[k] !== 'history'}
+                min={BOUNDS[k]?.[0]} max={BOUNDS[k]?.[1]} />}
+        </div>)}
+        <div className="try-fv"><span className="field-l">{NAMES[doc.active]} fair value</span>{fv}</div>
+      </div>
+      <p className="small muted">Edits update the {NAMES[doc.active].toLowerCase()} forecast and autosave. <a href={href('forecast')}>All forecast drivers</a>.</p>
     </section>
   )
 }

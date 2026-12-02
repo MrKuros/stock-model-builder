@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { TableWrap } from './ui/Table'
+import { xm } from './Deals'
 import { ago, streamFetch } from './Fetch'
 import { Checks, useAi } from './Sources'
 import { T, type TermKey } from './Term'
@@ -8,13 +10,16 @@ import {
 } from './lib'
 
 const SYMBOL = /^[A-Z0-9&-]{1,20}$/
+// multiples the server sends as null when their value or denominator is ≤ 0 (model.NM_MULTIPLES); peers have no NTM
+const NM = new Set(['pe', 'ev_ebitda', 'ev_sales', 'pb'])
 const MAX = 12 // peers compared at most (server.PeerFetchRequest)
 const EMPTY: PeersDoc = { symbol: null, candidates: [], proposal: null, chosen: [], approved_at: null, rows: [] }
 interface Ev { step?: string; detail?: string; note?: string; error?: string; company?: { sector: string | null; basic_industry?: string | null }; candidates?: PeerCandidate[]; row?: PeerRow }
 interface Run { kind: 'find' | 'read'; steps: { text: string; detail?: string }[]; ctl: AbortController; stopped?: boolean }
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
-const cell = (v: number | null | undefined, kind: 'num' | 'pct' | 'x') => fmt(v, kind)
+/** A metric cell; a multiple the server left out (its value or denominator ≤ 0) reads NM, with the gloss. */
+const cell = (v: number | null | undefined, kind: 'num' | 'pct' | 'x', has = false): ReactNode => (kind === 'x' ? xm(v, has) : fmt(v, kind))
 
 /** Peers: find candidates (rules), let the AI pick (a proposal, checked by rules) or tick them
  * yourself, approve the set, then read each peer's numbers (rules, row by row, Stop keeps what's in). */
@@ -23,7 +28,7 @@ export function PeersSection({ parsed, doc, setDoc, projection, short }: {
 }) {
   const ai = useAi()
   const p = doc.peers ?? EMPTY
-  const own = p.symbol ?? parsed.company.source?.symbol ?? null
+  const own = p.symbol || parsed.company.source?.symbol || null
   const [typed, setTyped] = useState('')
   const [run, setRun] = useState<Run | null>(null)
   const [notes, setNotes] = useState<string[]>([])
@@ -135,7 +140,7 @@ export function PeersSection({ parsed, doc, setDoc, projection, short }: {
             fastest growing, highest margins, ROCE and cash conversion, lowest leverage, lowest multiple.</p>
           <Why p={p} />
           {steps}{msgs}
-          {t ? <Table t={t} p={p} short={short} reading={run?.kind === 'read' && !run.stopped} retry={s => read([s])} />
+          {t ? <PeerComparisonTable t={t} p={p} short={short} reading={run?.kind === 'read' && !run.stopped} retry={s => read([s])} />
             : (!run || run.stopped) && <p className="val-empty">No peer financials yet. <button type="button" className="link" onClick={() => read(p.chosen)}>Read from NSE</button></p>}
         </>}
       {choosing && <>{steps}{msgs}</>}
@@ -246,22 +251,21 @@ function AddPeer({ onAdd, example }: { onAdd: (c: PeerCandidate) => void; exampl
 }
 
 /** The comparison: the company (highlighted), each peer, the peers' median and the company's rank per measure. */
-function Table({ t, p, short, reading, retry }: { t: PeerTable; p: PeersDoc; short: string; reading: boolean; retry: (s: string) => void }) {
+export function PeerComparisonTable({ t, p, short, reading, retry, uploaded = false }: { t: PeerTable; p: PeersDoc; short: string; reading: boolean; retry: (s: string) => void; uploaded?: boolean }) {
   const lender = t.columns.some(c => c[0] === 'nim')
   const cols = t.columns.map(([k, label, kind, way]) => [k, lender && k === 'g3' ? 'Loan CAGR 3Y' : PLAIN[k]?.[0] ?? label, kind, way, PLAIN[k]?.[1]] as const)
   const waiting = p.chosen.filter(s => !t.peers.some(r => r.symbol === s))
   const at = t.peers.map(r => r.at).filter(Boolean).sort()[0]
   return <>
-    <div className="table-wrap peer-wrap" tabIndex={0} role="region" aria-labelledby="peer-cap">
-      <table className="peer-table">
-        <caption id="peer-cap" className="visually-hidden">Relative valuation: metrics, peer median and the company’s rank</caption>
+    <TableWrap title="Peer comparison" units={`last reported year each · Rs crore · multiples at CMP`} className="peer-wrap">
+      <table className="peer-table deal-table">
         <thead><tr><th scope="col">Company</th><th scope="col">Year</th>{cols.map(([k, label, , , dir]) => <th key={k} scope="col">{TERM[k] ? <T k={TERM[k]}>{label}</T> : label}{dir && <span className="col-dir">{dir}</span>}</th>)}</tr></thead>
         <tbody>
           <tr className="is-own"><th scope="row">{t.own.name} <span className="sr">(this company)</span></th><td>{t.own.year ? fy(t.own.year) : ''}</td>
-            {cols.map(([k, , kind]) => <td key={k}>{cell(t.own.metrics?.[k], kind)}</td>)}</tr>
+            {cols.map(([k, , kind]) => <td key={k}>{cell(t.own.metrics?.[k], kind, !!t.own.metrics && NM.has(k.replace('ntm_', '')))}</td>)}</tr>
           {t.peers.filter(r => p.chosen.includes(r.symbol ?? '')).map(r => r.metrics
             ? <tr key={r.symbol}><th scope="row" title={r.source ?? undefined}>{r.name} <span className="tag">{r.symbol}</span></th><td>{r.year ? fy(r.year) : ''}</td>
-              {cols.map(([k, , kind]) => <td key={k}>{cell(r.metrics?.[k], kind)}</td>)}</tr>
+              {cols.map(([k, , kind]) => <td key={k}>{cell(r.metrics?.[k], kind, NM.has(k))}</td>)}</tr>
             : <tr key={r.symbol} className="is-miss"><th scope="row">{r.name && r.name !== r.symbol ? <>{r.name} <span className="tag">{r.symbol}</span></> : r.symbol}</th>
               <td colSpan={cols.length + 1} className="peer-err">Couldn’t read: {r.error} <button type="button" className="link" disabled={reading} onClick={() => retry(r.symbol!)}>Try again</button></td></tr>)}
           {waiting.map(s => <tr key={s} className="is-miss"><th scope="row">{s}</th>
@@ -271,14 +275,14 @@ function Table({ t, p, short, reading, retry }: { t: PeerTable; p: PeersDoc; sho
             {cols.map(([k]) => <td key={k}>{t.rank[k] == null ? '–' : `${ordinal(t.rank[k]!)} of ${t.of[k]}`}</td>)}</tr>
         </tbody>
       </table>
-    </div>
-    {lender ? <p className="small-note">Lenders: each bank’s or NBFC’s standalone NSE results filings (XBRL, by rules). P/B and P/E at NSE prices
+    </TableWrap>
+    {uploaded ? <p className="small-note">Compared from Yahoo Finance's reported figures and prices (tickers ending .NS or .BO) and from statements saved in this browser (prices and years from each uploaded workbook). Review reporting basis and periods before comparing. NM: the multiple’s value or denominator is zero or negative; – : not available.</p> : lender ? <p className="small-note">Lenders: each bank’s or NBFC’s standalone NSE results filings (XBRL, by rules). P/B and P/E at NSE prices
       {' '}{ago(at)}; {short} at this model’s CMP. NIM on average total assets; credit cost on average advances. GNPA and the capital ratio as filed by banks
       (NBFCs don’t file them in XBRL: blank); some banks file total CRAR in the CET1 field, so that column compares only roughly.</p>
     : <p className="small-note">Financials from each company’s NSE results filings (XBRL, by rules); older years from an Excel export of
       that company when available (hover a name for sources). Market cap and multiples at NSE prices {ago(at)}; {short} at this model’s CMP.
       Growth: revenue CAGR. ROCE = EBIT ÷ average capital employed. Cash conversion = CFO ÷ PAT, 3 years. EV = market cap + borrowings − cash −
-      investments. Blank: insufficient years or a negative base. Leases count as debt only where the source includes them.</p>}
+      investments. NM: a multiple on zero or negative earnings, EBITDA or book value. –: insufficient years or a negative base. Leases count as debt only where the source includes them.</p>}
   </>
 }
 

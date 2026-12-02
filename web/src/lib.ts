@@ -23,10 +23,18 @@ export type Scenarios = Record<Scenario, Paths>
 /** Bull and bear start from base: growth ± 3 pp, EBITDA margin ± 1.5 pp, everything else equal. A lender (lender.SHIFT):
  * loan growth ± 3 pp, NIM ± 15 bps, credit cost ∓ 25 bps. */
 export const SHIFT: Record<string, number> = { growth: 0.03, ebitda_margin: 0.015, adv_growth: 0.03, nim: 0.0015, credit_cost: -0.0025 }
+export const BOUNDS: Record<string, [number, number]> = {
+  growth: [-1, 3], ebitda_margin: [-1, 1], tax_rate: [0, 1], payout: [0, 1], adv_growth: [-1, 3], adv_assets: [0.01, 1],
+  dso: [0, 1000], dpo: [0, 1000], dio: [0, 1000],
+}
+export const bound = (k: string, x: number) => (BOUNDS[k] ? Math.min(BOUNDS[k][1], Math.max(BOUNDS[k][0], x)) : x)
+/** A driver path with both ends inside its bounds. */
+export const boundPath = (k: string, p: Path): Path => ({ start: bound(k, p.start), end: p.end == null ? null : bound(k, p.end) })
+
 export function seed(base: Paths): Scenarios {
   const move = (sign: number): Paths => Object.fromEntries(Object.entries(base).map(([k, p]) => {
     const d = (SHIFT[k] ?? 0) * sign
-    return [k, d ? { start: p.start + d, end: p.end == null ? null : p.end + d } : p]
+    return [k, d ? boundPath(k, { start: p.start + d, end: p.end == null ? null : p.end + d }) : p]
   }))
   return { base, bull: move(1), bear: move(-1) }
 }
@@ -55,7 +63,7 @@ export interface Quarters { dates: string[]; rows: Record<string, (number | null
 export interface SourceDoc { date: string | null; kind: DocKind; title: string; url: string }
 /** Where a company added by ticker came from (server.fetch_company): words and dates only, no number reads it. */
 export interface Source {
-  symbol: string; exchange: 'NSE' | 'BSE'; bse_code?: string; basis: 'consolidated' | 'standalone'; industry?: string | null
+  symbol: string; exchange: 'NSE' | 'BSE' | 'Uploaded statements'; bse_code?: string; basis: 'consolidated' | 'standalone'; industry?: string | null
   fetched_at: string; price_at: string | null
   years: Record<string, string> // FY2024 -> "NSE filing" | "Excel export" | "Excel export (restated)" (your one-click choice)
   missing: string[] // "FY2019 to FY2022: why"
@@ -63,6 +71,7 @@ export interface Source {
   mismatches: { year: string; line: string; filing: number; export: number }[] // over 1%, on years both have
   notes: string[]; documents: SourceDoc[]
   // years a later filing restated (model.merge): both numbers, and whether you switched to the restated one
+  import_evidence?: { file: string; report: string | null; fields: { key: string; label: string; method: 'edited' | 'calculated' | 'extracted'; sources: { page: number; quote: string }[] }[] }
   restated?: { year: string; line: string; filed: number; restated: number; used: boolean }[]
 }
 export interface Company { name: string; dates: string[]; hist: Row[]; market?: Market; quarters?: Quarters | null; source?: Source | null; pl_only?: PlYear[] | null
@@ -251,6 +260,7 @@ export interface ModelDoc {
   proposals: Proposal[]
   notes: Record<string, unknown>
   reports: Report[]
+  deals?: DealsIn | null // deal inputs (docs/DEALS_PLAN.md); missing on older documents
   // Phase 4 blocks (version 6): written by 4.2-4.4
   note: ThesisNote | null // 4.4: the note's words, AI-written and checked by rules
 
@@ -278,6 +288,17 @@ export interface Tracking {
   was: Pick<TrackRecord, 'last' | 'made_at' | 'recorded_at' | 'new_years' | 'values' | 'price' | 'implied' | 'flags' | 'note'>
   now: { values: Record<Scenario, number | null>; price: number | null; implied: number | null; flags: { id: string; name: string }[] }
 }
+/** Cited management guidance; bounds stay in printed units (% means e.g. 12, not 0.12). */
+export interface GuidanceEntry {
+  id: string; metric: string; label: string; unit: string; year: string; target_end: string; issued_on: string
+  basis: 'consolidated' | 'standalone'; criterion: 'at_least' | 'at_most' | 'range'; lower: number | null; upper: number | null
+  report: string; file: string | null; page: number; quote: string; checked: boolean; source_date_verified: boolean
+  checks: Check[]; recorded_at: string
+}
+export interface GuidanceResult extends GuidanceEntry { actual: number | null; status: 'achieved' | 'missed' | 'pending' | 'unavailable'; reason: string }
+export interface GuidanceEvaluation { items: GuidanceResult[]; metrics: { key: string; label: string; unit: string }[] }
+export interface GuidanceCheck { entry: GuidanceEntry | null; checks: Check[]; status: 'checked' | 'rejected' }
+
 /** model.quarter_track: the quarters filed in the first forecast year against the base case's run-rate for it. */
 export type QStatus = 'ahead' | 'in_line' | 'behind'
 export interface QuarterLine { key: 'revenue' | 'ebitda_margin' | 'pat'; label: string; ytd: number | null; need: number | null; fy: number | null
@@ -386,6 +407,110 @@ export interface Projection {
   peers?: PeerTable | null // null until peers are compared
   tracking?: Tracking | null // null until new results have come in after a forecast
   quarter?: QuarterTrack | null // null until a quarter of the first forecast year is filed
+  deal_input_error?: string | null // a saved deal input the server refused: the deal outputs leave it out
+  deals?: DealsOut | null // deals.analyse: comps, precedents, exit-multiple cross-check, football field; null for a lender
+  quality?: QualityOut | null // scores.analyse: credit statistics, Altman Z, Piotroski F, DuPont, ROIC; null for a lender
+  risk?: RiskOut | null // risk.stock from the prices stored with the model; null without prices
+}
+
+/** Deal inputs saved with the model (server.Deals); amounts in Rs crore, stake and premium as fractions. */
+export interface Precedent { name: string; date: string | null; ev: number | null; revenue: number | null; ebitda: number | null; stake: number | null; premium: number | null; source: string | null }
+/** Daily closes from a CSV (risk.parse_csv), with the index's where given. */
+export interface PriceSeries { dates: string[]; close: number[]; index: (number | null)[] }
+export interface RiskOut { error: string | null; days: number; from: string; to: string; vol: number; cagr: number | null; sharpe: number | null; sortino: number | null
+  max_drawdown: number; drawdown_from: string; drawdown_to: string; beta: number | null; correlation: number | null; beta_unlevered?: number; beta_relevered?: number | null
+  var95: number | null; es95: number | null; var95_parametric: number; var99: number | null; es99: number | null; var99_parametric: number }
+export type PortfolioRisk = { error: string | null; days: number; from: string; to: string; names: string[]; weights: number[]; vol: number; correlation: (number | null)[][]
+  contribution: (number | null)[]; value: number; stress: { days: number; return: number; from: string; to: string; rs: number | null }[]
+  es95_historical: number | null; es99_historical: number | null; es95_monte_carlo: number | null; es99_monte_carlo: number | null }
+  & { [K in `var${95 | 99}_${'historical' | 'parametric' | 'monte_carlo'}${'' | '_rs'}`]: number | null }
+type McStats = { n: number; mean: number; p5: number; p25: number; p50: number; p75: number; p95: number; above: number | null; hist: { lo: number; width: number; counts: number[] } }
+export interface MonteCarloOut {
+  dcf: { inputs: Record<string, number>; values: McStats | null; failed: number; price: number | null }
+  lbo: { inputs: Record<string, number> & { hurdle: number }; irr: McStats | null; wipeouts: number; unbuilt: number; paths: number; base_irr: number | null } | null
+  base_value: number | null
+}
+export interface FundOut { error: string | null; paid_in: number; distributed: number; nav: number; tvpi: number; dpi: number; rvpi: number; irr: number | null; pme: number | null }
+export interface DealsIn { precedents: Precedent[]; exit_multiple: number | null; market: { low52: number | null; high52: number | null; target_de?: number | null; symbol?: string | null; as_of?: string | null }; lbo?: LboIn | null
+  prices?: PriceSeries | null
+  merger?: MergerIn | null; sotp?: SotpIn | null; qoe?: QoeIn | null }
+/** Merger (merger.py): the target captured when chosen, and the terms (missing = default). */
+export interface MergerTarget { name: string; pat: number[]; ebitda: number[]; shares: number | null; price: number | null; book: number; net_debt: number; ebitda_last: number | null; basis?: string | null }
+export interface MergerIn { target?: MergerTarget | null; premium?: number | null; stake?: number | null; stock?: number | null; cash_used?: number | null; debt_rate?: number | null
+  cash_yield?: number | null; synergies?: number | null; integration?: number | null; fees?: number | null; intangibles?: number | null; amort_years?: number | null; tax?: number | null }
+export interface MergerOut {
+  error: string | null
+  terms: { premium: number; stake: number; stock: number; synergies: number; tax: number }
+  years: { synergies: number; adjustments: number; pat_pf: number; eps_standalone: number; eps_pf: number; accretion: number | null; breakeven_synergies: number | null }[]
+  deal: { offer_price: number; value: number; stock_value: number; cash_value: number; new_shares: number; from_cash: number; new_debt: number; fees: number
+    goodwill: number; intangibles: number; amortisation: number; premium_over_book: number; implied_ev_ebitda: number | null }
+  ownership: { acquirer: number; target_holders: number }
+  leverage: { net_debt: number; ebitda: number | null; nd_ebitda: number | null }
+  flags: string[]
+  grid: { premium: number[]; stock: number[]; accretion: (number | null)[][] }
+}
+/** Sum of the parts (sotp.py). */
+export interface SotpPart { name: string; kind: 'segment' | 'listed' | 'other'; ebitda: number | null; multiple: number | null; value: number | null; source: string | null }
+export interface SotpIn { parts: SotpPart[]; holdco_discount: number }
+export interface SotpOut { parts: (SotpPart & { ev: number | null; note: string })[]; ev: number | null; equity: number | null; per_share: number | null; segment_ebitda: number; group_ebitda: number | null; unallocated: number | null }
+/** Quality of earnings (qoe.py). */
+export interface QoeItem { label: string; amount: number | null; source: string | null }
+export interface QoeIn { adjustments: QoeItem[]; debt_like: QoeItem[] }
+export interface QoeOut {
+  reported_ebitda: number; adjustments: QoeItem[]; normalised_ebitda: number; adjusted_margin: number | null
+  conversion: { year: string; ebitda: number; cfo: number | null; cfo_ebitda: number | null; fcf_ebitda: number | null }[]
+  nwc: { year: string; nwc: number; pct: number | null }[]; peg_pct: number | null; peg: number | null; nwc_now: number; nwc_vs_peg: number | null
+  debt_like: QoeItem[]; debt_like_total: number; net_debt: number; adjusted_net_debt: number; year: string
+}
+/** Credit statistics and quality scores (scores.py). */
+export interface QualityOut {
+  credit: { year: string; debt: number; net_debt: number; debt_ebitda: number | null; nd_ebitda: number | null; ebitda_cover: number | null; ebit_cover: number | null; debt_equity: number | null; cfo_debt: number | null }[]
+  dupont: { year: string; net_margin: number | null; asset_turnover: number | null; equity_multiplier: number | null; roe: number | null }[]
+  roic: { year: string; invested_capital: number; nopat: number | null; roic: number | null; spread: number | null; economic_profit: number | null }[]
+  altman: { z: number; model: string; zone: 'safe' | 'grey' | 'distress'; safe: number; distress: number; parts: Record<string, number> } | null
+  altman_hist: ({ z: number } | null)[]
+  piotroski: { score: number; tested: number; signals: { label: string; group: string; pass: number | null }[] } | null
+  year: string; wacc: number
+}
+/** LBO inputs (lbo.DEFAULTS); a missing field uses the default. */
+export interface Tranche { name: string; multiple: number; rate: number; amort: number; sweep: boolean; pik: boolean }
+export interface LboIn { entry_multiple?: number | null; exit_multiple?: number | null; years?: number | null; fees?: number | null; financing_fees?: number | null
+  min_cash?: number | null; sweep?: number | null; revolver_rate?: number | null; max_leverage?: number | null; min_cover?: number | null; tranches?: Tranche[] }
+export interface LboYear { ebitda: number; dep: number; capex: number; dnwc: number; tax_rate: number; interest: number[]; cash_interest: number; pik: number; tax: number; cfads: number
+  mandatory: number[]; sweep: number[]; revolver_draw: number; revolver_repay: number; revolver: number; balances: number[]; cash: number; debt: number; net_debt: number
+  leverage: number | null; cover: number | null; fcf_debt: number | null }
+export interface LboOut {
+  error: string | null
+  inputs: Required<Omit<LboIn, 'tranches'>> & { entry_multiple: number; exit_multiple: number; years: number; max_leverage: number; min_cover: number }
+  ebitda0: number
+  sources: { tranches: { name: string; amount: number }[]; debt: number; equity: number; total: number }
+  uses: { ev: number; fees: number; cash: number; total: number }
+  tranches: (Tranche & { amount: number })[]
+  schedule: LboYear[]
+  returns: { irr: number | null; moic: number | null; equity_in: number; equity_out: number; ev_out: number; years: number }
+  bridge: { ebitda_growth: number; multiple: number; deleveraging: number; fees: number; total: number }
+  breaches: { year: number; test: string; value: number | null; limit: number }[]
+  leverage_at_entry: number
+  grid_multiples: { entry: number[]; exit: number[]; irr: (number | null)[][] }
+  grid_leverage: { scale: number[]; years: number[]; debt: number[]; irr: (number | null)[][] }
+}
+export interface Stat { n: number; min: number | null; q1: number | null; median: number | null; mean: number | null; q3: number | null; max: number | null }
+type Range = { q1: number | null; median: number | null; q3: number | null }
+export interface CompsRow extends Stat { key: string; label: string; basis: 'ev' | 'equity'; metric: string; period: 'ltm' | 'ntm'; target_metric: number | null; own: number | null; implied: Range }
+export interface PrecedentRow extends Precedent { ev_100: number | null; ev_ebitda: number | null; ev_revenue: number | null }
+export interface ExitCheck { implied_multiple: number; multiple: number | null; value: number | null; implied_g: number | null; tv?: number; ev?: number; tv_share?: number | null }
+export interface FootballBar { group: string; label: string; low: number; mid: number | null; high: number; note: string }
+export interface DealsOut {
+  bridge: { net: number; nci: number; shares: number | null }
+  target: { ltm: Record<'ebitda' | 'revenue' | 'pat' | 'book', number | null>; ntm: Record<'ebitda' | 'revenue' | 'pat', number | null> }
+  comps: CompsRow[]
+  precedents: { rows: PrecedentRow[]; multiples: (Stat & { key: string; label: string; metric: string; target_metric: number | null; implied: Range })[]; premium: Stat }
+  exit: { multiple: number | null; source: string | null; scenarios: Partial<Record<Scenario, ExitCheck | null>> }
+  football: { bars: FootballBar[]; price: number | null }
+  lbo?: LboOut | null
+  merger?: MergerOut | null
+  sotp?: SotpOut | null
+  qoe?: QoeOut | null
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -485,13 +610,13 @@ export type VerdictKind = 'cheap' | 'range' | 'dear' | 'fix' | 'none'
 /** Where CMP sits against the bear and bull fair values. ponytail: thresholds are bear/bull only; add a
  * margin-of-safety setting if asked. */
 export function verdict(price: number | null | undefined, v: Partial<Record<Scenario, number | null>> | null | undefined): { kind: VerdictKind; word: string } {
-  if (v?.base == null || v.base <= 0) return { kind: 'fix', word: 'Needs a fix' } // zero or below is no value
-  if (price == null) return { kind: 'none', word: 'No price yet' }
+  if (v?.base == null || v.base <= 0) return { kind: 'fix', word: 'Valuation unavailable' } // zero or below is no value
+  if (price == null) return { kind: 'none', word: 'CMP unavailable' }
   const bear = v.bear != null && v.bear > 0 ? v.bear : null, bull = v.bull != null && v.bull > 0 ? v.bull : null
   if (bear != null && price < bear) return { kind: 'cheap', word: 'Below bear FV' }
   if (bull != null && price > bull) return { kind: 'dear', word: 'Above bull FV' }
   // a range needs both ends: a bear or bull case without a value is a case to fix, never "within"
-  if (bear == null || bull == null) return { kind: 'fix', word: 'Needs a fix' }
+  if (bear == null || bull == null) return { kind: 'fix', word: 'Incomplete valuation' }
   return { kind: 'range', word: 'Within FV range' }
 }
 
@@ -517,6 +642,17 @@ export function sourceLabel(s: string | null | undefined): string {
   const t = (s ?? '').toLowerCase()
   if (t.includes('nse')) return 'NSE filings'
   if (t.includes('bse')) return 'BSE filings'
+  if (t === 'reviewed financial statement' || t === 'imported financial statement') return 'uploaded financial statements'
   if (t.includes('annual report')) return 'the company’s annual report'
   return 'an Excel export'
+}
+
+/** A signed change, rounded first so a tiny negative never prints "−0.0%": +2.1%, −2.1%, 0.0%. pct and pp take
+ * fractions (0.021 -> "+2.1%" / "+2.1 pp"), bps a fraction too (0.0012 -> "+12 bps"), days and x plain numbers. */
+export function signed(v: number | null | undefined, kind: 'pct' | 'pp' | 'bps' | 'days' | 'x'): string {
+  if (v == null || !Number.isFinite(v)) return '–'
+  const n = kind === 'pct' || kind === 'pp' ? +(v * 100).toFixed(1) : kind === 'bps' ? Math.round(v * 10000) : kind === 'days' ? Math.round(v) : +v.toFixed(1)
+  const body = kind === 'bps' || kind === 'days' ? String(Math.abs(n)) : Math.abs(n).toFixed(1)
+  const unit = { pct: '%', pp: ' pp', bps: ' bps', days: ' days', x: 'x' }[kind]
+  return `${n > 0 ? '+' : n < 0 ? '−' : ''}${body}${unit}`
 }

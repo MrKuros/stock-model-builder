@@ -1,4 +1,7 @@
 """A 10-year financials Excel export -> three-statement projection model (all figures in Rs crore)."""
+import deal_sheets
+import deals
+import lbo
 import calendar
 import io
 import math
@@ -10,7 +13,10 @@ from pathlib import Path
 
 import openpyxl
 from openpyxl.formatting.rule import CellIsRule
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.worksheet.page import PageMargins
+from openpyxl.worksheet.pagebreak import Break
+from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.utils import get_column_letter
 
@@ -434,6 +440,22 @@ LENDER_TAGS = {
     "GrossNonPerformingAssets": "gnpa", "NonPerformingAssets": "nnpa", "PercentageOfGrossNpa": "gnpa_pct",
     "PercentageOfNpa": "nnpa_pct", "CET1Ratio": "cet1", "AdditionalTier1Ratio": "at1",
 }
+# The older results format some companies still file (Schedule III's Indian GAAP lines: share capital and reserves and
+# surplus, long- and short-term borrowings), read when a filing has ReservesAndSurplus and isn't a lender's. In it the
+# period's profit is the owners' share (after minorities and associates); the whole is "before minority interest".
+# ponytail: current maturities of long-term debt sit in other current liabilities in this format; merge()'s
+# export-borrowings comparison brings them back when an export has the year
+SCHEDULE3_TAGS = {
+    "ProfitLossForPeriodBeforeMinorityInterest": "profit", "ProfitLossForThePeriod": "pat",
+    "ProfitLossOfMinorityInterest": "minority", "ShareOfProfitLossOfAssociates": "associates",
+    "ExceptionalItems": "exceptional", "ProfitBeforeExceptionalAndExtraordinaryItemsAndTax": "pbt_before_exceptional",
+    "ShareCapital": "share_cap", "ReservesAndSurplus": "other_equity", "MinorityInterest": "nci",
+    "LongTermBorrowings": "borrowings_noncurrent", "ShortTermBorrowings": "borrowings_current",
+    "TradePayables": "payables", "TradeReceivables": "receivables",
+    "IntangibleAssets": "intangibles", "IntangibleAssetsUnderDevelopmentOrWorkInProgress": "intangibles_wip",
+    "LongTermProvisions": "provisions_noncurrent", "ShortTermProvisions": "provisions_current",
+    "OtherLongTermLiabilities": "other_noncurrent_liabilities",
+}
 LENDER_RATIOS = {"gnpa_pct", "nnpa_pct", "cet1", "at1"}  # filed as a fraction (unit "pure"): 0.0124 = 1.24%
 LENDER_STOCKS = {"deposits", "borrowings_lender", "debt_securities", "subordinated", "other_liab_prov", "reserves",
                  "advances", "investments_lender", "fixed_assets", "other_assets_lender", "gnpa", "nnpa", *LENDER_RATIOS}
@@ -503,6 +525,8 @@ def parse_xbrl(file, mappings=None, company=None):
     tags = {**(mappings or {}), **XBRL_TAGS}  # an approved mapping never overrides a standard element
     if any(_local(e.tag) == "InterestEarned" for e in root):  # a bank's or NBFC's results (lender.filing_row)
         tags.update(LENDER_TAGS)
+    elif any(_local(e.tag) == "ReservesAndSurplus" for e in root):  # the older results format (SCHEDULE3_TAGS)
+        tags.update(SCHEDULE3_TAGS)
     blank = lambda: {"start": None, "end": None, "instant": False, "basis": None, "dims": False}  # noqa: E731
     ctx, units = {}, {}
     for c in root.iter(_XI + "context"):
@@ -842,14 +866,27 @@ def _line(h, k, filing):
     return h["pbt"] - h["tax"] if k == "pat" and filing else h.get(k)
 
 
-def merge(filed, other):
+LEASE_SPAN = 2  # an export-over-filing borrowings gap read as leases is at most this many times the largest tagged lease
+
+
+def tagged_leases(annual):
+    """Lease liabilities each annual filing tags (current + non-current), for merge()'s bound; filings without them left out."""
+    return [f["facts"].get("lease_current", 0.0) + f["facts"].get("lease_noncurrent", 0.0)
+            for f in annual if f.get("kind") == "annual" and ("lease_current" in f["facts"] or "lease_noncurrent" in f["facts"])]
+
+
+def merge(filed, other, leases=()):
     """Years from filings win; an export company (an Excel export, or another source of its shape) fills only the years the
     filings don't have (older ones: NSE's XBRL starts in 2018-19). -> (company, filled years, mismatches [{year, line,
     filing, export}] on the years both have, notes). Years the other company itself took from filings aren't compared
     (they'd be compared with themselves). Where the export's borrowings are higher, the difference is lease liabilities
     the filing keeps in other liabilities: moved into borrowings (the balance sheet still ties) and said. A year off on
     revenue or profit while the next year agrees was restated later: said, the filed number kept. Market data and
-    quarters come from the filings' side when it has them."""
+    quarters come from the filings' side when it has them. `leases` (tagged_leases()): when the gap is more than
+    LEASE_SPAN times the largest lease any of the company's filings tags, it isn't leases alone (deferred payment
+    liabilities, say, that the export counts as borrowings and the filings as other liabilities): the filing's
+    borrowings are kept, so the year reads like the filed years around it, and that is said."""
+    ref = max(leases, default=None)
     have = {d.date(): i for i, d in enumerate(filed["dates"])}
     rows = {d: h for d, h in zip(filed["dates"], filed["hist"])}
     whence = ((other.get("source") or {}).get("years")) or {}
@@ -866,7 +903,11 @@ def merge(filed, other):
         f = rows[fd] = dict(rows[fd])
         pair[fy(d)] = (f, h)
         extra = h["borrowings"] - f["borrowings"]  # also for a refreshed fetched year: it keeps its leases
-        if extra > MERGE_TOL * max(h["borrowings"], 1.0):
+        if extra > MERGE_TOL * max(h["borrowings"], 1.0) and ref is not None and extra > LEASE_SPAN * ref:
+            notes.append(f"{fy(d)}: the export’s borrowings are Rs {_inr(extra)} cr above the filing’s, more than {LEASE_SPAN}x the "
+                         f"most lease liabilities any filing tags (Rs {_inr(ref)} cr), so the gap isn’t read as leases: the "
+                         "filing’s borrowings are kept (the export likely counts other debt-like items as borrowings).")
+        elif extra > MERGE_TOL * max(h["borrowings"], 1.0):
             f["borrowings"] += extra
             f["other_liab"] -= extra
             notes.append(f"{fy(d)}: Rs {_inr(extra)} cr of borrowings taken from the export (lease liabilities, which "
@@ -1273,7 +1314,10 @@ def default_assumptions(hist, years=3, exclude=(), labels=None):
         "tax_rate": min(max(_ros(((h["tax"], h["pbt"]) for h in wo("tax_rate")), 0.25), 0.0), 0.5),
         "payout": min(max(_ros((h["dividend"], h["pat"]) for h in w), 0.0), 1.0),
         # ponytail: clamp, loss years make the ratio flip sign
-        "mi_pct": min(max(_ros((h["pat"] - (h["pbt"] - h["tax"]), h["pbt"] - h["tax"]) for h in wo("mi_pct")), -0.5), 0.5),
+        # only years that split profit: an export year's PAT is PBT - tax (before minorities, a different measure), and
+        # a mix would dilute the minority share (detect_oneoffs skips them the same way); none split = no minorities
+        "mi_pct": min(max(_ros((h["pat"] - (h["pbt"] - h["tax"]), h["pbt"] - h["tax"])
+                               for h in wo("mi_pct") if abs(h["pat"] - (h["pbt"] - h["tax"])) > 1e-9), -0.5), 0.5),
         # ponytail: capex is the cash-flow figure where a filing gives it, else the net block change (where
         # acquisitions show up as capex); the median skips a merger year
         "capex_pct": statistics.median([h["capex"] / h["revenue"] for _, h in pw if h["revenue"]] or [0.0]),
@@ -1910,7 +1954,10 @@ def valuation(projs, hist, val, base, market, inputs=None, note=False):
     year end; per scenario at today's price and at its value per share (see _multiples()).
     Mirrors the Valuation sheet in to_excel()."""
     v, last = {**VALUATION, **(val or {})}, hist[-1]
-    b = base_row(last)  # the bridge and the weights without a business that left (move_out); multiples stay as reported
+    b = base_row(last)  # the bridge and the weights without a business that left (move_out); history multiples stay as reported
+    # the last year's multiples at today's price / value: the same group as the bridge's net debt (deals.target_metrics),
+    # so without the moved-out business's EBITDA and net assets; profit as reported (move_out types no profit for it)
+    pro = {**b, "ebitda": b["ebitda"] - (b.get("ebitda_out") or 0.0)}
     market = market or {}
     price = _pos(v["price"] if v["price"] is not None else market.get("price"))
     shares = _pos(v["shares"] if v["shares"] is not None else market.get("shares"))
@@ -1927,6 +1974,12 @@ def valuation(projs, hist, val, base, market, inputs=None, note=False):
     we = e / (e + d) if e + d > 0 else 1.0
     wacc_build = we * ke + (1 - we) * kd_at
     wacc = v["wacc_override"] if v["wacc_override"] is not None else wacc_build
+    # "warnings": [str], analyst-readable caveats on an otherwise valid valuation (the method is kept)
+    warnings = []
+    if not (price and shares) and b["share_cap"] + b["reserves"] <= 0 and d > 0 and v["wacc_override"] is None:
+        warnings.append(f"Book equity is negative and there is no share price, so the WACC uses debt only "
+                        f"({_pct(wacc_build)}, the after-tax cost of debt) and the value is overstated; enter a share "
+                        "price for market-value weights, or type a WACC.")
     g, n = v["g"], len(next(iter(projs.values())))
     period = [t + 1 - (0.5 if v["mid_year"] else 0) for t in range(n)]
     bridge = -d + b["cash"] + b["investments"]
@@ -1952,6 +2005,7 @@ def valuation(projs, hist, val, base, market, inputs=None, note=False):
         ps = per_share(x["ev"])
         why, fix = (None, None) if error else _burn(rows, (inputs or {}).get(s, base)["tax_rate"][-1]) \
             if fcff[-1] <= 0 else (_no_equity(x["ev"], equity_of(x["ev"]), rows, hist[-1]) if ps is not None and ps <= 0 else None, None)
+        ps = ps if ps is not None and ps > 0 else None  # no equity left: no value per share (the error says why), not a negative price
         out[s] = {**x, "fcff": fcff, "minority": minority(x["ev"]), "equity": equity_of(x["ev"]), "per_share": ps,
                   "error": why, "fix": fix,
                   "upside": ps / price - 1 if ps is not None and price else None,
@@ -1965,14 +2019,14 @@ def valuation(projs, hist, val, base, market, inputs=None, note=False):
         # multiples at today's price and at this value per share, on the last reported and first projected year
         out[s]["multiples"] = {f"{k}_{t}": _multiples(p * shares if p is not None and shares else None, -bridge, r, nci)
                                for k, p in (("price", price), ("value", ps))
-                               for t, r in (("last", last), ("next", rows[0]))}
+                               for t, r in (("last", pro), ("next", rows[0]))}
     nb = None
     if note and inputs and "base" in inputs and not error:
         args = (hist, inputs["base"], period, wacc, g, per_share)
         nb = {"impact": drivers_impact(*args), "breakevens": breakevens(*args, price), "growth_scale": growth_scale(*args)}
     return {"note": nb, "inputs": v, "price": price, "shares": shares, "ke": ke, "kd": kd, "tax": tax, "kd_after_tax": kd_at,
             "e": e, "d": d, "we": we, "wacc": wacc, "wacc_build": wacc_build, "g": g, "period": period,
-            "error": error, "nci": nci,
+            "error": error, "warnings": warnings, "nci": nci,
             "borrowings": d, "lease": last.get("lease") or 0.0, "cash": last["cash"], "investments": last["investments"],
             "multiples": _hist_multiples(hist, market, shares, nci),
             "steps": {"wacc": GRID_WACC, "g": GRID_G, "growth": GRID_GROWTH, "margin": GRID_MARGIN,
@@ -1989,12 +2043,14 @@ def _multiples(mcap, ev_net, r, nci=0.0):
     """P/E, EV/EBITDA, P/B of a market cap against year r's net profit, EBITDA and book equity (share capital +
     reserves). ev_net: borrowings - cash - investments. EV grosses the (attributable) market cap up by the minority
     share nci, so it matches the consolidated EBITDA and the DCF's EV. None without a positive market cap (a
-    negative DCF value has no meaningful multiple) or when a denominator is <= 0."""
+    negative DCF value has no meaningful multiple) or when a denominator or the EV is <= 0 (NM: a net-cash company
+    worth less than its cash has no EV/EBITDA)."""
     if mcap is None or mcap <= 0:
         return dict.fromkeys(MULTIPLES)
     book = r["share_cap"] + r["reserves"]
+    ev = mcap / (1 - nci) + ev_net if nci < 1 else None
     return {"pe": mcap / r["pat"] if r["pat"] > 0 else None,
-            "ev_ebitda": (mcap / (1 - nci) + ev_net) / r["ebitda"] if r["ebitda"] > 0 and nci < 1 else None,
+            "ev_ebitda": ev / r["ebitda"] if ev is not None and ev > 0 and r["ebitda"] > 0 else None,
             "pb": mcap / book if book > 0 else None}
 
 
@@ -2299,7 +2355,10 @@ def track_proposals(scored, records, base, defaults, unusual=()):
 
 RAW = {"revenue", "cogs", "lease", "payables", "other_income", "dep", "interest", "pbt", "tax", "pat", "dividend", "share_cap", "reserves",
        "borrowings", "other_liab", "net_block", "cwip", "investments", "receivables", "inventory", "other_ca",
-       "cash", "cfo", "cfi", "cff"}
+       "cash", "cfo", "cfi", "cff",
+       # reported totals as values, not SUM of the lines: the export rounds each line, so the two differ by up to
+       # Rs 1 crore and Python (asset turnover, the checks) uses the reported total
+       "total_liab", "total_assets"}
 
 
 def _returns_formulas(x, has_prev):
@@ -2445,10 +2504,10 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
     vs["A1"] = "DCF of free cash flow to firm, for the scenario picked in Model!B3"
     vs["A1"].font = Font(bold=True, size=14)
     vs["A2"] = (f"Discounted from the {labels(co['dates'])[-1]} year end. Rs crore; value per share in Rs. "
-                "Blue = input, green = from the Scenarios sheet (base, first projected year).")
+                "Blue = typed input or reported figure, black = formula, green = link to another sheet.")
     vs["A2"].font = Font(italic=True, color="808080")
     blue, green = Font(color="0000FF"), Font(color="008000")
-    less = less or {}  # a moved-out business's assets and debt leave the base year (base_row())
+    less = less or {}  # a moved-out business's assets and debt leave the base year (base_row()); its EBITDA ("ebitda") the last-year multiples
     hist = lambda k: f"(Model!{at(k, nh - 1)}-{less[k]})" if k in less else f"Model!{at(k, nh - 1)}"  # noqa: E731
     r, ref = 3, {}
 
@@ -2497,7 +2556,13 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
     put("e", "Equity (market cap; book equity if no price)",
         f"=IF(AND(ISNUMBER({ref['price']}),ISNUMBER({ref['shares']})),{ref['price']}*{ref['shares']},"
         f"MAX(0,{hist('share_cap')}+{hist('reserves')}))", num)
+    e_row = r
     put("d", "Debt (borrowings and lease liabilities)", f"={hist('borrowings')}+{hist('lease')}", num)
+    # valuation()'s "warnings": no price and negative book equity leave the build-up on debt only
+    vs.cell(e_row, 3, f'=IF(AND(NOT(AND(ISNUMBER({ref["price"]}),ISNUMBER({ref["shares"]}))),{hist("share_cap")}+{hist("reserves")}<=0,'
+                      f'{ref["d"]}>0,NOT(ISNUMBER({ref["override"]}))),"Book equity is negative and there is no share price, so the '
+                      'WACC uses debt only (the after-tax cost of debt) and the value is overstated; enter a share price for '
+                      'market-value weights, or type a WACC.","")').font = Font(italic=True, color="C00000")
     put("we", "Equity weight", f"=IF({ref['e']}+{ref['d']}>0,{ref['e']}/({ref['e']}+{ref['d']}),1)", pct)
     put("wd", "Debt weight", f"=1-{ref['we']}", pct)
     put("wacc", "WACC", f"=IF(ISNUMBER({ref['override']}),{ref['override']},"
@@ -2540,7 +2605,7 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
     pre = f'{ref["ev"]}-{ref["borrowings"]}+{ref["cash"]}+{ref["investments"]}'
     put("minority", "Less minority interest (estimate)", f'=IF({ok},MAX(0,{pre})*{ref["nci"]},"")', num)
     put("equity", "Equity value", f'=IF({ok},{pre}-{ref["minority"]},"")', num, Font(bold=True))
-    put("per_share", "Value per share (Rs)", f'=IFERROR(IF({ok},{ref["equity"]}/{ref["shares"]},""),"")', rs,
+    put("per_share", "Value per share (Rs)", f'=IFERROR(IF({ok},IF({ref["equity"]}>0,{ref["equity"]}/{ref["shares"]},""),""),"")', rs,
         Font(bold=True))
     put("upside", f"Upside: value at the {labels(co['dates'])[-1]} year end vs price at export",
         f'=IFERROR(IF(ISNUMBER({ref["per_share"]}),{ref["per_share"]}/{ref["price"]}-1,""),"")', pct)
@@ -2590,17 +2655,18 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
     hl = labels(co["dates"])
     for j, y in enumerate(hl):
         vs.cell(r, 2 + j, y).font = Font(bold=True)
-    hr, ph, sh, xf = {}, m.get("price_hist") or [], m.get("shares_hist") or [], '0.0"x";-0.0"x"'
+    hr, ph, sh, xf = {}, m.get("price_hist") or [], m.get("shares_hist") or [], '0.0"x";(0.0"x")'
     model_at = lambda k, j: f"Model!{at(k, j)}"  # noqa: E731
 
-    def mult(cap, net, k, j):
+    def mult(cap, net, k, j, base=False):
         """P/E, EV/EBITDA, P/B formulas of market cap ref `cap` against Model column j; net = borrowings - cash
-        - investments ("" when cap is blank or <= 0, or a denominator is <= 0)."""
-        x = lambda key: model_at(key, j)  # noqa: E731
+        - investments ("" when cap is blank or <= 0, or a denominator or the EV is <= 0). base: the last reported
+        year as the bridge's base, without a moved-out business (valuation()'s price_last / value_last)."""
+        x = lambda key: hist(key) if base and j == nh - 1 else model_at(key, j)  # noqa: E731
         book = f'{x("share_cap")}+{x("reserves")}'
         num, den = {"pe": (cap, x("pat")), "ev_ebitda": (f"({cap}/(1-{ref['nci']})+{net})", x("ebitda")),
                     "pb": (cap, book)}[k]
-        return f'=IFERROR(IF(AND(ISNUMBER({cap}),{cap}>0,{den}>0),{num}/({den}),""),"")'
+        return f'=IFERROR(IF(AND(ISNUMBER({cap}),{cap}>0,{den}>0,{num}>0),{num}/({den}),""),"")'
 
     for key, label, fmt, f in (
         ("price", "Year-end share price (Rs)", rs, lambda j, c: _pos(ph[j]) if j < len(ph) else None),
@@ -2623,8 +2689,9 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
 
     nxt, last_y = years[0], hl[-1]
     head("MULTIPLES CROSS-CHECK: HISTORY vs TODAY'S PRICE vs DCF VALUE (scenario in Model!B3)")
-    heads = ("History median", "History low", "History high", f"Price, {last_y}", f"Price, {nxt}",
-             f"Value, {last_y}", f"Value, {nxt}")
+    ex_out = " ex moved-out business" if "ebitda" in less else ""
+    heads = ("History median", "History low", "History high", f"Price, {last_y}{ex_out}", f"Price, {nxt}",
+             f"Value, {last_y}{ex_out}", f"Value, {nxt}")
     for i, h in enumerate(heads):
         vs.cell(r, 2 + i, h).font = Font(bold=True)
     net = f"{ref['borrowings']}-{ref['cash']}-{ref['investments']}"
@@ -2635,7 +2702,7 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
         span_h = f"$B${hr[k]}:${get_column_letter(1 + nh)}${hr[k]}"
         vs.cell(r, 1, label.split(" (")[0])
         cells = [f'=IF(COUNT({span_h})=0,"",{fn}({span_h}))' for fn in ("MEDIAN", "MIN", "MAX")]
-        cells += [mult(cap, net, k, j) for cap in (cap_p, cap_v) for j in (nh - 1, nh)]
+        cells += [mult(cap, net, k, j, True) for cap in (cap_p, cap_v) for j in (nh - 1, nh)]
         for i, x in enumerate(cells):
             vs.cell(r, 2 + i, x).number_format = xf
 
@@ -2687,20 +2754,25 @@ def _quarters_sheet(wb, q, formats):
 # ---------- peers (5.2): the same measures for the company and each peer, by rules ----------
 
 PEERS = (  # key, label, kind, direction: 1 = higher ranks first, -1 = lower ranks first (less debt, cheaper)
-    ("mcap", "Market cap, Rs crore", "num", 1), ("pe", "P/E", "x", -1), ("ev_ebitda", "EV/EBITDA", "x", -1),
-    ("pb", "P/B", "x", -1), ("revenue", "Revenue, Rs crore", "num", 1),
+    ("mcap", "Market cap, Rs crore", "num", 1), ("pe", "P/E", "x", -1), ("ntm_pe", "P/E, NTM", "x", -1),
+    ("ev_ebitda", "EV/EBITDA", "x", -1), ("ntm_ev_ebitda", "EV/EBITDA, NTM", "x", -1), ("ev_sales", "EV/Sales", "x", -1),
+    ("ntm_ev_sales", "EV/Sales, NTM", "x", -1), ("pb", "P/B", "x", -1), ("revenue", "Revenue, Rs crore", "num", 1),
     ("g3", "Revenue growth, 3 years", "pct", 1), ("g5", "Revenue growth, 5 years", "pct", 1),
     ("ebitda_margin", "EBITDA margin", "pct", 1), ("net_margin", "Net margin", "pct", 1), ("roce", "ROCE", "pct", 1),
     ("cash_conv", "Cash conversion (CFO / net profit, 3 years)", "pct", 1), ("nd_ebitda", "Net debt / EBITDA", "x", -1),
 )
 
 
-def peer_metrics(hist, price=None, shares=None):
+NM_MULTIPLES = frozenset(("pe", "ntm_pe", "ev_ebitda", "ntm_ev_ebitda", "ev_sales", "ntm_ev_sales", "pb"))
+
+
+def peer_metrics(hist, price=None, shares=None, ntm=None):
     """One company's comparison measures from its reported years (the last one = hist[-1]) and a price and share
     count: size, revenue CAGRs, margins, ROCE (returns()), cash conversion, net debt / EBITDA and P/E, EV/EBITDA, P/B
     at that price (_multiples(), minorities as the median share of profit over the last 3 years, so one exceptional
     year doesn't inflate it; the company's own EV/EBITDA can differ a little from the Valuation page's, which uses the
-    base case's). None where a number or a positive base is missing."""
+    base case's). None where a number or a positive base is missing. ntm: the company's base-case first projected
+    year (project() row) for the NTM multiples (P/E, EV/EBITDA, EV/Sales on next year's numbers); None leaves them out."""
     h, n = hist[-1], len(hist)
     r = returns(h, hist[-2] if n > 1 else None)
     last3 = hist[-3:]
@@ -2714,18 +2786,32 @@ def peer_metrics(hist, price=None, shares=None):
             "g5": _cagr(hist[-6]["revenue"], h["revenue"], 5) if n > 5 else None,
             "ebitda_margin": rev and h["ebitda"] / rev, "net_margin": rev and h["pat"] / rev, "roce": r["roce"],
             "cash_conv": sum(cfo) / pat if n >= 3 and pat > 0 and None not in cfo else None,
-            "nd_ebitda": r["nd_ebitda"], **_multiples(mcap, _debt(h) - h["cash"] - h["investments"], h, min(nci, 0.99))}
+            "nd_ebitda": r["nd_ebitda"], **_multiples(mcap, _debt(h) - h["cash"] - h["investments"], h, min(nci, 0.99)),
+            **_sales_and_ntm(mcap, _debt(h) - h["cash"] - h["investments"], h, ntm, min(nci, 0.99))}
+
+
+def _sales_and_ntm(mcap, ev_net, last, ntm, nci):
+    """EV/Sales on the last reported year, and P/E, EV/EBITDA, EV/Sales on the next (projected) year, from the same
+    market cap and net debt as _multiples(). None without a positive market cap or denominator, or without ntm."""
+    ev = mcap / (1 - nci) + ev_net if mcap and mcap > 0 and nci < 1 else None
+    ev = ev if ev is not None and ev > 0 else None  # NM: EV <= 0 (net cash above the market cap)
+    div = lambda a, b: a / b if a is not None and b is not None and b > 0 else None  # noqa: E731
+    n = ntm or {}
+    return {"ev_sales": div(ev, last["revenue"]), "ntm_pe": div(mcap if mcap and mcap > 0 else None, n.get("pat")),
+            "ntm_ev_ebitda": div(ev, n.get("ebitda")), "ntm_ev_sales": div(ev, n.get("revenue"))}
 
 
 def peer_table(own, peers, cols=PEERS):
     """The company ({name, symbol, year, metrics}) against its peers (the same, or {symbol, error}): per measure the
     peers' median (the company left out) and the company's rank among everyone that has it, 1 = best (PEERS'
-    direction; ties share a rank), `of` = how many were ranked."""
+    direction; ties share a rank), `of` = how many were ranked. A valuation multiple <= 0 (saved before the NM rule
+    in _multiples()) is NM: left out of the median and the rank."""
     ok = [p for p in peers if p.get("metrics")]
     out = {"own": own, "peers": peers, "median": {}, "rank": {}, "of": {}, "columns": cols}
+    use = lambda k, x: x is not None and (x > 0 or k not in NM_MULTIPLES)  # noqa: E731
     for k, _, _, way in cols:
-        xs = [x for p in ok if (x := p["metrics"].get(k)) is not None]
-        mine = own["metrics"].get(k)
+        xs = [x for p in ok if use(k, x := p["metrics"].get(k))]
+        mine = own["metrics"].get(k) if use(k, own["metrics"].get(k)) else None
         out["median"][k] = statistics.median(xs) if xs else None
         v = (lambda x: max(x, 0.0)) if k == "nd_ebitda" else (lambda x: x)  # net cash: all tie as the least debt  # noqa: E731
         out["rank"][k] = None if mine is None else 1 + sum((v(x) - v(mine)) * way > 0 for x in xs)
@@ -2734,37 +2820,50 @@ def peer_table(own, peers, cols=PEERS):
 
 
 def _peers_sheet(wb, t, at, formats, cols=PEERS):
-    """'Peers' sheet: the peer table as values at export (no formulas: the peers' numbers aren't in this workbook)."""
+    """'Peers' sheet: the peer table as values at export (no formulas: the peers' numbers aren't in this workbook), as
+    stacked blocks (size and growth; the other operating measures; trailing multiples; NTM multiples, the same columns
+    as the trailing ones), each with the company columns, median and ranks, so the sheet prints at a readable scale
+    (~75-85%) one page wide: one table of every measure printed at about 40%. Lenders' PEERS fill the same blocks."""
     ps = wb.create_sheet("Peers")
     ps["A1"] = (f"Peers at export, {at:%d %b %Y}: values, not formulas. Each company's last reported year; market cap "
                 "and multiples at the NSE price when its data was fetched (this company: the price in this model). "
                 "Rank 1 = best: largest, fastest growth, highest margins, returns and cash conversion, least debt, "
                 "cheapest multiple. Median = the peers', this company left out.")
     ps["A1"].font = Font(italic=True, color="808080")
-    top, bold = 3, Font(bold=True)
-    for j, h in enumerate(["Company", "Symbol", "Year", *(label for _, label, _, _ in cols)]):
-        ps.cell(top, 1 + j, h).font = bold
-    rows = [t["own"], *t["peers"]]
-    for i, p in enumerate(rows):
-        r = top + 1 + i
-        ps.cell(r, 1, p.get("name") or p.get("symbol")).data_type = "s"
-        ps.cell(r, 2, p.get("symbol"))
-        ps.cell(r, 3, p.get("year") or p.get("error"))
-        for j, (k, _, kind, _) in enumerate(cols):
-            c = ps.cell(r, 4 + j, (p.get("metrics") or {}).get(k))
-            c.number_format = formats[kind]
-        for j in range(3 + len(cols)):
-            ps.cell(r, 1 + j).font = Font(bold=i == 0)
-    r = top + 1 + len(rows)
-    ps.cell(r, 1, "Peer median").font = bold
-    ps.cell(r + 1, 1, f"{t['own'].get('name')}: rank").font = bold
-    for j, (k, _, kind, _) in enumerate(cols):
-        ps.cell(r, 4 + j, t["median"][k]).number_format = formats[kind]
-        ps.cell(r + 1, 4 + j, None if t["rank"][k] is None else f"{t['rank'][k]} of {t['of'][k]}")
-    ps.column_dimensions["A"].width = 34
+    top, bold, rows = 3, Font(bold=True), [t["own"], *t["peers"]]
+    size, ntm = {"mcap", "revenue", "advances", "g3", "g5"}, {k for k in NM_MULTIPLES if k.startswith("ntm_")}
+    for title, keys in (("Size and growth", size), ("Profitability and balance sheet", None),
+                        ("Multiples, last reported year", NM_MULTIPLES - ntm), ("Multiples on next year's forecast (NTM)", ntm)):
+        part = [c for c in cols if c[0] in keys] if keys else [c for c in cols if c[0] not in size | NM_MULTIPLES]
+        if not part:
+            continue
+        ps.cell(top, 1, title).font = bold  # polish() bands it as a section heading
+        top += 1
+        for j, h in enumerate(["Company", "Symbol", "Year", *(label for _, label, _, _ in part)]):
+            ps.cell(top, 1 + j, h).font = bold
+        for i, p in enumerate(rows):
+            r = top + 1 + i
+            ps.cell(r, 1, p.get("name") or p.get("symbol")).data_type = "s"
+            ps.cell(r, 2, p.get("symbol"))
+            ps.cell(r, 3, p.get("year") or p.get("error"))
+            for j, (k, _, kind, _) in enumerate(part):
+                c = ps.cell(r, 4 + j, (p.get("metrics") or {}).get(k))
+                c.number_format = formats[kind]
+            for j in range(3 + len(part)):
+                ps.cell(r, 1 + j).font = Font(bold=i == 0)
+            if not p.get("year") and p.get("error"):  # italic: runs over the empty cells instead of widening Year
+                ps.cell(r, 3).font = Font(italic=True, color="808080")
+        r = top + 1 + len(rows)
+        ps.cell(r, 1, "Peer median").font = bold
+        ps.cell(r + 1, 1, "This company's rank").font = bold  # the company is the bold first row; its name made A wider
+        for j, (k, _, kind, _) in enumerate(part):
+            ps.cell(r, 4 + j, t["median"][k]).number_format = formats[kind]
+            ps.cell(r + 1, 4 + j, None if t["rank"][k] is None else f"{t['rank'][k]} of {t['of'][k]}")
+        top = r + 3
+    ps.column_dimensions["A"].width = 24  # polish() fits it to the longest name
     for j in range(2 + len(cols)):
-        ps.column_dimensions[get_column_letter(2 + j)].width = 13
-    ps.freeze_panes = ps.cell(top + 1, 2)
+        ps.column_dimensions[get_column_letter(2 + j)].width = 9  # polish() widens where a figure or header needs it
+    ps.freeze_panes = "B1"  # the company names stay in view; the blocks' headers differ, so no header row freezes
 
 
 def col(j):
@@ -2772,12 +2871,180 @@ def col(j):
     return get_column_letter(2 + j)
 
 
-def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
+XL_FONT = "Calibri"  # one family on every sheet (Excel's long-standing default; Aptos where installed would differ)
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _formula(v):
+    return isinstance(v, str) and v.startswith("=")
+
+
+def _text_width(s, bold=False):
+    """A string's width in Excel column units, roughly: capitals run wider, punctuation and spaces narrower."""
+    w = len(s) + 0.3 * sum(ch.isupper() for ch in s) - 0.3 * sum(ch in "il.,;:'|!() " for ch in s)
+    return w * 1.1 if bold else w
+
+
+def polish(wb):
+    """One finish for every sheet of an export, after all the writers. Formatting only: no value or formula changes.
+    - A title row: a sheet that opens with its italic note and a blank row gets '<company>: <sheet>' in A1, the note
+      moving to A2; a long note in A2 wraps over the table's width instead of running off the page.
+    - One font family (keeping bold, italic, colour and size) and the banker colours: a typed number in black turns
+      blue (hard-coded), a black formula reading another sheet turns green (link); black stays for formulas.
+    - A text header over a column of numbers is right-aligned like them (a long one wraps), with a rule under the
+      header row; other text right of column A is indented one character so it never runs into a number.
+    - A lone bold label in column A is a section heading and gets the shaded band the Model sheet uses.
+    - Column widths fit labels and figures (italic notes overflow on purpose and don't count); a label still cut
+      off by the next cell wraps.
+    - Printing: landscape, one page wide, narrow margins, the company and sheet in the page header, page numbers,
+      the frozen header rows repeated on every page; a long sheet without frozen panes freezes its title rows."""
+    name = wb["Model"]["A1"].value if "Model" in wb.sheetnames else None
+    blue, green = "FF0000FF", "FF008000"
+    band = PatternFill("solid", fgColor="DDE4EE")
+    rule = Border(bottom=Side(style="thin", color="808080"))
+    # a formula's result isn't known here: it counts as wide as the workbook's widest typed figure (the reported
+    # years set the scale) and at least 10 characters (Rs 9,99,999.9 cr)
+    widest = max([len(f"{abs(c.value):,.1f}") for ws in wb.worksheets for row in ws.iter_rows() for c in row if _num(c.value)],
+                 default=0)
+    for ws in wb.worksheets:
+        top, last = ws.max_row, ws.max_column
+        a1 = ws["A1"]
+        if (name and ws.title != "Model" and isinstance(a1.value, str) and a1.font.i
+                and all(ws.cell(2, j).value is None for j in range(1, last + 1))):
+            ws["A2"] = a1.value
+            ws["A2"].font = Font(italic=True, color=a1.font.color)
+            a1.value, a1.font = f"{name}: {ws.title}", Font(bold=True, size=14)
+            a1.data_type = "s"  # a company name starting with '=' stays text
+
+        def at(r, j):
+            return ws.cell(r, j).value if 1 <= r <= top and 1 <= j <= last else None
+
+        blank = {r for r in range(1, top + 1) if all(at(r, j) is None for j in range(1, last + 1))}
+
+        def below(r, j):
+            """The first value under (r, j) in the same block of rows (a blank row ends the block)."""
+            for k in range(r + 1, top + 1):
+                if k in blank or at(k, j) is not None:
+                    return at(k, j)
+            return None
+
+        need, heads, wrap, header_rows = {}, [], [], {}
+        for row in ws.iter_rows():
+            for c in row:
+                v = c.value
+                if v is None:
+                    continue
+                f = c.font
+                color = f.color
+                plain = color is None or (color.type == "rgb" and color.rgb in ("FF000000", "00000000"))
+                if plain and _num(v) and c.column > 1 and c.fill.fill_type is None:
+                    color = blue
+                elif plain and _formula(v) and "!" in v:
+                    color = green
+                c.font = Font(name=XL_FONT, sz=f.sz, b=f.b, i=f.i, u=f.u, strike=f.strike, color=color, vertAlign=f.vertAlign)
+                w = 0
+                if _formula(v):
+                    w = max(10, widest + 1)
+                    if '"' in v and c.number_format == "General" and _num(at(c.row, c.column - 1)):  # "1 Base"
+                        c.alignment = Alignment(horizontal="left", indent=1)
+                elif _num(v):
+                    w = len(f"{abs(v):,.1f}") + 2
+                elif isinstance(v, str) and not f.i:
+                    w = _text_width(v, f.b)
+                    if c.column > 1 and c.row > 2:
+                        al = c.alignment
+                        under, over = below(c.row, c.column), at(c.row - 1, c.column)
+                        if _num(under) or _formula(under):  # a header over numbers
+                            heads.append(c)
+                            header_rows.setdefault(c.row, []).append(c.column)
+                            long = w > 12  # wraps to two lines rather than widening the column
+                            if long:
+                                w = max(max(_text_width(x, f.b) for x in v.split()), w / 2 + 1)
+                                wrap.append(c)
+                            c.alignment = Alignment(horizontal="right", vertical="bottom", wrap_text=long or al.wrap_text)
+                        elif _num(over) or _formula(over):  # text in a column of numbers ("2 of 4")
+                            c.alignment = Alignment(horizontal="right", vertical=al.vertical, wrap_text=al.wrap_text)
+                        elif al.horizontal in (None, "general", "left"):
+                            c.alignment = Alignment(horizontal="left", indent=1, vertical=al.vertical, wrap_text=al.wrap_text)
+                            w += 1
+                need[c.column_letter] = max(need.get(c.column_letter, 0), min(w, 64))
+        for col_, w in need.items():
+            d = ws.column_dimensions[col_]
+            if w + 2 > (d.width or 8.43):
+                d.width = w + 2
+        width = lambda j: ws.column_dimensions[get_column_letter(j)].width or 8.43  # noqa: E731
+        for c in wrap:  # wrapped headers: rows tall enough for their lines
+            lines = math.ceil(_text_width(c.value, c.font.b) / max(width(c.column) - 1.5, 1))
+            ws.row_dimensions[c.row].height = max(ws.row_dimensions[c.row].height or 15, 15 * lines)
+        for r, cols in header_rows.items():
+            if len(cols) > 1:
+                for j in range(1, max(cols) + 1):
+                    ws.cell(r, j).border = rule
+        for r in range(3, top + 1):
+            a = ws.cell(r, 1)
+            if (isinstance(a.value, str) and a.font.b and not a.font.i and a.fill.fill_type is None
+                    and all(at(r, j) is None for j in range(2, last + 1))):
+                for j in range(1, last + 1):
+                    ws.cell(r, j).fill = band
+            # a label cut off by the cell to its right wraps instead
+            elif (isinstance(a.value, str) and not a.font.i and at(r, 2) is not None
+                  and _text_width(a.value, a.font.b) + 1 > width(1)):
+                a.alignment = Alignment(wrap_text=True, vertical="top")
+                ws.row_dimensions[r].height = 15 * math.ceil(_text_width(a.value, a.font.b) / (width(1) - 1))
+        a2 = ws["A2"]
+        span = sum(width(j) for j in range(1, last + 1))
+        if (isinstance(a2.value, str) and a2.font.i and _text_width(a2.value) > span
+                and all(at(2, j) is None for j in range(2, last + 1))):
+            ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=last)
+            a2.alignment = Alignment(wrap_text=True, vertical="top")
+            ws.row_dimensions[2].height = 15 * math.ceil(_text_width(a2.value) / span)
+        if not ws.freeze_panes and top > 40:
+            ws.freeze_panes = "A3"  # the title and its note stay in view
+        frozen = ws.freeze_panes and ws[ws.freeze_panes].row
+        if frozen and frozen > 3:
+            ws.print_title_rows = f"1:{frozen - 1}"
+        ws.page_setup.orientation = "landscape"
+        ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        ws.page_margins = PageMargins(left=0.4, right=0.4, top=0.6, bottom=0.6, header=0.3, footer=0.3)
+        # ponytail: page capacity estimated from column widths (7 px a character) and 15 pt rows (Excel's Calibri 11)
+        # on A4; LibreOffice's shorter rows fit a few more
+        wide = 0.75 * sum(int(width(j) * 7 + 5) for j in range(1, last + 1))
+        height = lambda r: ws.row_dimensions[r].height or 15  # noqa: E731
+        tall = sum(height(r) for r in range(1, top + 1))
+        fit = {o: (min(1.0, pw / wide), ph) for o, pw, ph in (("landscape", 784, 509), ("portrait", 555, 755))}
+        pages = {o: math.ceil(tall * sc / ph) for o, (sc, ph) in fit.items()}
+        if 1 < pages["landscape"] >= pages["portrait"] and fit["portrait"][0] >= 0.75:
+            ws.page_setup.orientation = "portrait"  # a narrow, long sheet (LBO, Merger) takes fewer pages upright
+        scale, ph = fit[ws.page_setup.orientation]
+        page = ph / scale  # sheet points one printed page holds
+        if scale * min(1.0, page / tall) >= 0.65:
+            ws.page_setup.fitToHeight = 1  # a sheet that stays legible (65% or more) on one page prints on one
+        else:  # a section that would straddle a page starts the next one instead (a little early, never just late)
+            cap = 0.9 * page - (sum(height(r) for r in range(1, frozen)) if ws.print_title_rows else 0)
+            starts = [r for r in range(3, top + 1) if ws.cell(r, 1).fill.fgColor.rgb in ("00DDE4EE", "FFDDE4EE")]
+            used = sum(height(r) for r in range(1, starts[0])) if starts else 0
+            for s0, s1 in zip(starts, starts[1:] + [top + 1]):
+                size = sum(height(r) for r in range(s0, s1))
+                if used + size > cap and used and size <= cap:
+                    ws.row_breaks.append(Break(id=s0 - 1))
+                    used = 0.0
+                used = (used + size) % cap
+        for part, text in ((ws.oddHeader.left, name or ""), (ws.oddHeader.right, "&A"), (ws.oddFooter.right, "Page &P of &N")):
+            part.text, part.size, part.font = text, 8, f"{XL_FONT},Regular"
+
+
+def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None, deals_in=None):
     """Workbook bytes: historicals as values, projections as live formulas, inputs in blue.
     scenarios: {"base"|"bull"|"bear": {key: {"start", "end"}}}. Each scenario's per-year inputs (from expand())
     sit on the Scenarios sheet; the Model sheet's driver cells pick one with CHOOSE on the selector in B3.
     val: VALUATION-shaped inputs for the Valuation sheet (None = defaults). co may carry upgrade()'s filings data.
-    peers: peer_table()'s result, written as values on a Peers sheet (at = the export time)."""
+    peers: peer_table()'s result, written as values on a Peers sheet (at = the export time). deals_in: the deal inputs
+    (server.Deals); with them or with peers, the Comps, Precedents and Football field sheets (deals.excel)."""
     wb = openpyxl.Workbook()
     cogs, used = on_cogs(co["hist"]), (co.get("sources") or {}).get("used") or {}
     ws = wb.active
@@ -2792,7 +3059,7 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
                 + (f", plus cash-flow capex read from the annual report and approved ({ar})" if ar else "")
                 + (f"; the forecast's base leaves out a business moved out of {used['moved_out'][0]} (inputs under the table)"
                    if used.get("moved_out") else "")
-                + ". Blue = input (B3 and the Scenarios sheet), green = picked from the Scenarios sheet, black = formula. "
+                + ". Blue = typed input or reported figure, black = formula, green = link to another sheet (the drivers, from the Scenarios sheet as B3 picks). "
                 + f"Inventory and payable days are on {'COGS' if cogs else 'revenue'}.")
     ws["A2"].font = Font(italic=True, color="808080")
     ws["A3"] = "Scenario (1 = base, 2 = bull, 3 = bear)"
@@ -2810,8 +3077,8 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
     headers = labels(co["dates"]) + [fy(d, True) for d in projected_dates(co, n)]
     bold, totals = Font(bold=True), {"total_liab", "total_assets", "pat", "fcf", "fcff"}
     head_fill = PatternFill("solid", fgColor="DDE4EE")
-    formats = {"pct": "0.0%", "days": "0", "num": "#,##0.0;(#,##0.0);-", "chk": "#,##0.00;(#,##0.00);-",
-               "x": '0.0"x";-0.0"x"'}
+    formats = {"pct": "0.0%;(0.0%)", "days": "0", "num": "#,##0.0;(#,##0.0);-", "chk": "#,##0.00;(#,##0.00);-",
+               "x": '0.0"x";(0.0"x")'}
     drivers = {k for k, _, _ in DRIVERS}
     src = _scenario_sheet(wb, scenarios, n, headers[nh:], formats, head_fill)
     # a business moved out of the base year (move_out): two inputs under the table, in the base year's column
@@ -2892,19 +3159,38 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
         ws.column_dimensions[get_column_letter(2 + j)].width = 11
     ws.freeze_panes = ws.cell(top + 1, 2)
     ex = {s: expand(scenarios[s], n) for s in SCENARIOS}
-    v = valuation({s: project(co["hist"], ex[s], n) for s in SCENARIOS}, co["hist"], val, ex["base"],
-                  co.get("market"), inputs=ex)
+    projs = {s: project(co["hist"], ex[s], n) for s in SCENARIOS}
+    v = valuation(projs, co["hist"], val, ex["base"], co.get("market"), inputs=ex)
+    # the bridge's base year: less the moved-out business's assets and debt, and its EBITDA for the last-year multiples
     _valuation_sheet(wb, co, n, v, src, lambda k, j: f"{get_column_letter(2 + j)}{rows[k]}", headers[nh:],
-                     formats, head_fill, adj("Model!"))
+                     formats, head_fill, {**adj("Model!"), **({"ebitda": f"Model!${base_col}${out_row + 1}"} if moved else {})})
     if co.get("quarters"):
         _quarters_sheet(wb, co["quarters"], formats)
     if peers:
         _peers_sheet(wb, peers, at or datetime.now(), formats)
+    if peers or deals_in is not None:
+        hl = labels(co["dates"])
+        out = deals.analyse(v, peers, co["hist"][-1], projs["base"][0], {s: r[-1]["ebitda"] for s, r in projs.items()}, deals_in,
+                            v["period"], lbo.operating_case(projs["base"], ex["base"]["tax_rate"]), projs["base"], co["hist"], hl)
+        deals.excel(wb, out, peers, deals_in, formats)
+        if out["lbo"] and not out["lbo"].get("error"):
+            lbo.excel(wb, out["lbo"], formats)
+        m_in = (deals_in or {}).get("merger") or {}
+        if out["merger"] and not out["merger"].get("error"):
+            deal_sheets.merger_sheet(wb, out["merger"], deals.acquirer(v, projs["base"], co["hist"][-1], out["bridge"]), m_in["target"], formats)
+        s_in = (deals_in or {}).get("sotp") or {}
+        # a part added but never filled in (no name, no numbers) is left out, and with nothing filled no sheet
+        filled = [p for p in s_in.get("parts") or [] if (p.get("name") or "").strip() or any(p.get(k) is not None for k in ("ebitda", "multiple", "value"))]
+        if filled:
+            deal_sheets.sotp_sheet(wb, {**s_in, "parts": filled}, out["sotp"], out["bridge"], formats)
+        deal_sheets.qoe_sheet(wb, (deals_in or {}).get("qoe") or {}, out["qoe"], co["hist"], hl, formats)
+        deal_sheets.credit_sheet(wb, co["hist"], hl, formats)
     cash_proj = f"{get_column_letter(2 + nh)}{rows['cash']}:{get_column_letter(1 + len(headers))}{rows['cash']}"
     ws.conditional_formatting.add(cash_proj, CellIsRule(operator="lessThan", formula=["0"],
                                                         font=Font(color="C00000", bold=True),
                                                         fill=PatternFill("solid", fgColor="FDE2E1")))
 
+    polish(wb)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

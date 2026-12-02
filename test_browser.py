@@ -1,0 +1,428 @@
+"""Real browser smoke test; run after `cd web && npm run build`.
+
+Needs Chromium and chromedriver on PATH, but no browser automation Python package.
+Uploads a synthetic workbook, edits with the keyboard, checks autosave and reload,
+then downloads and inspects a live-formula Excel model. Also checks annual lender
+tracking and approved multi-year KPIs on desktop and at 390px. All data is temporary;
+the normal models/ library is never opened. AI replies come from an offline mock
+command; no exchange or AI provider requests are made.
+"""
+import contextlib
+import base64
+import io
+import json
+import math
+import os
+from pathlib import Path
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+import openpyxl
+
+from test_model import bank_company, fake_export
+
+
+ROOT = Path(__file__).resolve().parent
+ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
+GUIDANCE_QUOTE = 'Management guides FY2025 advances of at least Rs 1000 crore on a standalone basis.'
+
+
+def wait_for(description, check, seconds=25):
+    end = time.monotonic() + seconds
+    last = None
+    while time.monotonic() < end:
+        try:
+            value = check()
+            if value:
+                return value
+        except (OSError, ValueError, RuntimeError) as exc:
+            last = exc
+        time.sleep(0.1)
+    raise AssertionError(f"Timed out waiting for {description}" + (f": {last}" if last else ""))
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class Browser:
+    def __init__(self, port):
+        self.base = f"http://127.0.0.1:{port}"
+        self.session = None
+        # Ignore HTTP proxy environment settings for these local control requests.
+        self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def request(self, method, path, data=None):
+        body = None if data is None else json.dumps(data).encode()
+        req = urllib.request.Request(self.base + path, data=body, method=method,
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with self.http.open(req, timeout=10) as response:
+                value = json.load(response)["value"]
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"WebDriver {method} {path}: {exc.read().decode()}") from exc
+        if isinstance(value, dict) and value.get("error"):
+            raise RuntimeError(str(value))
+        return value
+
+    def command(self, method, path, data=None):
+        return self.request(method, f"/session/{self.session}" + path, data)
+
+    def script(self, source, *args):
+        return self.command("POST", "/execute/sync", {"script": source, "args": list(args)})
+
+    def element(self, selector):
+        return self.command("POST", "/element", {"using": "css selector", "value": selector})[ELEMENT]
+
+    def click(self, selector):
+        element = wait_for(selector, lambda: self.element(selector))
+        self.command("POST", f"/element/{element}/click", {})
+
+    def click_text(self, text, selector="button"):
+        element = wait_for(text, lambda: self.script(
+            "return [...document.querySelectorAll(arguments[1])].find(e => e.textContent.trim() === arguments[0]) || null",
+            text, selector))
+        self.command("POST", f"/element/{element[ELEMENT]}/click", {})
+
+    def keys(self, selector, text):
+        element = wait_for(selector, lambda: self.element(selector))
+        self.command("POST", f"/element/{element}/value", {"text": text})
+
+    def navigate(self, url):
+        self.command("POST", "/url", {"url": url})
+
+
+def seed_lender(root):
+    """Save a pre-results forecast and advance it by one filed year, through the production path."""
+    import lender
+    import model
+    import server
+    from test_lender_ai import PAGE
+
+    company = {**bank_company(), 'source': {
+        'symbol': '', 'exchange': 'NSE', 'basis': 'standalone',
+        'fetched_at': '2026-05-01T10:00:00', 'price_at': '2026-05-01T10:00:00',
+        'years': {}, 'missing': [], 'from': None, 'mismatches': [], 'notes': [], 'documents': [],
+    }}
+    cut = lambda n: {**company, "dates": company["dates"][:n], "hist": company["hist"][:n]}
+    initial = cut(3)
+    defaults = lender.defaults(initial["hist"])
+    defaults["adv_growth"] = 0.05  # Filed growth is 15%: make the visible miss unambiguous.
+    defaults["nim"] -= 0.003
+    defaults["credit_cost"] += 0.005
+    doc = server.ModelDoc.model_validate({
+        "version": 6, "company": initial, "n": 5, "saved_at": "2026-05-01T10:00:00",
+        "reports": [{"id": "a" * 12, "file": "bank-call.pdf", "year": "FY2024", "kind": "transcript",
+                     "date": "2024-05-01", "pages": 1}],
+        "scenarios": {s: {k: {"start": v, "end": None} for k, v in defaults.items()}
+                      for s in model.SCENARIOS}})
+    page = PAGE + '\n' + GUIDANCE_QUOTE
+    server._write(root / server.REPORTS / ("a" * 12 + ".json"),
+                  json.dumps({"file": "bank-call.pdf", "pages": [[page, page]]}).encode())
+    model_id, _ = server.save_model(doc, root)
+    refreshed, years, _ = server.with_results(doc, cut(4))
+    assert refreshed is not None and years and len(refreshed.track) == 1
+    server.save_model(refreshed, root)
+    return model_id.split("/")[0]
+
+
+def mock_ai_command(temp):
+    """An offline command exercises the real AI process/HTTP/UI boundaries without a provider."""
+    from test_lender_ai import GROWTH_QUOTE, driver, note_reply
+
+    draft = {"drivers": [driver('adv_growth', 18, 21, 15, GROWTH_QUOTE)]}
+    script = temp / 'mock_ai.py'
+    script.write_text("import json, sys\nprompt=sys.stdin.read()\n"
+                      f"reply={draft!r} if 'You set the forecast assumptions' in prompt else {note_reply()!r}\n"
+                      "print(json.dumps(reply))\n")
+    return shlex.join([sys.executable, str(script)])
+
+
+def check_lender(browser, url, slug, models):
+    browser.navigate(f"{url}/c/{slug}/summary")
+    card = "return document.querySelector('#q4')?.closest('article')?.innerText || ''"
+    summary = wait_for("lender advances result on Summary", lambda: (
+        text if "Advances" in (text := browser.script(card)) else None))
+    assert "Revenue" not in summary and "Not scored" not in summary, summary
+    browser.click(f'a[href="/c/{slug}/tracking"]')
+    wait_for("lender variance table", lambda: browser.script("return !!document.querySelector('#trk-h')"))
+    text = browser.script("return document.body.innerText")
+    assert "Market-implied RoE" in text and "Reverse-DCF implied revenue growth" not in text, text
+    assert "not scored" not in text.lower() and "isn't scored" not in text.lower(), text
+    # Assert rendered forecast/actual/variance cells, rather than matching glossary words elsewhere.
+    rows = browser.script("return [...document.querySelectorAll('section[aria-labelledby=\"trk-h\"] tbody tr')]"
+                          ".map(r => [...r.children].map(c => c.innerText))")
+    for label in ("NIM", "Credit cost"):
+        row = next((r for r in rows if r[0] == label), None)
+        assert row is not None and len(row) == 6 and "%" in row[1] and "%" in row[2] and "pp" in row[3], rows
+        assert row[1] != row[2], row
+    browser.command("POST", "/refresh", {})
+    wait_for("lender tracking restored on reload", lambda: browser.script(
+        "return !!document.querySelector('#trk-h') && document.body.innerText.includes('Market-implied RoE')"))
+    browser.navigate(f"{url}/c/{slug}/forecast")
+    browser.click('button[aria-controls="draft"]')
+    wait_for("lender document-assumption panel", lambda: browser.script(
+        "return !!document.querySelector('#a-draft')"))
+    browser.click_text('Read and suggest (about a minute)')
+    wait_for('lender cited growth proposal', lambda: browser.script(
+        "return !!document.querySelector('#a-draft button[aria-label^=\"Use Loan growth\"]')"))
+    path = next((models / slug).glob('*.json'))
+    wait_for('lender proposals autosaved', lambda: json.loads(path.read_text()).get('proposals'))
+    proposed = json.loads(path.read_text())
+    assert math.isclose(proposed['scenarios']['base']['adv_growth']['start'], 0.05), 'AI draft changed inputs without approval'
+    browser.click('#a-draft button[aria-label^="Use Loan growth"]')
+    wait_for('reviewed lender growth persisted', lambda: math.isclose(
+        json.loads(path.read_text())['scenarios']['base']['adv_growth']['start'], 0.18))
+    browser.navigate(f"{url}/c/{slug}/note")
+    note_text = wait_for("lender research note", lambda: browser.script(
+        "return document.body.innerText.includes('Lender thesis') && document.body.innerText"))
+    assert 'residual-income' in note_text and 'not supported' not in note_text.lower(), note_text
+    browser.click_text('Write the note (about a minute)')
+    wait_for('checked lender research note saved', lambda: (
+        n if (n := json.loads(path.read_text()).get('note')) and n.get('status') == 'written' else None))
+    browser.command('POST', '/refresh', {})
+    wait_for('lender note restored after reload', lambda: browser.script(
+        "return document.body.innerText.includes('Loan expansion and capital discipline shape the lender outlook')"))
+    print("OK: lender saved forecast → new annual results → advances Summary → NIM/credit-cost variance → implied RoE → reload")
+    print('OK: mocked AI command → cited lender proposal → explicit acceptance → checked research note → reload')
+
+
+def check_kpis(browser, url, slug):
+    browser.navigate(f"{url}/c/{slug}/financials")
+    text = wait_for("multi-year operating KPI history", lambda: browser.script(
+        "return document.querySelector('#kpis tbody')?.innerText || ''"))
+    for expected in ("Headcount", "FY2024", "FY2025", "+25 employees (+25%)"):
+        assert expected in text, (expected, text)
+    browser.click("#kpis details summary")
+    source = browser.script("return document.querySelector('#kpis details[open]')?.innerText || ''")
+    assert "p. 12" in source and "Headcount was 125 employees" in source, source
+    print("OK: approved FY2024/FY2025 KPI observations → Financials YoY change → accessible source disclosure")
+
+
+def check_guidance(browser, url, slug, models):
+    browser.navigate(f'{url}/c/{slug}/tracking')
+    browser.click_text('Record cited guidance')
+    form = 'form[aria-label="Record cited management guidance"]'
+    wait_for('guidance form', lambda: browser.element(form))
+    # Native date inputs differ across OS locales. Set the date through the native
+    # input setter and dispatch the same bubbling event React handles for edits.
+    browser.script("const e=document.querySelector(arguments[0]); "
+                   "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,arguments[1]); "
+                   "e.dispatchEvent(new Event('input',{bubbles:true}));", form + ' input[type="date"]', '2025-03-31')
+    browser.keys(form + ' input[type="number"]', '1000')
+    browser.keys(form + ' textarea', GUIDANCE_QUOTE)
+    path = next((models / slug).glob('*.json'))
+    before = json.loads(path.read_text())
+    browser.click_text('Check source and guidance')
+    wait_for('source-checked guidance ready for review', lambda: browser.script(
+        "return [...document.querySelectorAll('button')].some(e=>e.textContent==='Save checked guidance' && !e.disabled)"))
+    assert not any(k.startswith('guidance:') for k in json.loads(path.read_text())['notes']), 'Checking guidance saved without review'
+    browser.click_text('Save checked guidance')
+    def saved_guidance():
+        doc = json.loads(path.read_text())
+        return doc if any(k.startswith('guidance:') for k in doc['notes']) else None
+    saved = wait_for('approved guidance saved to disk', saved_guidance)
+    assert saved['scenarios'] == before['scenarios'], 'Guidance changed forecast assumptions'
+    wait_for('guidance scored against reported actuals', lambda: browser.script(
+        "return /Achieved|Missed/.test(document.querySelector('#guidance tbody')?.innerText || '')"))
+    wait_for('research note flagged stale after evidence changes', lambda: browser.script(
+        "return document.querySelector('#review-queue')?.innerText.includes('Research note is stale')"))
+    browser.command('POST', '/refresh', {})
+    wait_for('guidance restored on reload', lambda: browser.script(
+        "return document.querySelector('#guidance tbody')?.innerText.includes('FY2025')"))
+    browser.click('#guidance details summary')
+    text = browser.script("return document.querySelector('#guidance details[open]').innerText")
+    assert GUIDANCE_QUOTE in text and '2024-05-01' in text, text
+    print('OK: cited guidance → source checks → explicit save → actual comparison → stale-note review queue → reload')
+
+
+def check_phone(browser, url, bank_slug, industrial_slug):
+    browser.command("POST", "/goog/cdp/execute", {"cmd": "Emulation.setDeviceMetricsOverride", "params": {
+        "width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True}})
+    for slug, page, table in ((bank_slug, "tracking", "section[aria-labelledby='trk-h'] table"),
+                              (industrial_slug, "financials", "#kpis table")):
+        browser.navigate(f"{url}/c/{slug}/{page}")
+        wait_for(f"390px {page} table", lambda: browser.script(
+            "return innerWidth === 390 && !!document.querySelector(arguments[0])", table))
+        widths = browser.script("return {viewport: innerWidth, page: document.documentElement.scrollWidth, "
+                                "body: document.body.scrollWidth}")
+        assert widths["page"] <= 391 and widths["body"] <= 391, (page, widths)
+    print("OK: 390px lender tracking and KPI history keep table scrolling inside the viewport")
+
+
+def check_design(browser, url, slug):
+    """Check principal research pages at desktop, laptop and phone widths.
+
+    BROWSER_ARTIFACTS optionally saves screenshots from this disposable test session
+    for visual review. No screenshots of the user's model library are collected.
+    """
+    artifact_path = os.environ.get('BROWSER_ARTIFACTS')
+    artifacts = Path(artifact_path) if artifact_path else None
+    if artifacts:
+        artifacts.mkdir(parents=True, exist_ok=True)
+    pages = (('coverage', '/'), ('summary', f'/c/{slug}/summary'),
+             ('valuation', f'/c/{slug}/valuation'), ('forecast', f'/c/{slug}/forecast'),
+             ('financials', f'/c/{slug}/financials'),
+             ('statements', f'/c/{slug}/statements/profit-and-loss'))
+    for width in (1440, 1024, 390):
+        browser.command('POST', '/goog/cdp/execute', {'cmd': 'Emulation.setDeviceMetricsOverride', 'params': {
+            'width': width, 'height': 1000 if width > 760 else 844, 'deviceScaleFactor': 1, 'mobile': width <= 760}})
+        for page, route in pages:
+            browser.navigate(url + route)
+            wait_for(f'{width}px {page} renders', lambda: browser.script(
+                "return document.querySelector('#page-h')?.textContent && document.querySelector('main')"))
+            if page != 'coverage':
+                wait_for(f'{width}px {page} calculation completed', lambda: browser.script(
+                    "return !!document.querySelector('button[aria-label=\"Download as Excel, with live formulas\"]:not(:disabled)')"))
+            widths = browser.script('return {viewport:innerWidth, page:document.documentElement.scrollWidth, body:document.body.scrollWidth}')
+            assert max(widths['page'], widths['body']) <= width + 1, (page, width, widths)
+            if width > 760:
+                selected = browser.script("return [...document.querySelectorAll('.rail-nav a[aria-current] .rn:not(.warn)')]"
+                                          ".map(e=>({text:e.textContent,color:getComputedStyle(e).color,background:getComputedStyle(e.closest('a')).backgroundColor}))")
+                assert all(s['color'] != s['background'] and s['color'] not in ('rgb(255, 255, 255)', 'rgba(0, 0, 0, 0)') for s in selected), selected
+            if artifacts:
+                (artifacts / f'{page}-{width}.png').write_bytes(base64.b64decode(browser.command('GET', '/screenshot')))
+        if width == 1440:
+            browser.click('button[aria-label="Switch light or dark theme"]')
+            assert browser.script("return document.documentElement.dataset.theme") == 'dark'
+            if artifacts:
+                (artifacts / 'statements-dark.png').write_bytes(base64.b64decode(browser.command('GET', '/screenshot')))
+            browser.click('button[aria-label="Switch light or dark theme"]')
+    print('OK: coverage, summary, valuation, forecast, financials and statements at 1440px, 1024px and 390px; theme switch')
+
+
+def main():
+    chromium = shutil.which("chromium") or shutil.which("chromium-browser")
+    driver = shutil.which("chromedriver")
+    if not chromium or not driver:
+        raise SystemExit("Browser smoke test requires chromium and chromedriver on PATH.")
+    if not (ROOT / "web/dist/index.html").is_file():
+        raise SystemExit("Build the frontend first: cd web && npm run build")
+    with tempfile.TemporaryDirectory(prefix="stock-model-browser-") as folder:
+        temp = Path(folder)
+        models, downloads = temp / "models", temp / "downloads"
+        downloads.mkdir()
+        source = temp / "synthetic.xlsx"
+        fake_export(source)
+        bank_slug = seed_lender(models)
+        app_port, driver_port = free_port(), free_port()
+        url = f"http://127.0.0.1:{app_port}"
+        browser = Browser(driver_port)
+        processes = []
+        with (temp / "server.log").open("w+") as app_log, (temp / "driver.log").open("w+") as driver_log:
+            try:
+                # Set MODELS before uvicorn starts; scheduler and every storage path use it.
+                code = ("import sys; from pathlib import Path; import server, uvicorn; "
+                        "server.MODELS=Path(sys.argv[1]); "
+                        "uvicorn.run(server.app,host='127.0.0.1',port=int(sys.argv[2]))")
+                env = {**os.environ, "AUTO_CHECKS": "0", "LLM_CMD": mock_ai_command(temp)}
+                processes.append(subprocess.Popen([sys.executable, "-u", "-c", code, str(models), str(app_port)],
+                                                  cwd=ROOT, env=env, stdout=app_log, stderr=subprocess.STDOUT))
+                processes.append(subprocess.Popen([driver, f"--port={driver_port}", "--allowed-ips=127.0.0.1"],
+                                                  stdout=driver_log, stderr=subprocess.STDOUT))
+                wait_for("chromedriver startup", lambda: browser.request("GET", "/status"))
+                def app_ready():
+                    with browser.http.open(url + "/api/models", timeout=2) as response:
+                        return response.status == 200
+                wait_for("isolated server startup", app_ready)
+                session = browser.request("POST", "/session", {"capabilities": {"alwaysMatch": {
+                    "browserName": "chrome", "goog:chromeOptions": {
+                        "binary": chromium,
+                        "args": ["--headless=new", "--no-sandbox", "--disable-dev-shm-usage",
+                                 "--window-size=1440,1100", f"--user-data-dir={temp / 'profile'}"],
+                        "prefs": {"download.default_directory": str(downloads),
+                                  "download.prompt_for_download": False}},
+                    "goog:loggingPrefs": {"browser": "ALL"}}}})
+                browser.session = session["sessionId"]
+                browser.command("POST", "/timeouts", {"pageLoad": 20000, "script": 10000})
+                browser.navigate(url + "/add#upload")
+                browser.keys('input[type="file"]', str(source))
+                wait_for("uploaded company's summary", lambda: browser.script(
+                    "return location.pathname.endsWith('/summary') && document.body.innerText.includes('Test Industries')"))
+                saved = wait_for("initial autosave", lambda: list(models.glob("test-industries-ltd/*.json")))
+                doc = json.loads(saved[0].read_text())
+                before = doc["scenarios"]["base"]["growth"]["start"]
+                slug = saved[0].parent.name
+                browser.click(f'a[href="/c/{slug}/forecast"]')
+                browser.click("#a-growth > button")
+                selector = '#a-growth [role="slider"]'
+                before_ui = browser.script("return Number(document.querySelector(arguments[0]).getAttribute('aria-valuenow'))", selector)
+                browser.keys(selector, "\ue014")  # WebDriver ArrowRight: genuine keyboard input.
+                expected = round((before + 0.001) / 0.001) * 0.001
+                def edited_saved():
+                    current = json.loads(saved[0].read_text())
+                    growth = current["scenarios"]["base"]["growth"]["start"]
+                    return current if math.isclose(growth, expected, abs_tol=1e-9) else None
+                wait_for("keyboard edit persisted by autosave", edited_saved)
+                after_ui = browser.script("return Number(document.querySelector(arguments[0]).getAttribute('aria-valuenow'))", selector)
+                assert after_ui > before_ui, (before_ui, after_ui)
+                browser.command("POST", "/refresh", {})
+                wait_for("forecast restored on reload", lambda: browser.script("return !!document.querySelector('#a-growth > button')"))
+                browser.click("#a-growth > button")
+                restored = browser.script("return Number(document.querySelector(arguments[0]).getAttribute('aria-valuenow'))", selector)
+                assert math.isclose(restored, after_ui, abs_tol=1e-9), (restored, after_ui)
+                export = 'button[aria-label="Download as Excel, with live formulas"]'
+                wait_for("projection ready to export", lambda: browser.script(
+                    "return [...document.querySelectorAll(arguments[0])].some(e => !e.disabled)", export))
+                browser.click(export)
+                workbook = wait_for("completed Excel download", lambda: next(downloads.glob("*.xlsx"), None))
+                wb = openpyxl.load_workbook(io.BytesIO(workbook.read_bytes()), data_only=False)
+                assert {"Model", "Scenarios", "Valuation"} <= set(wb.sheetnames), wb.sheetnames
+                formulas = [c.value for row in wb["Model"] for c in row if c.data_type == "f"]
+                assert any("CHOOSE(" in f for f in formulas), "Model has no live scenario-selector formulas"
+                growth_rows = [row for row in wb["Scenarios"] if row[0].value == "Revenue growth"]
+                assert growth_rows and math.isclose(growth_rows[0][1].value, expected, abs_tol=1e-9), \
+                    "Export lost the base scenario's edited first-year growth input"
+                # Seed approved evidence only in the throwaway library, then open it afresh via the UI.
+                evidence_doc = json.loads(saved[0].read_text())
+                evidence_doc["notes"] = {f"ar:kpis:FY{year}": {
+                    "year": f"FY{year}", "file": f"Annual report FY{year}.pdf", "rows": [{
+                        "label": "Headcount", "unit": "employees", "amount": amount,
+                        "page": 12, "quote": f"Headcount was {amount} employees"}]}
+                    for year, amount in ((2024, 100), (2025, 125))}
+                saved[0].write_text(json.dumps(evidence_doc))
+                check_lender(browser, url, bank_slug, models)
+                check_guidance(browser, url, bank_slug, models)
+                check_kpis(browser, url, slug)
+                check_phone(browser, url, bank_slug, slug)
+                check_design(browser, url, slug)
+                logs = browser.command("POST", "/log", {"type": "browser"})
+                errors = [r for r in logs if r.get("level") == "SEVERE"]
+                assert not errors, f"Browser console errors: {errors}"
+                print("OK: browser upload → summary → keyboard forecast edit → disk autosave → reload → live-formula Excel download")
+                print(f"Growth {before:.4%} → {expected:.4%}; {len(formulas)} live Model formulas; temporary library only")
+            except Exception:
+                if browser.session:
+                    with contextlib.suppress(Exception):
+                        print("Browser URL:", browser.command("GET", "/url"), file=sys.stderr)
+                        print("Browser text:", browser.script("return document.body.innerText")[-5000:], file=sys.stderr)
+                        print("Browser console:", browser.command("POST", "/log", {"type": "browser"}), file=sys.stderr)
+                for name, log in (("Server", app_log), ("Chromedriver", driver_log)):
+                    log.flush()
+                    log.seek(0)
+                    print(f"{name} log:\n{log.read()[-6000:]}", file=sys.stderr)
+                raise
+            finally:
+                if browser.session:
+                    with contextlib.suppress(Exception):
+                        browser.command("DELETE", "")
+                for process in reversed(processes):
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

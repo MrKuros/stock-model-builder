@@ -1,0 +1,385 @@
+/** Browser-owned persistence for the hosted workstation. Installed only by the hosted entry point.
+ * No saved library/portfolio state is sent to another visitor or written to the API filesystem. */
+import type { Holding, HoldingRow, LenderValuation, ModelDoc, ModelSummary, Multiples, Parsed, PortfolioView, Projection, WatchList } from './lib'
+import { handleDemoDocumentRequest, removeDemoReports } from './demo-documents'
+
+const KEY = 'stock-model-builder:browser-library:v1'
+const MODEL_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*\/\d{4}-\d{2}-\d{2}(?:-\d{4})?$/
+const SYMBOL = /^[A-Z0-9&-]{1,20}$/
+const SCENARIOS = ['base', 'bear', 'bull'] as const
+const OFFLINE = 'Live exchange access is not configured on this shared site. Upload an Excel financials export instead. Your uploaded models and calculations still work.'
+type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[] }
+type Detail = { parsed: Parsed; projection: Projection; summary: Summary }
+type Summary = ModelSummary & { lender: boolean; multiples: Multiples }
+const cache = new Map<string, { raw: string; result: Promise<Detail> }>()
+let installed = false
+
+class ApiError extends Error {
+  constructor(message: string, readonly status = 422) { super(message) }
+}
+const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
+const empty = (): Store => ({ version: 1, models: {}, watch: [], holdings: [] })
+const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+function read(): Store {
+  let raw: string | null
+  try { raw = localStorage.getItem(KEY) }
+  catch { throw new ApiError('Browser storage is unavailable. Allow site storage to save models on this device.', 503) }
+  if (raw == null) return empty()
+  try {
+    const data = JSON.parse(raw)
+    if (data.version !== 1 || !data.models || typeof data.models !== 'object' || Array.isArray(data.models) || !Array.isArray(data.watch) || !Array.isArray(data.holdings)) throw new Error()
+    return data as Store
+  } catch { throw new ApiError('This browser’s saved library is damaged. Existing data has been preserved; export or restore a browser backup before clearing site storage.', 409) }
+}
+function write(data: Store) {
+  try { localStorage.setItem(KEY, JSON.stringify(data)) }
+  catch { throw new ApiError('This browser could not save the model, usually because site storage is full or disabled. Download Excel to keep your work, then free site storage and retry.', 507) }
+}
+function slug(name: string): string {
+  const basic = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60).replace(/-$/, '')
+  return basic || `company-${hash(name)}`
+}
+function hash(text: string) {
+  let n = 2166136261
+  for (const char of text) n = Math.imul(n ^ char.charCodeAt(0), 16777619)
+  return (n >>> 0).toString(16).padStart(8, '0')
+}
+const folder = (id: string) => id.slice(0, id.indexOf('/'))
+const fiscal = (date: string) => `FY${new Date(date).getFullYear()}`
+function validateDoc(doc: ModelDoc) {
+  if (!doc || doc.version !== 6 || !doc.company || typeof doc.company.name !== 'string' || !doc.company.name.trim() || !Array.isArray(doc.company.hist) || !doc.company.hist.length || doc.company.hist.length !== doc.company.dates?.length || !Number.isInteger(doc.n) || doc.n < 1 || doc.n > 15 || !SCENARIOS.includes(doc.active)) throw new ApiError('The model is incomplete and cannot be saved. Check the company, scenarios and forecast horizon.')
+  for (const scenario of SCENARIOS) {
+    const paths = doc.scenarios?.[scenario]
+    if (!paths || !Object.keys(paths).length) throw new ApiError(`The ${scenario} assumptions are missing.`)
+    for (const value of Object.values(paths)) if (!value || !Number.isFinite(value.start) || (value.end != null && !Number.isFinite(value.end))) throw new ApiError('Forecast assumptions must contain finite start and end values.')
+  }
+  if (JSON.stringify(doc).length > 512 * 1024) throw new ApiError('That model is too large to save (512 KiB maximum).', 413)
+}
+function localSymbol(id: string, doc: ModelDoc) {
+  if (doc.company.source?.symbol) return doc.company.source.symbol
+  const name = folder(id).toUpperCase()
+  return name.length <= 20 ? name : `${name.slice(0, 13)}-${hash(name).slice(0, 6).toUpperCase()}`
+}
+function latest(store = read()) {
+  const found = new Map<string, [string, ModelDoc]>()
+  for (const entry of Object.entries(store.models).sort(([a], [b]) => b.localeCompare(a))) {
+    const current = found.get(folder(entry[0]))
+    // A day's working version sorts after kept copies when dates are equal.
+    if (!current || entry[0].slice(entry[0].indexOf('/') + 1) === current[0].slice(current[0].indexOf('/') + 1, current[0].indexOf('/') + 11)) found.set(folder(entry[0]), entry)
+  }
+  return [...found.values()]
+}
+/** Actual exchange symbols where known; otherwise local upload identifiers, never purported NSE identifiers. */
+export function browserCompanies(): { id: string; name: string; symbol: string }[] {
+  return latest().map(([id, doc]) => ({ id, name: doc.company.name, symbol: localSymbol(id, doc) }))
+}
+
+async function checked<T>(fetcher: typeof fetch, path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const result = await fetcher(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })
+  if (!result.ok) {
+    const error = await result.json().catch(() => null)
+    throw new ApiError(typeof error?.detail === 'string' ? error.detail : `Calculation failed (${result.status}). Try again.`, result.status)
+  }
+  return result.json() as Promise<T>
+}
+async function detail(id: string, doc: ModelDoc, fetcher: typeof fetch): Promise<Detail> {
+  const raw = JSON.stringify(doc)
+  const kept = cache.get(id)
+  if (kept?.raw === raw) return kept.result
+  const result = (async () => {
+    const [parsed, projection] = await Promise.all([
+      checked<Parsed>(fetcher, '/api/company', { company: doc.company, excluded_years: doc.excluded_years, filings: doc.filings, notes: doc.notes }),
+      checked<Projection>(fetcher, '/api/project', doc),
+    ])
+    const lender = parsed.kind === 'lender' || doc.company.kind === 'lender'
+    const value = projection.valuation
+    const lv = value as unknown as LenderValuation
+    const values = Object.fromEntries(SCENARIOS.map(s => [s, (value.scenarios[s].per_share ?? 0) > 0 ? value.scenarios[s].per_share : null])) as Record<typeof SCENARIOS[number], number | null>
+    const paths = doc.scenarios.base.growth
+    const growth = lender ? lv.scenarios.base.roe_t ?? 0 : paths ? (paths.start + (paths.end ?? paths.start)) / 2 : 0
+    const q = projection.quarter
+    const record = doc.track?.at(-1)
+    const summary: Summary = {
+      id, company: doc.company.name, active: doc.active, n: doc.n, saved_at: doc.saved_at,
+      year: projection.years.at(-1) ?? parsed.years.at(-1) ?? '', revenue: projection.scenarios[doc.active].at(-1)?.[lender ? 'total_income' : 'revenue'] ?? null,
+      price: value.price, values, implied: lender ? lv.implied_roe : value.scenarios.base.implied_growth,
+      growth, flags: (parsed.forensic ?? []).filter(f => ['high', 'medium', 'low'].includes(f.severity)).length,
+      reviewed_at: doc.reviewed_at, symbol: doc.company.source?.symbol || null,
+      price_saved: doc.company.market?.price ?? null, price_at: doc.company.source?.price_at ?? doc.saved_at,
+      price_live: false, sector: null, results_to: doc.company.dates.at(-1)?.slice(0, 10),
+      new_results: record && (!doc.reviewed_at || doc.reviewed_at < record.recorded_at) ? record.new_years : null,
+      quarter: q ? { year: q.year, quarter: q.quarter, period: q.period, status: q.status, ...Object.fromEntries(q.lines.map(x => [x.key, x.gap])) } as ModelSummary['quarter'] : null,
+      ...(lender ? { implied_kind: 'roe' as const } : {}), lender,
+      multiples: lender ? { pe: lv.pe, pb: lv.pb, ev_ebitda: null } : value.scenarios.base.multiples?.price_last ?? { pe: null, pb: null, ev_ebitda: null },
+      why: values.base != null ? null : value.error ?? value.scenarios.base.error ?? (!value.shares ? 'No share count' : 'No positive fair value under the current assumptions'),
+    }
+    return { parsed, projection, summary }
+  })()
+  cache.set(id, { raw, result })
+  result.catch(() => { if (cache.get(id)?.result === result) cache.delete(id) })
+  return result
+}
+async function summaries(fetcher: typeof fetch): Promise<Summary[]> {
+  const entries = Object.entries(read().models).sort(([, a], [, b]) => (b.saved_at ?? '').localeCompare(a.saved_at ?? ''))
+  const rows: Summary[] = []
+  // Avoid a large browser library creating a burst of hundreds of function calls.
+  for (let i = 0; i < entries.length; i += 3) rows.push(...await Promise.all(entries.slice(i, i + 3).map(async ([id, doc]) => {
+    try { return (await detail(id, doc, fetcher)).summary }
+    catch (error) {
+      // Keep a failed model visible and recoverable; never let one bad assumption hide the library.
+      return { id, company: doc.company?.name ?? 'Saved company', active: doc.active ?? 'base', n: doc.n, saved_at: doc.saved_at,
+        year: doc.company?.dates?.at(-1) ? fiscal(doc.company.dates.at(-1)!) : '', revenue: null,
+        price: doc.valuation?.price ?? doc.company?.market?.price ?? null, values: { base: null, bear: null, bull: null },
+        flags: 0, reviewed_at: doc.reviewed_at, symbol: doc.company?.source?.symbol || null, price_live: false,
+        lender: doc.company?.kind === 'lender', multiples: { pe: null, ev_ebitda: null, pb: null },
+        why: `Calculation unavailable: ${(error as Error).message}` } as Summary
+    }
+  })))
+  return rows
+}
+function normalizeHoldings(input: unknown): Holding[] {
+  if (!Array.isArray(input) || input.length > 500) throw new ApiError('A portfolio may contain up to 500 holdings.')
+  const found = new Map<string, Holding>()
+  for (const row of input) {
+    const symbol = String(row?.symbol ?? '').trim().toUpperCase(), qty = Number(row?.qty), cost = Number(row?.cost)
+    if (!SYMBOL.test(symbol) || !Number.isFinite(qty) || qty <= 0 || qty > 1e12 || !Number.isFinite(cost) || cost < 0 || cost > 1e9) throw new ApiError('Each holding needs a valid symbol or local company identifier, positive quantity, and nonnegative average cost.')
+    const old = found.get(symbol)
+    const total = qty + (old?.qty ?? 0)
+    if (total > 1e12) throw new ApiError(`The combined quantity for ${symbol} is above 1e12 shares.`)
+    found.set(symbol, { symbol, qty: total, cost: ((old?.qty ?? 0) * (old?.cost ?? 0) + qty * cost) / total })
+  }
+  return [...found.values()]
+}
+function csvRows(text: string) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim())
+  const parse = (line: string) => {
+    if (line.includes('\t')) return line.split('\t').map(v => v.trim())
+    const cells: string[] = []; let value = '', quoted = false
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i]
+      if (c === '"' && line[i + 1] === '"' && quoted) { value += '"'; i++ }
+      else if (c === '"') quoted = !quoted
+      else if (c === ',' && !quoted) { cells.push(value.trim()); value = '' }
+      else value += c
+    }
+    if (quoted) throw new ApiError('Nothing saved: a CSV line has an unclosed quote.')
+    cells.push(value.trim()); return cells
+  }
+  if (!lines.length) throw new ApiError('No holdings in the pasted text.')
+  let columns = [0, 1, 2]
+  const first = parse(lines[0]), names = first.map(v => v.toLowerCase().replace(/[^a-z]/g, ''))
+  if (!first.some(v => /^\s*(?:rs\.?|inr|₹)?\s*[\d.,]+\s*$/i.test(v))) {
+    const roles = [names.findIndex(v => /^(instrument|symbol|tradingsymbol|scrip|stock)/.test(v)), names.findIndex(v => ['qty', 'quantity', 'quantityavailable', 'availableqty'].includes(v)), names.findIndex(v => /^(avg|average).*?(cost|price)|^buyav/.test(v))]
+    if (roles.some(i => i < 0) && first.length !== 3) throw new ApiError('Nothing saved: the CSV header needs symbol, quantity and average cost columns.')
+    if (roles.every(i => i >= 0)) columns = roles
+    lines.shift()
+  }
+  const number = (v: string) => Number(v.replace(/^(?:rs\.?|inr|₹)/i, '').replace(/[,\s]/g, '') || 'invalid')
+  return normalizeHoldings(lines.map((line, i) => {
+    const cells = parse(line)
+    if (cells.length <= Math.max(...columns)) throw new ApiError(`Nothing saved: line ${i + 1} needs symbol, quantity and average cost.`)
+    return { symbol: cells[columns[0]], qty: number(cells[columns[1]]), cost: number(cells[columns[2]]) }
+  }))
+}
+async function portfolio(fetcher: typeof fetch): Promise<PortfolioView> {
+  const store = read(), all = new Map((await summaries(fetcher)).map(m => [m.id, m]))
+  const catalog = latest(store).map(([id, doc]) => ({ id, doc, symbol: localSymbol(id, doc) }))
+  const rows: HoldingRow[] = store.holdings.map(h => {
+    const entry = catalog.find(c => c.symbol === h.symbol), m = entry && all.get(entry.id)
+    const price = m?.price ?? null, value = price && price > 0 ? price * h.qty : null
+    const fv = m?.values?.base ?? null
+    return { ...h, name: m?.company ?? null, id: m?.id ?? null, price, price_at: m?.price_at ?? null, value,
+      invested: h.qty * h.cost, pnl: value == null ? null : value - h.qty * h.cost, weight: null,
+      fv, bear: m?.values?.bear ?? null, bull: m?.values?.bull ?? null, upside: fv && price ? fv / price - 1 : null,
+      why: m?.why ?? null, lender: m?.lender ?? false, multiples: m?.multiples ?? null, sector: null,
+      flags: m?.flags ?? null, new_results: m?.new_results ?? null, quarter: m?.quarter ?? null }
+  })
+  const total = rows.reduce((sum, r) => sum + (r.value ?? 0), 0)
+  for (const row of rows) row.weight = row.value != null && total > 0 ? row.value / total : null
+  const priced = rows.filter(r => r.weight != null), valued = priced.filter(r => r.fv != null && r.fv > 0)
+  const weights = priced.map(r => r.weight!).sort((a, b) => b - a), hhi = weights.reduce((sum, w) => sum + w * w, 0) * 10000
+  const invested = priced.reduce((sum, r) => sum + r.invested, 0), fair = valued.reduce((sum, r) => sum + r.qty * r.fv!, 0)
+  const multiples = {} as PortfolioView['multiples']
+  for (const key of ['pe', 'ev_ebitda', 'pb'] as const) {
+    const positive = priced.filter(r => (key === 'pe' || (key === 'pb' ? r.lender : !r.lender)) && (r.multiples?.[key] ?? 0) > 0)
+    const cover = positive.reduce((sum, r) => sum + r.weight!, 0)
+    multiples[key] = { value: cover ? cover / positive.reduce((sum, r) => sum + r.weight! / r.multiples![key]!, 0) : null, cover }
+  }
+  return { holdings: rows, damaged: false,
+    total: { value: priced.length ? total : null, invested, pnl: priced.length ? total - invested : null,
+      unpriced: rows.filter(r => r.value == null).map(r => r.symbol), fv: valued.length ? fair : null,
+      fv_cover: valued.reduce((sum, r) => sum + r.weight!, 0), upside: valued.length ? fair / valued.reduce((sum, r) => sum + r.value!, 0) - 1 : null },
+    multiples, sectors: priced.length ? [['Not classified', 1, priced.map(r => r.symbol)]] : [],
+    concentration: { top5: weights.length ? weights.slice(0, 5).reduce((a, b) => a + b, 0) : null, hhi: weights.length ? hhi : null, effective: hhi ? 10000 / hhi : null, n: weights.length },
+    flags: rows.reduce((sum, r) => sum + (r.flags ?? 0), 0), new_results: rows.filter(r => r.new_results?.length).map(r => r.symbol) }
+}
+const jsonLines = (events: unknown[]) => new Response(events.map(e => JSON.stringify(e)).join('\n') + '\n', { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' } })
+
+export function installDemoApi() {
+  if (installed) return
+  installed = true
+  const original = window.fetch.bind(window)
+  const calculate = async (path: string, body: unknown) => checked(original, path, body)
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+    const path = url.pathname
+    if (url.origin !== location.origin || !path.startsWith('/api/')) return original(input, init)
+    const req = new Request(input instanceof Request ? input : url, init)
+    const method = req.method.toUpperCase()
+    if (req.signal.aborted) throw new DOMException('The request was aborted.', 'AbortError')
+    const body = async () => {
+      try { return await req.clone().json() }
+      catch { throw new ApiError('The request body is not valid JSON.') }
+    }
+    try {
+      const documentInit: RequestInit = { ...init, method, headers: new Headers(req.headers), signal: req.signal }
+      if (!['GET', 'HEAD'].includes(method) && documentInit.body == null) {
+        const contentType = req.headers.get('Content-Type') ?? ''
+        documentInit.body = contentType.includes('multipart/form-data') ? await req.clone().formData()
+          : contentType.includes('application/json') ? await req.clone().text() : await req.clone().blob()
+      }
+      const documentResponse = await handleDemoDocumentRequest(url, documentInit, original)
+      if (documentResponse) return documentResponse
+      if (path === '/api/parse' && method === 'POST') {
+        const result = await original(req)
+        if (!result.ok) return result
+        const parsed = await result.json() as Parsed
+        const saved = latest().find(([, d]) => d.company.name === parsed.company.name)
+        if (!saved) return response(parsed)
+        const [id, doc] = saved
+        const oldYears = new Map(doc.company.dates.map((date, i) => [date.slice(0, 10), doc.company.hist[i]]))
+        const changes: { year: string; line: string; old: number; new: number }[] = []
+        for (let i = 0; i < parsed.company.dates.length; i++) {
+          const old = oldYears.get(parsed.company.dates[i].slice(0, 10)), next = parsed.company.hist[i]
+          if (!old) continue
+          for (const [key, line] of [['revenue', 'Revenue'], ['ebitda', 'EBITDA'], ['pat', 'Net profit'], ['total_assets', 'Total assets'], ['borrowings', 'Borrowings']]) {
+            const a = old[key], b = next[key]
+            if (a != null && b != null && Math.abs(b - a) > Math.max(.005 * Math.abs(a), .01)) changes.push({ year: parsed.years[i], line, old: a, new: b })
+          }
+        }
+        const carry = { filings: doc.filings, proposals: doc.proposals, notes: doc.notes, reports: doc.reports }
+        const enriched = await checked<Parsed>(original, '/api/company', { company: parsed.company, filings: doc.filings, notes: doc.notes })
+        return response({ ...parsed, ...enriched, restated: { id, saved_at: doc.saved_at, changes, carry } })
+      }
+      if (path === '/api/models' && method === 'GET') return response(await summaries(original))
+      if (path === '/api/models' && method === 'POST') {
+        const doc = await body() as ModelDoc; validateDoc(doc)
+        const data = read(), saved_at = new Date().toISOString(), day = saved_at.slice(0, 10)
+        let name = slug(doc.company.name)
+        if (Object.entries(data.models).some(([id, d]) => folder(id) === name && d.company.name !== doc.company.name)) name += `-${hash(doc.company.name).slice(0, 6)}`
+        const id = `${name}/${day}`
+        if (url.searchParams.get('keep') === '1' && data.models[id]) {
+          const old = data.models[id], at = old.saved_at?.slice(11, 16).replace(':', '') ?? '0000'
+          let slot = Number(at)
+          while (data.models[`${id}-${String(slot).padStart(4, '0')}`]) {
+            slot++
+            if (slot > 9999) break
+          }
+          if (slot > 9999) throw new ApiError('Too many saved copies for this day. Export the model before replacing it.')
+          data.models[`${id}-${String(slot).padStart(4, '0')}`] = copy(old)
+        }
+        data.models[id] = { ...doc, saved_at }; write(data); cache.delete(id)
+        return response({ id, saved_at })
+      }
+      if (path.startsWith('/api/models/')) {
+        const id = decodeURIComponent(path.slice('/api/models/'.length))
+        if (!MODEL_ID.test(id)) throw new ApiError('That is not a valid browser model identifier.')
+        const data = read(), doc = data.models[id]
+        if (!doc) throw new ApiError('No saved model with that id in this browser. It may be on another device or have been deleted.', 404)
+        if (method === 'GET') {
+          const kept = cache.get(id)
+          const parsed = kept?.raw === JSON.stringify(doc) ? await kept.result.then(d => d.parsed).catch(() => checked<Parsed>(original, '/api/company', { company: doc.company, excluded_years: doc.excluded_years, filings: doc.filings, notes: doc.notes }))
+            : await checked<Parsed>(original, '/api/company', { company: doc.company, excluded_years: doc.excluded_years, filings: doc.filings, notes: doc.notes })
+          return response({ id, doc, parsed })
+        }
+        if (method === 'DELETE') {
+          delete data.models[id]; write(data); cache.delete(id)
+          const referenced = new Set(Object.values(data.models).flatMap(d => (d.reports ?? []).map(r => r.id)))
+          const unused = (doc.reports ?? []).map(r => r.id).filter(rid => !referenced.has(rid))
+          if (unused.length) await removeDemoReports(unused).catch(error => window.dispatchEvent(new CustomEvent('demo:error', { detail: `The model was deleted, but its unused documents could not be removed: ${(error as Error).message}` })))
+          return response({ ok: true })
+        }
+      }
+      if (path === '/api/ai' && method === 'GET') {
+        // AI drafting (notes, drivers, theses) needs the local app; Ask the filings answers with the site's AI service when it has one.
+        const ask = await original('/api/import/ai').then(r => r.ok ? r.json() : null).then(x => x?.available === true).catch(() => false)
+        return response({ available: false, ask, message: 'AI drafting is not connected on this shared site. Financial models, document reading and calculations work without it.', pdf: true, pdf_message: null })
+      }
+      if (path === '/api/auto') {
+        if (method === 'POST' && (await body()).enabled) throw new ApiError('Scheduled exchange checks require an always-running service. Upload newer statements to update this browser’s models.', 503)
+        return response({ enabled: false, running: false, next_at: null, last: null })
+      }
+      if (path === '/api/watch') {
+        const data = read()
+        if (method === 'POST') {
+          const symbol = String((await body()).symbol ?? '').trim().toUpperCase()
+          if (!SYMBOL.test(symbol)) throw new ApiError('Enter a valid symbol or local company identifier.')
+          if (!data.watch.some(w => w.symbol === symbol)) data.watch.push({ symbol, name: symbol, added_at: new Date().toISOString(), price: null, at: null, industry: null })
+          write(data)
+        }
+        return response({ watch: data.watch, history: {} })
+      }
+      if (path.startsWith('/api/watch/') && method === 'DELETE') {
+        const data = read(), symbol = decodeURIComponent(path.slice('/api/watch/'.length))
+        data.watch = data.watch.filter(w => w.symbol !== symbol); write(data)
+        return response({ watch: data.watch, history: {} })
+      }
+      if (path === '/api/portfolio' && ['GET', 'POST'].includes(method)) {
+        if (method === 'POST') { const data = read(); data.holdings = normalizeHoldings((await body()).holdings); write(data) }
+        return response(await portfolio(original))
+      }
+      if (path === '/api/portfolio/paste' && method === 'POST') {
+        const value = await body(), rows = csvRows(String(value.text ?? '')), data = read()
+        data.holdings = normalizeHoldings(value.replace ? rows : [...data.holdings, ...rows]); write(data)
+        return response(await portfolio(original))
+      }
+      if (path === '/api/portfolio.xlsx' && method === 'GET') return original('/api/portfolio/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ portfolio: await portfolio(original) }), signal: req.signal })
+      if (path === '/api/peers/candidates' && method === 'POST') {
+        const own = String((await body()).symbol ?? '').toUpperCase()
+        const candidates = browserCompanies().filter(c => c.symbol !== own).map(c => ({ symbol: c.symbol, name: c.name, why: 'Uploaded in this browser; compare the business mix yourself.', hand: true }))
+        return jsonLines([{ company: { symbol: own, sector: null, basic_industry: null } }, { note: 'Candidates are your browser’s uploaded companies, not an NSE industry screen.' }, { candidates }, { done: true }])
+      }
+      if (path === '/api/peers/fetch' && method === 'POST') {
+        const symbols = (await body()).symbols
+        if (!Array.isArray(symbols) || !symbols.length || symbols.length > 12) throw new ApiError('Choose between one and twelve uploaded peers.')
+        const data = read(), catalog = latest(data)
+        const events: unknown[] = []
+        for (const symbol of symbols) {
+          const match = catalog.find(([id, doc]) => localSymbol(id, doc) === symbol)
+          if (!match) { events.push({ row: { symbol, name: symbol, error: 'Upload this company’s Excel financials to this browser before comparing it.' } }); continue }
+          const [, doc] = match, payload = await calculate('/api/peers/metrics', { company: doc.company, price: doc.valuation.price, shares: doc.valuation.shares, scenarios: doc.scenarios }) as { metrics: Record<string, number | null> }
+          events.push({ row: { symbol, name: doc.company.name, year: fiscal(doc.company.dates.at(-1)!), price: doc.valuation.price ?? doc.company.market?.price ?? null, at: doc.saved_at, source: 'Financial statements uploaded in this browser', metrics: payload.metrics } })
+        }
+        return jsonLines([...events, { done: true }])
+      }
+      if (path === '/api/nse/search' && method === 'POST') {
+        const q = String((await body()).q ?? '').toLowerCase()
+        return response({ results: browserCompanies().filter(c => c.name.toLowerCase().includes(q) || c.symbol.toLowerCase().includes(q)).map(({ symbol, name }) => ({ symbol, name })), error: 'Search covers uploaded browser companies. Use Excel upload to add a new company; live exchange discovery is not configured.' })
+      }
+      const pure = new Set(['/api/import/financials', '/api/import/ai', '/api/import/extract', '/api/ask/answer', '/api/health', '/api/sample', '/api/parse', '/api/project', '/api/export', '/api/company', '/api/defaults', '/api/restated', '/api/track/apply', '/api/guidance/check', '/api/guidance/evaluate', '/api/xbrl', '/api/portfolio/export', '/api/peers/metrics', '/api/merger/target', '/api/montecarlo', '/api/risk/parse', '/api/market/fetch', '/api/market/search', '/api/peers/yahoo', '/api/merger/target/yahoo', '/api/peers/similar', '/api/risk/portfolio', '/api/fund', '/api/assumptions/draft', '/api/assumptions/check', '/api/notes/plan', '/api/notes/approve'])
+      if (pure.has(path)) return original(req)
+      if (path.startsWith('/api/nse/') || path === '/api/watch/prices' || path === '/api/track/check') throw new ApiError(OFFLINE, 503)
+      if (path.startsWith('/api/notes/') || path.startsWith('/api/assumptions/') || path.startsWith('/api/flags/') || path.startsWith('/api/oneoffs/') || path.startsWith('/api/note/') || path === '/api/peers/pick' || path.startsWith('/api/mappings/')) throw new ApiError('This action needs an AI provider or persistent source service that is not configured on the shared site. You can edit assumptions manually and inspect uploaded evidence.', 503)
+      throw new ApiError('This action is not available on the shared site. Your browser’s saved models have not changed.', 404)
+    } catch (error) {
+      if ((error as Error).name === 'AbortError') throw error
+      return response({ detail: (error as Error).message || 'The browser could not complete that action.' }, error instanceof ApiError ? error.status : 500)
+    }
+  }
+  // Native download anchors do not call fetch; intercept just the browser portfolio workbook.
+  document.addEventListener('click', event => {
+    const mouse = event as MouseEvent
+    if (mouse.button !== 0 || mouse.metaKey || mouse.ctrlKey || mouse.shiftKey || mouse.altKey) return
+    const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[download]')
+    if (!anchor) return
+    const url = new URL(anchor.href)
+    if (url.origin !== location.origin || url.pathname !== '/api/portfolio.xlsx') return
+    event.preventDefault()
+    window.fetch(url).then(async result => {
+      if (!result.ok) { const body = await result.json(); throw new Error(body.detail ?? 'Could not export the portfolio.') }
+      const object = URL.createObjectURL(await result.blob()), link = document.createElement('a')
+      link.href = object; link.download = 'Portfolio.xlsx'; document.body.append(link); link.click(); link.remove()
+      setTimeout(() => URL.revokeObjectURL(object), 60000)
+    }).catch(error => window.dispatchEvent(new CustomEvent('demo:error', { detail: (error as Error).message })))
+  }, true)
+}

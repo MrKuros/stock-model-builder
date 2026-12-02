@@ -80,7 +80,7 @@ export default function Ruler({ price, bear, base, bull, scale, ours, implied, b
   const desc = [
     `Rs/share scale from ${money(lo)} to ${money(hi)}.`,
     bear != null && bull != null ? `Fair value: bear ${rs(bear)}, base ${rs(base)}, bull ${rs(bull)}.` : `Base-case fair value ${rs(base)}.`,
-    price != null ? `CMP ${rs(price)} is ${above ? `${rs(price - bull!)} above bull` : belowBear ? `${rs(bear! - price)} below bear` : 'within the bear–bull range'}.` : 'No CMP.',
+    price != null ? `CMP ${rs(price)} is ${above ? `${rs(price - bull!)} above bull` : belowBear ? `${rs(bear! - price)} below bear` : bear == null || bull == null ? 'not compared to a full range: bear or bull has no value' : 'within the bear–bull range'}.` : 'No CMP.',
     hasGrowth ? `Revenue growth scale: base case ${pc(ours)}` +
       (best5 && v5 != null ? `; best 5-year CAGR ${pc(best5.value)} ≈ Rs ${rs(v5)}` : '') +
       (implied != null ? `; implied by CMP ${pc(implied)}.` : '.') : '',
@@ -115,8 +115,8 @@ export default function Ruler({ price, bear, base, bull, scale, ours, implied, b
             {b - a > 160 && <text x={(a + b) / 2} y={AX - 23} textAnchor="middle">CMP Rs {rs(gap)} {above ? 'above bull FV' : 'below bear FV'}</text>}
           </g>
         })()}
-        {bear != null && <g className="r-pin"><text x={pinX.bear} y={AX - 50} textAnchor={tight ? 'end' : 'middle'}><tspan className="r-pk">BEAR</tspan><tspan x={pinX.bear} dy="13">{rs(bear)}</tspan></text></g>}
-        {bull != null && <g className="r-pin"><text x={pinX.bull} y={AX - 50} textAnchor={tight ? 'start' : 'middle'}><tspan className="r-pk">BULL</tspan><tspan x={pinX.bull} dy="13">{rs(bull)}</tspan></text></g>}
+        {bear != null && <g className="r-pin bear"><text x={pinX.bear} y={AX - 50} textAnchor={tight ? 'end' : 'middle'}><tspan className="r-pk">BEAR</tspan><tspan x={pinX.bear} dy="13">{rs(bear)}</tspan></text></g>}
+        {bull != null && <g className="r-pin bull"><text x={pinX.bull} y={AX - 50} textAnchor={tight ? 'start' : 'middle'}><tspan className="r-pk">BULL</tspan><tspan x={pinX.bull} dy="13">{rs(bull)}</tspan></text></g>}
         <g className="r-base">
           <line x1={x(base)} x2={x(base)} y1={AX - 46} y2={hasGrowth ? GX : AX} />
           <text x={clampLabel(x(base), 6)} y={AX - 80} textAnchor="middle"><tspan className="r-pk">BASE</tspan><tspan x={clampLabel(x(base), 6)} dy="15">{rs(base)}</tspan></text>

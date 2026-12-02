@@ -1,0 +1,63 @@
+/* Colour, type, space and layout tokens, light and dark. Shared: change through the WP0 owner. */
+/* Palette "ledger": a calm take on the spreadsheet look. White sheet on a light neutral canvas (light), soft
+   dark-grey sheet, not black (dark). Banker convention: blue = inputs and model values (--ours), default ink =
+   reported figures, warm amber = market / CMP, red = negative or flag (always with a sign or word), teal = clear.
+   Green (--accent) marks the selection: selected tab or control, primary button, active cell, focus ring.
+   --head is the shaded header band, --rule the gridline, --cell-edge an input cell's 3:1 outline.
+   Scenarios: --bear (vermillion), --base (= --ours, blue), --bull (teal); chart series --s1..--s5 (Okabe-Ito order).
+   Checked by test_model.contrast_check (AA text, 3:1 outlines and chart marks). */
+:root {
+  --eff-top: 0px; /* the effect bar's top, set from the bar above it */
+  --ui: "Aptos", "Segoe UI Variable", "Segoe UI", "Inter", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --display: var(--ui);
+  --prose: var(--ui);
+  --num: var(--ui); /* tabular figures come from the body (font-variant-numeric: tabular-nums) */
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --radius: 3px;
+  /* type: 11px is the floor for any text */
+  /* type scale by role: each step is clearly bigger or bolder than the one below it */
+  --t-h1: 34px; --t-h2: 22px; --t-h3: 16px; --t-lede: 18px; --t-sub: 15px; --t-body: 14.5px; --t-small: 12px; --t-micro: 11px;
+  --fs-11: 11px; --fs-12: 12.5px; --fs-14: 14px; --fs-16: 16px; --fs-18: 18px; --fs-22: 22px; --fs-28: 28px; --fs-kpi: 30px;
+  /* space */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
+  /* shape: squared, like cells and a command bar */
+  --r-sm: 2px; --r: 3px; --r-lg: 4px;
+  /* layout */
+  --tape-h: 52px; --rail-w: 232px; --content-max: 1180px; --panel-w: 320px;
+  --row: 28px; --row-dense: 24px; --control-h: 34px;
+  --ground: #f3f4f2; --panel: #ffffff; --raise: #ffffff; --inset: #eceeeb; --head: #eef0ed; --rule: #dcdfdb;
+  --rule-2: #c2c7c1; --cell-edge: #858d86; --ink: #1b201d; --ink-2: #475049; --ink-3: #5b645e; --accent: #17693f;
+  --accent-soft: #e2f0e7; --on-accent: #ffffff; --ours: #1d55c2; --ours-soft: #e8eefc; --ours-tint: #bfd1f5; --market: #8a5300;
+  --market-soft: #f8eddb; --flag: #b42347; --flag-soft: #fbe8ec; --clear: #0a6f74; --clear-soft: #ddf0f1; --watch: #7a5700;
+  --watch-soft: #f6eed5; --you: #fff1ad; --you-ink: #1b201d; --ai: #6a45ae; --ai-soft: #f1ebfa; --bear: #b5481f;
+  --bull: #0a6f74; --s1: #1d55c2; --s2: #c76a00; --s3: #0a8a7c; --s4: #5a3a8a; --s5: #5b5d61;
+  /* aliases: same colour, clearer name for new code */
+  --grid: var(--rule); --input: var(--ours); --base: var(--ours); --pos: var(--clear); --neg: var(--flag);
+  --focus: var(--accent); --hover: color-mix(in srgb, var(--ink) 5%, var(--panel));
+  color-scheme: light;
+}
+/* touch: every control at least 44px */
+@media (pointer: coarse) { :root { --control-h: 44px; } }
+@media screen and (prefers-color-scheme: dark) {
+  /* dark tokens on screen only: print always uses the light ink on white paper */
+  :root:not([data-theme="light"]) {
+    --ground: #161918; --panel: #1e2120; --raise: #252927; --inset: #232725; --head: #2a2e2c; --rule: #333836;
+    --rule-2: #4a504d; --cell-edge: #7b837e; --ink: #e3e6e3; --ink-2: #b3b9b4; --ink-3: #99a09b; --accent: #62c28b;
+    --accent-soft: #1c3326; --on-accent: #0d1a12; --ours: #8fb3ff; --ours-soft: #1d2a44; --ours-tint: #34507e; --market: #deaa55;
+    --market-soft: #352a17; --flag: #f77a8c; --flag-soft: #3f2129; --clear: #7ad9c9; --clear-soft: #14322c; --watch: #e0be6c;
+    --watch-soft: #332b17; --you: #4c4217; --you-ink: #fff0b5; --ai: #c7aef5; --ai-soft: #2c2340; --bear: #f0997a;
+    --bull: #7ad9c9; --s1: #86acf7; --s2: #eaa056; --s3: #3fbfb0; --s4: #c06aa0; --s5: #d0d3d8;
+    color-scheme: dark;
+  }
+}
+@media screen {
+  :root[data-theme="dark"] {
+    --ground: #161918; --panel: #1e2120; --raise: #252927; --inset: #232725; --head: #2a2e2c; --rule: #333836;
+    --rule-2: #4a504d; --cell-edge: #7b837e; --ink: #e3e6e3; --ink-2: #b3b9b4; --ink-3: #99a09b; --accent: #62c28b;
+    --accent-soft: #1c3326; --on-accent: #0d1a12; --ours: #8fb3ff; --ours-soft: #1d2a44; --ours-tint: #34507e; --market: #deaa55;
+    --market-soft: #352a17; --flag: #f77a8c; --flag-soft: #3f2129; --clear: #7ad9c9; --clear-soft: #14322c; --watch: #e0be6c;
+    --watch-soft: #332b17; --you: #4c4217; --you-ink: #fff0b5; --ai: #c7aef5; --ai-soft: #2c2340; --bear: #f0997a;
+    --bull: #7ad9c9; --s1: #86acf7; --s2: #eaa056; --s3: #3fbfb0; --s4: #c06aa0; --s5: #d0d3d8;
+    color-scheme: dark;
+  }
+}

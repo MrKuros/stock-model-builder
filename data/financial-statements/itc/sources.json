@@ -1,0 +1,17 @@
+{
+  "downloaded_on": "2026-12-01",
+  "documents": [
+    {
+      "file": "ITC-Consolidated-Financial-Statements-FY2025-26.pdf",
+      "source": "https://www.itcportal.com/content/dam/itc-corporate/investors/annual-report-2026/itc-r-and-a-consolidated-fin-statements-2026.pdf",
+      "bytes": 906691,
+      "sha256": "9ee8a3c5460cabd27443a55ebf1c569be106881f5f553540009b2f32645d885f"
+    },
+    {
+      "file": "ITC-Standalone-Financial-Statements-FY2025-26.pdf",
+      "source": "https://www.itcportal.com/content/dam/itc-corporate/investors/annual-report-2026/itc-r-and-a-standalone-fin-statements-2026.pdf",
+      "bytes": 809526,
+      "sha256": "1a2bd16ab7a70024171f1d48f6e49d4c92e29313fe66c01fef4d1739732d4041"
+    }
+  ]
+}

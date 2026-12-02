@@ -4,3 +4,20 @@ __pycache__/
 web/node_modules/
 web/dist/
 models/
+
+web/dist-demo/
+.vercel/
+web/.vercel/
+
+.deploy/
+
+# Local secrets (API keys): never committed
+/.env
+/.env.*
+!/.env.example
+tests/
+*.traineddata
+
+# private notes: kept on disk, not published
+/handoff/
+/obsidian/

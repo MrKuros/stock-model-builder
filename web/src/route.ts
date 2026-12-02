@@ -1,24 +1,21 @@
 /** Real path URLs: / (coverage), /add, /portfolio, /c/<slug>/<page>[/<statement>][?v=<version>][#<anchor>]. Every link is an
  * <a href>; clicks on same-origin links are taken here (pushState), so a page switch keeps the open model. */
 import { createContext, useContext } from 'react'
+import { PAGE_GROUPS, PAGE_META, type Group } from './pages'
 
 export type Page = 'summary' | 'valuation' | 'reverse-dcf' | 'risks' | 'tracking' | 'peers' | 'forecast' | 'note' | 'financials'
-  | 'statements' | 'documents' | 'ask' | 'versions'
+  | 'statements' | 'documents' | 'ask' | 'versions' | 'football' | 'precedents' | 'lbo' | 'merger' | 'sotp' | 'quality' | 'qoe' | 'market' | 'montecarlo' | 'tearsheet'
 /** Page names from before: links and addresses using them land on their current page (moved()). The question-first
  * names (value, priced-in, business, changes) and the first ones (overview, fundamentals, checks). */
 type OldPage = 'overview' | 'fundamentals' | 'checks' | 'value' | 'priced-in' | 'business' | 'changes'
 
-/** The rail: three groups, each page with its label (the title of its page). */
-export const RAIL: [string, [Page, string][]][] = [
-  ['Analysis', [['summary', 'Summary'], ['valuation', 'Valuation'], ['reverse-dcf', 'Reverse DCF'],
-    ['risks', 'Risks & forensics'], ['tracking', 'Results tracking'], ['peers', 'Peers']]],
-  ['Model', [['forecast', 'Forecast'], ['note', 'Research note']]],
-  ['Data', [['financials', 'Financials'], ['statements', 'Statements'], ['documents', 'Documents'],
-    ['ask', 'Ask the filings'], ['versions', 'Versions']]],
-]
+/** The rail: the analyst's jobs in order (pages.ts), each page with its label (the h1 of its page). */
+export const RAIL: [Group, [Page, string][]][] = PAGE_GROUPS.map(([g, ps]) => [g, ps.map(p => [p, PAGE_META[p].label])])
 export const PAGES: [Page, string][] = RAIL.flatMap(g => g[1])
-/** The number keys 1-6: the Analysis pages. */
-export const ANSWERS = RAIL[0][1].map(p => p[0])
+/** Pages reached from the floating panel, not listed in the rail (Ask the filings: its history). */
+export const FLOATING: Page[] = ['ask']
+/** The number keys 1-7: the first page of each group (Summary, DCF valuation, Forecast, Risks, LBO, Results tracking, Documents). */
+export const ANSWERS = RAIL.map(g => g[1][0][0])
 /** Pages that show reported years only: the case and years controls do nothing there (dimmed, still focusable). */
 export const REPORTED: Page[] = ['financials', 'risks', 'documents', 'ask', 'versions', 'peers']
 

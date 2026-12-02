@@ -4,6 +4,8 @@ Open an Indian listed company and get a research note: CMP against DCF fair valu
 
 Numbers come from fixed rules. Words come from an AI command you choose, and every number in them is checked against the model before they are saved. It is analysis, not a recommendation: no price targets, no buy/sell calls.
 
+The screenshots below show the interface before the November 20 redesign. The current design is documented in [docs/DESIGN.md](docs/DESIGN.md).
+
 ![Summary: TCS at CMP Rs 2,461 is above bull-case fair value; market-implied revenue CAGR 13.5% vs 5.8% in the base case](docs/screenshots/summary.png)
 
 <table>
@@ -16,6 +18,16 @@ Numbers come from fixed rules. Words come from an AI command you choose, and eve
 </tr>
 </table>
 
+## Share a statement demo
+
+[Open the live workstation](https://stock-model-statement-lab.vercel.app). Add PDF or Excel → review financials → analyse → download formula Excel.
+
+Hosted PDF imports include automatic browser OCR for English scans, source-page evidence, progress/cancellation and more recognised financial layouts. The model uses INR; arbitrary PDFs are not guaranteed to contain extractable financial statements. See [PDF coverage and limits](docs/SHARING_DEMO.md) and [AI fallback account dependency](docs/PDF_AI_FOLLOWUP.md).
+
+The hosted site now uses the full workstation frontend, with all 13 company pages,
+browser-local models and versions, PDF search, uploaded peers and portfolio.
+The stateless Python API keeps each visitor’s saved library private. See [hosting and local instructions](docs/SHARING_DEMO.md).
+
 ## Pages
 
 Every page has its own address, so a link, a bookmark, a reload or a second browser tab opens exactly that page. Each company's pages sit in a rail in three groups (Analysis, Model, Data), each with a quiet count or status; on a phone, Summary, Valuation, Risks and Forecast are along the bottom with All pages beside them. The company bar on every page holds the same controls in the same place: the company switcher, CMP, fair value for the active scenario, the verdict ("Above bull FV · 21% downside"), the scenario (Bear, Base, Bull), forecast years, Check for new results and Excel. Every page opens with an answer line ("CMP Rs 2,461 (16.9x FY2027E P/E) is above bull-case fair value of Rs 2,254; 21% downside to base-case Rs 1,934. Market-implied revenue CAGR 13.5% vs 5.8% in our base case") and ends with its next step. Standard abbreviations (CMP, FV, WACC, FCFF, TG, EV, CAGR, ROCE, P/E...) are labelled as such, with a terse definition on hover and on keyboard focus, from one glossary (`web/src/Term.tsx`). Keys: `/` goes to any company or page, 1–6 open the Analysis pages, `?` lists the keys and turns them off. Older addresses (`/value`, `/priced-in`, `/changes`, `/business`, `/overview`, `/valuation#hinges`, `/checks`...) still open the page that replaced them.
@@ -25,7 +37,7 @@ Every page has its own address, so a link, a bookmark, a reload or a second brow
 | Coverage | `/` | Every company's CMP against its bear–bull fair-value range on one shared log scale (CMP is always the middle line), the verdict, reverse-DCF implied growth vs the base case, red flags and latest results; filter chips (below bear FV, within range, above bull FV, needs a fix, new results, not reviewed); sort by upside (FV ÷ CMP), most red flags, recently changed or A–Z; Refresh prices, Check all for new results; each row's ⋯ menu (Open, Versions, Delete with a confirm); the watchlist of tickers not yet modelled |
 | Portfolio | `/portfolio` | Your holdings (symbol, quantity, average cost; typed or pasted as CSV) at CMP: market value, weight, unrealised P&L, base-case FV and upside per holding and for the portfolio, look-through P/E, EV/EBITDA (ex-lenders) and P/B (lenders), NSE sector exposure, top-5 weight and HHI, red flags and new results by holding, Build model for a holding without one, and an Excel export |
 | Add company | `/add` | Search by name or NSE symbol, then Build model or Watch price right on the match; a progress card that keeps running while you look elsewhere; an Excel export (`/add#upload`) or the sample company. Adding a company you already have asks first: add these years to it, keep both, or replace it (the current version is kept under Versions) |
-| Summary | `/c/<company>/summary` | The answer line, five cards (Valuation, Reverse DCF, Risks & forensics, Results tracking, Peers) that each open their page, a quick sensitivity line for revenue growth and EBITDA margin, the note's thesis points and Mark as reviewed |
+| Summary | `/c/<company>/summary` | A valuation overview with CMP, bear/base/bull fair values and a shared range, followed by reverse DCF (Implied RoE for lenders), risks, results and peers; sensitivity, thesis points and Mark as reviewed |
 | Valuation | `/c/<company>/valuation` | DCF: CMP vs bear/base/bull fair value, sensitivity (WACC × TG and revenue growth × EBITDA margin, ▲ where a cell is at or above CMP), P/E, EV/EBITDA and P/B at CMP and at fair value against the peer median and own history, TV share of EV; the eight DCF inputs and the EV-to-equity bridge folded below |
 | Reverse DCF | `/c/<company>/reverse-dcf` | Implied expectations: the ruler (fair value and the revenue growth each implies), and break-even drivers, each flexed one step with the level at which base-case FV equals CMP, tagged "above track record", "within track record" or "judgemental". For a bank or NBFC the page is **Implied RoE**: the steady-state RoE today's P/B prices in, against the base case and the record, FV at a steady RoE, and what moves value |
 | Risks & forensics | `/c/<company>/risks` | Red flags by rules (High, Medium, Low, Clear, Not tested), incl. Beneish M-score and disclosure checks; outlier years listed apart |
@@ -68,7 +80,7 @@ After any change that moves fair value, a bar under the company bar shows fair v
 - **AI-proposed mappings for leftover tags (optional):** with `LLM_CMD` set to any command that reads a prompt on stdin and prints the reply (no SDK, any provider), "Propose mappings" asks the model which statement line each unknown tag is. Rules then check every answer (the line exists, the unit is right, the line isn't already filled, the sign and size are plausible, totals such as expenses and total income still tie within 1%), and you approve or reject each one. An approved mapping is saved to `mappings.json` in the model library and the filing is re-read by rules; from then on every filing applies it with no AI call. Projecting and exporting never call the model. Without `LLM_CMD` the button is off and everything else works.
 - **Explain unusual years (optional, words only):** each flagged year has an Explain action. Attach that year's annual-report PDF and rules pick the few pages that mention exceptional or one-time items, the flagged line and the year (text read with the system `pdftotext`); the model answers in at most two sentences with a page and a quote, and the explanation is rejected unless that quote really occurs on that page. Without a report it can explain from the numbers only, labelled as such. Approving pins the note next to the flag, marked as AI-written; no number uses it.
 - **Annual-report notes (optional):** attach a year’s annual-report PDF on Documents. For segment revenue, debt maturity, capex, contingent liabilities, related-party transactions, exceptional items, promoter pledge, the auditor's report, a business that moved out of the group and operating numbers (order book, headcount, volumes), rules pick the most likely pages per topic (three; the auditor gets a slot for its signature page), and the app shows the pages and the exact prompt size before anything is sent. The model returns each figure with its page and a quote; rules check that every quote occurs on its page and contains its number, convert the unit (lakh, million...) to Rs crore (pledge is a percentage from 0 to 100, a quoted "nil" counting as 0; the auditor's report is words only: the firm, the opinion and whether the auditor changed, each checked against a quote on its page; exceptional items are words and citations for the note, never fed to the engine), and tie the sums to the statements (segments to revenue within 2%, maturity buckets to borrowings within 5%, capex to the XBRL cash flow when attached). A note that fails is kept as rejected. Approved notes are drawn as a segment mix, a maturity ladder, contingent liabilities against net worth and a related-party table; an approved capex figure becomes that year's capex in the history behind the default.
-- **Summary:** the answer line by rules ("CMP Rs 2,461 (16.9x FY2027E P/E) is above bull-case fair value of Rs 2,254; 21% downside to base-case Rs 1,934. Market-implied revenue CAGR 13.5% vs 5.8% in our base case and 5.8% over the last 3 years."), then five cards: Valuation on the shared scale, Reverse DCF against the best 5-year and last 3-year CAGR, red flags by severity, Results tracking with Check for new results, and Peers. Each card opens the page with the evidence. Below sit the research note's thesis points, the data sources, and Mark as reviewed.
+- **Summary:** the company analysis opens with the model verdict and a valuation overview: CMP, bear/base/bull fair values and their shared scale. The analysis workbench links to reverse DCF (Implied RoE for lenders), risks, results tracking and peers, followed by sensitivity, the research note's thesis points, sources and Mark as reviewed.
 - **Research note:** the rules' valuation line, the AI's three-point thesis, priced in, risks and monitorables, and key metrics; every cited number opens its source beside it without moving the page.
 - **Risks & forensics:** each red flag as a card with a standard title ("Debtor days rising"), one severity scale everywhere (High, Medium, Low, Clear, Not tested), why it matters, the rule and threshold, a small chart of the flagged years, and links to its statement line and its forecast driver. Untested checks name the real blocker (no annual report, AI reading off, or not read yet). Outlier years are listed apart and never counted as flags; excluding one from the rule defaults offers the moved defaults in one click.
 - **Financials, Statements, Documents:** up to twelve years of reported CAGRs, charts and ratios with an answer line; every statement line opening at the first year with a jump to the latest; and one page for the documents read, where each year's numbers came from, the filings line by line, annual-report reading, the audit trail, the AI setting and deleting the model.
@@ -101,11 +113,23 @@ Requires [uv](https://docs.astral.sh/uv/) and Node.js 20+. LibreOffice is option
 ```bash
 ./run.sh          # installs dependencies, builds the UI, serves http://127.0.0.1:8000
 ./run.sh dev      # hot reload (Vite on :5173, API on :8000)
-./run.sh test     # engine tests + Excel parity check (offline: NSE's answers are recorded fixtures)
-LIVE_NET=1 uv run python test_model.py   # also asks NSE itself, a handful of polite requests, to catch a changed API
+./run.sh test     # offline rules/API checks + Excel parity when LibreOffice is installed
+./run.sh test --suite fast   # offline rules/API checks; no LibreOffice or frontend install
+./run.sh test --suite excel  # fast checks + Excel parity; fails if LibreOffice is missing
+./run.sh test --suite live   # live exchange integration only; independent of LibreOffice
+./run.sh browser             # builds UI; Chromium upload/edit/save/reload/Excel smoke test
+LIVE_NET=1 ./run.sh test     # backward-compatible: default checks, then live exchanges
 ```
 
 Then open the app, drop in an Excel export, or click **Try the sample company**. To use it like a desktop app, choose **Install app** in the browser's address bar.
+
+The browser check requires `chromium` (or `chromium-browser`) and `chromedriver` on PATH. It runs a separate local server with a temporary model library and browser profile, so it never edits your saved companies. The default and fast test suites also cover annual lender tracking; live exchange checks remain opt-in.
+
+`npm --prefix web test` checks KPI history, comparison rules, and results-review queue behavior. Financials keeps approved operating observations across reports with their printed units and source quotations. YoY changes require the exact same metric label and unit in adjacent annual periods; duplicates or missing years withhold the comparison. Percentage metrics show changes in percentage points. These observations never change forecast inputs.
+
+Management guidance is recorded on **Results tracking**. Quote a dated attached source, choose the annual target, metric, reporting basis, printed units, and inclusive minimum/maximum/range, then check and explicitly save it. Actual comparisons require the exact annual period and matching basis; missing data, undated sources and incompatible definitions stay unscored. The review queue links new results, forecast misses, guidance misses, pending proposals and stale notes to their decision points. Guidance never changes model assumptions.
+
+Lender AI drafts use loan growth, NIM on average total assets, credit cost on average advances, and capital-aware payout checks. Research notes use residual-income valuation, Ke and implied RoE. AI requires `LLM_CMD`; the browser test uses an offline mock command to verify the complete process without a provider.
 
 ## Stack
 
@@ -114,7 +138,7 @@ Then open the app, drop in an Excel export, or click **Try the sample company**.
 | Engine | Python, openpyxl |
 | API | FastAPI (the client sends the model back with each request; the library folder also keeps uploaded filings, annual-report page text and mappings.json) |
 | UI | React 18 + TypeScript + Vite, with hand-drawn SVG charts and no UI or chart libraries |
-| Tests | Plain-assert self-check, plus LibreOffice headless for Excel recalculation |
+| Tests | Plain-assert self-check (fast, Excel and live suites), plus LibreOffice headless for Excel recalculation |
 
 ```
 model.py          parse, checks, defaults, projection, ratios, one-offs, valuation, Excel export
@@ -129,8 +153,9 @@ web/src/          App (routing, autosave, tab sync, keys), Shell (rail, company 
 
 ## Design notes
 
-- **Type is provenance:** Martian Mono for every number computed by rules, Source Serif 4 for written words (AI prose, quotes), Archivo for the interface.
-- **Colour is who says it:** ochre for CMP, blue for the model, carmine for a lit rule, green for a passed check, black for reported history.
+- **Professional research workspace:** [the design plan](docs/DESIGN.md) defines the hierarchy, palette, typography, responsive layouts and validation. Coverage shows the review workload; Summary leads with CMP and scenario fair values.
+- **Typography:** IBM Plex Sans for the interface and research text, IBM Plex Mono for tabular figures, Archivo for page titles. System fallbacks keep the app usable offline.
+- **Colour carries provenance:** amber for CMP, cobalt for the model, red for a lit rule, green for a passed check, slate for reported history. Light and dark text palettes pass contrast checks.
 - **Numbers** use Indian digit grouping (1,23,456), with negatives in brackets.
 - **Navigation:** a rail with the company switcher and each company's pages in three groups (Analysis, Model, Data); on a phone, a top bar and the four most used pages along the bottom with All pages beside them. Every page opens with what it is for and its answer line, and ends with its next step; every navigation item is a real link.
 - **Terminology:** standard sell-side/buy-side usage (CMP, fair value, bear/base/bull, FCFF, WACC, TG, EV, CAGR, YoY, ROCE, P/E, pp, Rs cr); each abbreviation carries its definition on hover and focus from one glossary map.
@@ -142,8 +167,8 @@ web/src/          App (routing, autosave, tab sync, keys), Shell (rail, company 
 - Inventory and payable days run on COGS (the export's raw material cost less change in inventory) when COGS is at least 10% of revenue in each of the last three years, else on revenue. Trade payables, lease liabilities and capex from the cash-flow statement come only from attached annual XBRL filings (capex also from an approved annual-report note); without them payables stay inside other liabilities, leases inside borrowings, and capex is inferred from the change in net block. A company added by ticker alone has no lease liabilities before FY2025 (those filings leave them in other liabilities) unless an Excel export fills them. Lease liabilities count as debt in the valuation and are held flat in the projection.
 - Annual-report reading needs a text PDF (scanned reports have no text) and checks only what it can tie: it reads up to three pages per topic and can miss a note printed elsewhere, and contingent liabilities and related-party items have no total to tie to, so the quote checks are their only guard. Maturity tables that show undiscounted cash flows won't tie to the carrying value of borrowings and come back rejected.
 - The thesis writer checks numbers by value, not by meaning: a number that matches a computed fact passes even if the sentence attaches it to the wrong thing, so read the note before marking it reviewed. It knows only what the app computed and the quotes you approved: no management access, channel checks or industry news.
-- Banks and NBFCs: XBRL results carry a lender's balance sheet only from FY2024, so older years come from an export, where provisions sit inside operating expenses and advances include other assets; credit cost and the provision-based checks start at the first filed year. NBFCs file no GNPA or capital ratio in XBRL (the annual report has them; not read yet), and CASA isn't filed at all. NIM is on average total assets, not interest-earning assets, so it reads lower than banks' own. The CET1 ratio projected is net worth ÷ RWA with an effective density calibrated to the last reported CET1. Subsidiaries (a bank's insurer, AMC, NBFC) aren't valued: the model is standalone. Results tracking, AI-drafted assumptions and the written note aren't wired for lenders yet. Insurers aren't supported.
-- Ask the filings finds pages by their words (plurals folded, no stemming or synonyms), so a question in other words than the document's can miss the page that answers it; it reads six pages, so a question that needs a whole note across many pages is better asked narrower. The numbers check matches values, not meaning, as for the note.
+- Banks and NBFCs: XBRL results carry a lender's balance sheet only from FY2024, so older years come from an export, where provisions sit inside operating expenses and advances include other assets; credit cost and the provision-based checks start at the first filed year. NBFCs file no GNPA or capital ratio in XBRL (the annual report has them; not read yet), and CASA isn't filed at all. NIM is on average total assets, not interest-earning assets, so it reads lower than banks' own. The CET1 ratio projected is net worth ÷ RWA with an effective density calibrated to the last reported CET1. Subsidiaries (a bank's insurer, AMC, NBFC) aren't valued: the model is standalone. Annual lender tracking now scores seven drivers and advances, NII, PPOP, provisions and PAT, with before/after fair value and implied RoE. Lender assumption drafts and research notes use the same cited proposal/review workflow, with lender-specific ratio and capital checks. Quarterly lender tracking remains open. Insurers aren't supported.
+- Ask the filings finds pages by their words (plurals folded and a small analyst-synonym list, no broader stemming), so a question in other words than the document's can miss the page that answers it; it reads six pages, so a question that needs a whole note across many pages is better asked narrower. The numbers check matches values, not meaning, as for the note.
 - It's a modelling tool, not investment advice. The forecasts are only as good as the assumptions you give it.
 
 ## Roadmap
@@ -157,7 +182,9 @@ web/src/          App (routing, autosave, tab sync, keys), Shell (rail, company 
 7. ~~Banks and NBFCs: lender template, residual income, implied RoE, lender forensics and peers~~ ✓
 8. ~~Ask the filings: cited Q&A over a company's documents, rules-checked~~ ✓
 9. ~~Portfolio view: holdings at CMP against base FV, look-through multiples, sector exposure, concentration~~ ✓
-10. Optional: US companies
+10. Annual lender forecast tracking and approved operating KPI history across annual reports.
+11. Lender AI assumption drafts and research notes, cited guidance versus actuals, and a results-review queue.
+12. Optional: quarterly lender tracking and US companies
 
 ## License
 

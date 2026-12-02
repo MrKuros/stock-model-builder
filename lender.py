@@ -343,11 +343,12 @@ def defaults(hist, years=3, exclude=(), labels_=None):
         "cost_income": ros([(hist[i]["opex"], hist[i]["total_income"]) for i in full]),
         "credit_cost": ros([(hist[i]["provisions"] or 0.0, avg_adv(i)) for i in full]),
         # a year oneoffs() flags for tax (a write-back) is left out, as model.SKIP_ODD does
-        "tax_rate": ros([(hist[i]["tax"], hist[i]["pbt"]) for i in w if hist[i]["pbt"] > 0
-                         and TAX_ODD[0] <= hist[i]["tax"] / hist[i]["pbt"] <= TAX_ODD[1]]
-                        or [(hist[i]["tax"], hist[i]["pbt"]) for i in w if hist[i]["pbt"] > 0]),
-        "payout": ros(pairs(lambda i: hist[i]["dividend"] or 0.0, lambda i: hist[i]["pat"] if hist[i]["pat"] > 0 else 0)),
-        "adv_assets": last["advances"] / last["total_assets"],
+        # tax, payout and advances % assets kept inside the range the server accepts (server.LENDER_LIMITS)
+        "tax_rate": min(max(ros([(hist[i]["tax"], hist[i]["pbt"]) for i in w if hist[i]["pbt"] > 0
+                                 and TAX_ODD[0] <= hist[i]["tax"] / hist[i]["pbt"] <= TAX_ODD[1]]
+                                or [(hist[i]["tax"], hist[i]["pbt"]) for i in w if hist[i]["pbt"] > 0]), 0.0), 1.0),
+        "payout": min(max(ros(pairs(lambda i: hist[i]["dividend"] or 0.0, lambda i: hist[i]["pat"] if hist[i]["pat"] > 0 else 0)), 0.0), 1.0),
+        "adv_assets": min(last["advances"] / last["total_assets"], 1.0),
         # CET1 capital ~ net worth (ponytail: it is net worth less intangibles and deductions, so this density is
         # an effective one that makes the first projected ratio read the reported CET1; where the bank files total
         # CRAR in the CET1 field, the forecast ratio and the floor read on that CRAR-like basis); NBFC: loans at 100%
@@ -396,6 +397,8 @@ def project(hist, a, n=5):
         c = {"int_earned": None, "int_expended": None, "gnpa": None, "nnpa": None, "gnpa_pct": None, "nnpa_pct": None,
              "pcr": None, **x}
         c["advances"] = p["advances"] * (1 + x["adv_growth"])
+        if x["adv_assets"] <= 0:  # total assets are advances / this share
+            raise ValueError("Advances % total assets must be above zero.")
         c["total_assets"] = c["advances"] / x["adv_assets"]
         avg_a = (p["total_assets"] + c["total_assets"]) / 2
         c["nii"] = x["nim"] * avg_a
@@ -431,6 +434,57 @@ def project(hist, a, n=5):
         out.append(c)
         p = c
     return out
+
+
+# Annual forecast accuracy. Tolerances are absolute fractions (0.0015 = 15 bps), not relative errors.
+# The CET1 floor is a chosen constraint, so it cannot be scored against reported CET1.
+TRACK = (("adv_growth", "Loan growth (advances)", 0.02), ("nim", "NIM", 0.0015),
+         ("oi_pct", "Fee & other income % avg assets", 0.0025), ("cost_income", "Cost-to-income", 0.02),
+         ("credit_cost", "Credit cost", 0.0025), ("tax_rate", "Tax rate", 0.05),
+         ("payout", "Dividend payout", 0.05))
+TRACK_LINES = (("advances", "Advances"), ("nii", "NII"), ("ppop", "PPOP"),
+               ("provisions", "Provisions"), ("pat", "PAT"))
+
+
+def forecast_record(co, a, proj):
+    """The lender base forecast before new annual results replace its reported history."""
+    dates = model.projected_dates(co, len(proj))
+    return {"last": labels(co["dates"])[-1], "dates": [d.isoformat()[:10] for d in dates],
+            "years": [fy(d) for d in dates], "drivers": {k: list(a[k]) for k, _, _ in TRACK if k in a},
+            "lines": {k: [r.get(k) for r in proj] for k, _ in TRACK_LINES}}
+
+
+def track(records, co):
+    """Score saved lender forecasts against the same reported year-end months; missing disclosures stay unscored."""
+    hist, labs = co["hist"], labels(co["dates"])
+    actual, at = ratios(hist), {str(d)[:7]: i for i, d in enumerate(co["dates"])}
+    tally, out = {k: [0, 0] for k, _, _ in TRACK}, []
+    for rec in records:
+        years = []
+        for j, end in enumerate(rec.get("dates") or []):
+            i = at.get(str(end)[:7])
+            if i is None:
+                continue
+            drivers = []
+            for k, label, tol in TRACK:
+                forecast, value = model._at(rec, "drivers", k, j), actual[i].get(k)
+                if forecast is None or value is None or not math.isfinite(value):
+                    continue
+                hit = abs(value - forecast) <= tol + 1e-12
+                tally[k][0] += hit
+                tally[k][1] += 1
+                drivers.append({"key": k, "label": label, "forecast": forecast, "actual": value,
+                                "diff": value - forecast, "err": (value - forecast) / abs(forecast)
+                                if abs(forecast) > 1e-9 else None, "hit": hit, "tol": tol})
+            lines = [{"key": k, "label": label, "forecast": forecast, "actual": value,
+                      "err": (value - forecast) / abs(forecast) if abs(forecast) > 1e-9 else None}
+                     for k, label in TRACK_LINES if (forecast := model._at(rec, "lines", k, j)) is not None
+                     and (value := hist[i].get(k)) is not None and math.isfinite(value)]
+            years.append({"year": labs[i], "drivers": drivers, "lines": lines})
+        out.append({"last": rec.get("last"), "made_at": rec.get("made_at"), "years": years})
+    names = {k: label for k, label, _ in TRACK}
+    return {"records": out, "hit_rate": [{"key": k, "label": names[k], "hits": hits, "scored": n}
+                                         for k, (hits, n) in tally.items() if n]}
 
 
 # ---------- valuation: residual income ----------
@@ -772,8 +826,8 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
     ws["A1"].data_type = "s"
     ws["A1"].font = Font(bold=True, size=14)
     ws["A2"] = ("Rs crore. Lender template: NIM and fee income on average total assets, credit cost on average advances; "
-                "equity is raised at year end when CET1 (net worth / RWA) would fall under the floor. Blue = input, "
-                "green = picked from the Scenarios sheet, black = formula.")
+                "equity is raised at year end when CET1 (net worth / RWA) would fall under the floor. Blue = typed input or reported "
+                "figure, black = formula, green = link to another sheet (the drivers, from the Scenarios sheet as B3 picks).")
     ws["A2"].font = Font(italic=True, color="808080")
     ws["A3"] = "Scenario (1 = base, 2 = bull, 3 = bear)"
     ws["B3"] = SCENARIOS.index(active) + 1
@@ -787,8 +841,8 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
     rows = {key: top + 1 + i for i, (_, key, _) in enumerate(LAYOUT) if key}
     headers = labels(co["dates"]) + [fy(d, True) for d in model.projected_dates(co, n)]
     bold, head_fill = Font(bold=True), PatternFill("solid", fgColor="DDE4EE")
-    formats = {"pct": "0.00%", "days": "0", "num": "#,##0.0;(#,##0.0);-", "chk": "#,##0.00;(#,##0.00);-",
-               "x": '0.0"x";-0.0"x"'}
+    formats = {"pct": "0.00%;(0.00%)", "days": "0", "num": "#,##0.0;(#,##0.0);-", "chk": "#,##0.00;(#,##0.00);-",
+               "x": '0.0"x";(0.0"x")'}
     src = model._scenario_sheet(wb, scenarios, n, headers[nh:], formats, head_fill, DRIVERS)
     hist_r = ratios(co["hist"])
     ws.cell(top, 1, "Rs crore").font = bold
@@ -844,6 +898,7 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
     if peers:
         model._peers_sheet(wb, peers, at or model.datetime.now(), formats, PEERS)
     buf = io.BytesIO()
+    model.polish(wb)
     wb.save(buf)
     return buf.getvalue()
 
@@ -861,7 +916,7 @@ def _valuation_sheet(wb, co, n, v, at, years, formats, head_fill):
     vs["A1"].font = Font(bold=True, size=14)
     vs["A2"] = (f"From the {labels(co['dates'])[-1]} book. Value = book + PV of (PAT - Ke x opening book) + PV of "
                 "terminal RI = (steady-state RoE - Ke) x final book / (Ke - g). No FCFF DCF: a lender's debt is its "
-                "raw material. Blue = input. Rs crore; per share in Rs.")
+                "raw material. Rs crore; per share in Rs. Blue = typed input or reported figure, black = formula, green = link to another sheet.")
     vs["A2"].font = Font(italic=True, color="808080")
     blue, bold = Font(color="0000FF"), Font(bold=True)
     ref, r = {}, 4

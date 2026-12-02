@@ -14,7 +14,7 @@ import threading
 import unicodedata
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
@@ -24,12 +24,23 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError, model_serializer, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, ValidationError, model_serializer, model_validator
 
 import ai
 import lender
+import deals
+import fund
+import lbo
+import merger
+import montecarlo
+import qoe
+import risk
+import yahoo
+import scores
+import sotp
 import model
 import sources
+import guidance
 
 try:  # optional local source of older years (not in this repo)
     from handoff import local_source
@@ -65,7 +76,9 @@ async def _same_origin(request: Request, call_next):
 @app.exception_handler(RequestValidationError)
 def _invalid(_, exc):
     # the default handler echoes inputs back, and a NaN among them can't be JSON-encoded
-    msgs = "; ".join(f"{'.'.join(map(str, e['loc'][1:]))}: {e['msg']}" for e in exc.errors())
+    # a whole-request check (no field) reads as its own sentence, without pydantic's "Value error, " prefix
+    msgs = "; ".join(": ".join(x for x in ('.'.join(map(str, e['loc'][1:])), e['msg'].removeprefix("Value error, ")) if x)
+                     for e in exc.errors())
     return JSONResponse({"detail": f"Invalid request: {msgs}"}, status_code=422)
 
 
@@ -130,12 +143,12 @@ class Quarters(BaseModel):
 class Company(BaseModel):
     name: str
     dates: list[datetime]
-    hist: list[dict[str, float | None]]
+    hist: list[dict[str, FiniteFloat | None]]  # NaN or Infinity in any line (cfo, cogs...) would reach the JSON answer
     market: Market = Market()  # version-3 documents saved before 2.1 have none
     quarters: Quarters | None = None  # none in the export (Milky Mist), or saved before 3.5
     # older years whose filings carry a P&L but no balance sheet (model.pl_only): Statements and the revenue track
     # record only, never a default or the projection. None = none (or saved before they were read)
-    pl_only: list[dict[str, float | str | None]] | None = None
+    pl_only: list[dict[str, FiniteFloat | str | None]] | None = None
     # fetched by ticker (5.1): {symbol, exchange, basis, fetched_at, price_at, industry, years {FY2024: "NSE filing" |
     # "Excel export"}, missing, mismatches, notes, documents}; words and dates only, no number reads it. None = an upload
     source: dict | None = None
@@ -233,7 +246,7 @@ class Report(BaseModel):
 class PeerRow(BaseModel):
     """One peer's comparison measures (model.peer_metrics), read from its NSE filings by rules when you compared; or
     why it couldn't be read (error)."""
-    symbol: str = Field(pattern=r"^[A-Z0-9&-]{1,20}$")
+    symbol: str = Field(pattern=r"^[A-Z0-9&-]{1,20}(\.(NS|BO))?$")  # NSE symbol, or a Yahoo ticker (yahoo.py)
     name: str = Field("", max_length=200)
     year: str | None = Field(None, max_length=20)  # its last reported year
     price: FiniteFloat | None = None
@@ -258,6 +271,173 @@ class Peers(BaseModel):
 NEW_DRIVERS = ("cogs_pct", "dpo")  # added in 3.4; scenarios saved before lack them
 
 
+class Precedent(BaseModel):
+    """A precedent transaction typed by the user (deals.precedents); amounts in Rs crore, stake and premium as fractions."""
+    name: str = Field("", max_length=200)  # the deal, e.g. "Acquirer / Target"
+    date: str | None = Field(None, max_length=20)
+    ev: FiniteFloat | None = Field(None, gt=0)  # enterprise value paid for the stake
+    revenue: FiniteFloat | None = Field(None, gt=0)
+    ebitda: FiniteFloat | None = None
+    stake: FiniteFloat | None = Field(None, gt=0, le=1)  # share bought; None = 100%
+    premium: FiniteFloat | None = Field(None, gt=-1, le=10)  # over the undisturbed price
+    source: str | None = Field(None, max_length=300)
+
+
+class DealMarket(BaseModel):
+    low52: FiniteFloat | None = Field(None, gt=0)
+    high52: FiniteFloat | None = Field(None, gt=0)
+    target_de: FiniteFloat | None = Field(None, ge=0, le=10)  # debt / equity to relever the observed beta at (risk.py)
+    symbol: str | None = Field(None, max_length=30)  # the Yahoo ticker the prices came from (yahoo.py)
+    as_of: str | None = Field(None, max_length=10)
+
+
+def _day(d):
+    """A YYYY-MM-DD string that is a real calendar day: the pattern alone lets 2024-02-30 through to the date maths."""
+    try:
+        datetime.strptime(d, "%Y-%m-%d")
+    except ValueError:
+        raise ValueError(f"{d!r} isn't a calendar date (YYYY-MM-DD)") from None
+    return d
+
+
+Day = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$"), AfterValidator(_day)]
+
+
+class PriceSeries(BaseModel):
+    """Daily closes typed in by CSV (risk.parse_csv), optionally with the index's on the same dates."""
+    dates: list[Day] = Field(max_length=risk.MAX_ROWS)
+    close: list[FiniteFloat] = Field(max_length=risk.MAX_ROWS)
+    index: list[FiniteFloat | None] = Field(max_length=risk.MAX_ROWS)
+
+    @model_validator(mode="after")
+    def _same_length(self):
+        if not (len(self.dates) == len(self.close) == len(self.index)):
+            raise ValueError("dates, close and index must be the same length")
+        if any(not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) for d in self.dates) or any(c <= 0 for c in self.close):
+            raise ValueError("dates must be YYYY-MM-DD and closes positive")
+        return self
+
+
+class Tranche(BaseModel):
+    """One LBO debt tranche (lbo.DEFAULT_TRANCHES): size in x entry EBITDA, rate, yearly amortisation of the original."""
+    name: str = Field(max_length=60)
+    multiple: FiniteFloat = Field(gt=0, le=20)
+    rate: FiniteFloat = Field(ge=0, le=1)
+    amort: FiniteFloat = Field(ge=0, le=1)
+    sweep: bool = True
+    pik: bool = False
+
+
+class LboInputs(BaseModel):
+    """LBO terms (lbo.DEFAULTS); None = the default."""
+    entry_multiple: FiniteFloat | None = Field(None, gt=0, le=200)
+    exit_multiple: FiniteFloat | None = Field(None, gt=0, le=200)
+    years: int | None = Field(None, ge=1, le=15)
+    fees: FiniteFloat | None = Field(None, ge=0, le=0.2)
+    financing_fees: FiniteFloat | None = Field(None, ge=0, le=0.2)
+    min_cash: FiniteFloat | None = Field(None, ge=0)
+    sweep: FiniteFloat | None = Field(None, ge=0, le=1)
+    revolver_rate: FiniteFloat | None = Field(None, ge=0, le=1)
+    max_leverage: FiniteFloat | None = Field(None, gt=0, le=50)
+    min_cover: FiniteFloat | None = Field(None, gt=0, le=50)
+    tranches: list[Tranche] | None = Field(None, max_length=6)
+
+
+class MergerTarget(BaseModel):
+    """The target's numbers captured when it was chosen (merger.target_snapshot)."""
+    name: str = Field(max_length=200)
+    pat: list[FiniteFloat] = Field(max_length=merger.YEARS)
+    ebitda: list[FiniteFloat] = Field(max_length=merger.YEARS)
+    shares: FiniteFloat | None = Field(None, gt=0)
+    price: FiniteFloat | None = Field(None, gt=0)
+    book: FiniteFloat
+    net_debt: FiniteFloat
+    ebitda_last: FiniteFloat | None = None
+    basis: str | None = Field(None, max_length=200)  # where a target by ticker came from (merger_target_yahoo)
+
+
+class MergerInputs(BaseModel):
+    """Merger terms (merger.DEFAULTS); None = the default."""
+    target: MergerTarget | None = None
+    premium: FiniteFloat | None = Field(None, gt=-1, le=5)
+    stake: FiniteFloat | None = Field(None, gt=0, le=1)
+    stock: FiniteFloat | None = Field(None, ge=0, le=1)
+    cash_used: FiniteFloat | None = Field(None, ge=0)
+    debt_rate: FiniteFloat | None = Field(None, ge=0, le=1)
+    cash_yield: FiniteFloat | None = Field(None, ge=0, le=1)
+    synergies: FiniteFloat | None = None
+    integration: FiniteFloat | None = Field(None, ge=0)
+    fees: FiniteFloat | None = Field(None, ge=0, le=0.2)
+    intangibles: FiniteFloat | None = Field(None, ge=0, le=1)
+    amort_years: int | None = Field(None, ge=1, le=50)
+    tax: FiniteFloat | None = Field(None, ge=0, lt=1)
+
+
+class SotpPart(BaseModel):
+    name: str = Field("", max_length=120)
+    kind: Literal["segment", "listed", "other"] = "segment"
+    ebitda: FiniteFloat | None = None
+    multiple: FiniteFloat | None = Field(None, ge=0, le=200)
+    value: FiniteFloat | None = None
+    source: str | None = Field(None, max_length=300)
+
+
+class Sotp(BaseModel):
+    parts: list[SotpPart] = Field([], max_length=sotp.MAX_PARTS)
+    holdco_discount: FiniteFloat = Field(0.2, ge=0, lt=1)
+
+
+class QoeItem(BaseModel):
+    label: str = Field("", max_length=200)
+    amount: FiniteFloat | None = None
+    source: str | None = Field(None, max_length=300)
+
+
+class Qoe(BaseModel):
+    adjustments: list[QoeItem] = Field([], max_length=qoe.MAX_ITEMS)
+    debt_like: list[QoeItem] = Field([], max_length=qoe.MAX_ITEMS)
+
+
+class Deals(BaseModel):
+    """Deal inputs saved with the model (docs/DEALS_PLAN.md); optional, so older documents need no version change."""
+    lbo: LboInputs | None = None
+    merger: MergerInputs | None = None
+    sotp: Sotp | None = None
+    qoe: Qoe | None = None
+    prices: PriceSeries | None = None
+    precedents: list[Precedent] = Field([], max_length=deals.MAX_PRECEDENTS)
+    exit_multiple: FiniteFloat | None = Field(None, gt=0, le=200)  # None = the peers' (or own historical) median
+    market: DealMarket = DealMarket()
+
+
+# Driver values that make the statements impossible, refused with a 422 naming the scenario and driver:
+# key -> (low, high, why). A path is checked at its start and end (the years between lie on the line). Wider than
+# ai.BOUNDS (what a document may plausibly say) and than every rule default.
+LIMITS = {"growth": (-1.0, None, "revenue would turn negative"),
+          "ebitda_margin": (None, 1.0, "EBITDA can't be more than revenue"),
+          "tax_rate": (0.0, 1.0, "tax is a share of profit before tax"),
+          "payout": (0.0, 1.0, "the dividend is a share of net profit")}
+LENDER_LIMITS = {"adv_growth": (-1.0, None, "advances would turn negative"), "tax_rate": LIMITS["tax_rate"], "payout": LIMITS["payout"],
+                 "adv_assets": (None, 1.0, "advances are part of total assets, so other assets would turn negative")}
+
+
+def _limit_error(s, a, lender_):
+    """The first driver in scenario s's paths a ({key: DriverPath}) outside LIMITS, as an analyst-readable message."""
+    labels = {k: label for k, label, _ in (lender.DRIVERS if lender_ else model.DRIVERS)}
+    for k, (lo, hi, why) in (LENDER_LIMITS if lender_ else LIMITS).items():
+        p = a.get(k)
+        for when, x in (("first forecast year", p and p.start), ("last forecast year", p and p.end)):
+            if x is None or (lo is None or x >= lo) and (hi is None or x <= hi):
+                continue
+            where = f" in the {when}" if p.end is not None else ""
+            ok = (f"between {lo:.0%} and {hi:.0%}" if lo is not None and hi is not None
+                  else f"of {lo:.0%} or more" if lo is not None else f"of {hi:.0%} or less")
+            name = labels[k] if labels[k][:2].isupper() else labels[k][0].lower() + labels[k][1:]  # keep "EBITDA"
+            return (f"{s.capitalize()} case: {name} of {x:.1%}{where} isn't possible: {why}. "
+                    f"Enter a value {ok}.")
+    return None
+
+
 class ModelRequest(BaseModel):
     """The model document (version 6) minus what the engine ignores (excluded_years, saved_at)."""
     company: Company
@@ -280,6 +460,27 @@ class ModelRequest(BaseModel):
     # (model.forecast_record + track_record), oldest first, scored against the actuals on every projection.
     # ponytail: untyped dicts, only ever written by track_record; every reader takes them with .get
     track: list[dict] = Field([], max_length=model.MAX_TRACK)
+    # deal inputs (deals.py), kept raw and validated by deal_inputs(): an out-of-range deal input then costs only the
+    # deal outputs, never the whole model
+    deals: dict | None = None
+
+    def deal_inputs(self):
+        """(Deals, None), or Deals without the sections that failed validation and why: each section (LBO, merger,
+        precedents...) is checked on its own, so one out-of-range input leaves out only its own section."""
+        if not self.deals:
+            return Deals(), None
+        kept, errors = {}, []
+        for key, value in self.deals.items():
+            if key not in Deals.model_fields:
+                continue
+            try:
+                kept[key] = getattr(Deals.model_validate({key: value}), key)
+            except ValidationError as e:
+                err = e.errors()[0]
+                errors.append(f"{' > '.join(str(x) for x in err.get('loc', ()))}: {err.get('msg', 'invalid').removeprefix('Value error, ')}")
+        why = None if not errors else (f"A deal input is out of range ({'; '.join(errors[:3])}). Correct it on its Deals page; "
+                                       "the other deal results are shown without that section.")
+        return Deals(**kept), why
 
     @model_validator(mode="before")
     @classmethod
@@ -328,20 +529,27 @@ class ModelRequest(BaseModel):
             missing = {k for k, _, _ in (lender.DRIVERS if self.lender else model.DRIVERS)} - a.keys()
             if missing:
                 raise HTTPException(422, f"Missing assumptions in {s}: {sorted(missing)}")
+            if why := _limit_error(s, a, self.lender):
+                raise HTTPException(422, why)
         sc = {s: {k: v.model_dump() for k, v in a.items()} for s, a in self.scenarios.items()}
         return self.upgraded(), sc, self.n
 
     def projection(self):
         co, sc, n = self.args()
         run = lender.project if self.lender else model.project
-        out = {s: run(co["hist"], model.expand(sc[s], n), n) for s in model.SCENARIOS}
+        out = {}
+        for s in model.SCENARIOS:
+            try:
+                out[s] = run(co["hist"], model.expand(sc[s], n), n)
+            except ValueError as e:  # an input the engine can't project (lender.project: advances % assets <= 0)
+                raise HTTPException(422, f"{s.capitalize()} case: {e}") from None
         for s, proj in out.items():
             if any(v is not None and not math.isfinite(v) for row in proj for v in row.values()):
                 raise HTTPException(422, f"Those {s} assumptions make the numbers too large to project. "
                                          "Try smaller values.")
         return co, sc, n, out
 
-    def peer_table(self, co):
+    def peer_table(self, co, ntm=None):
         """The company against its saved peers (model.peer_table) at this model's price and share count; None
         without peers. Rules only: the peers' rows were read when you compared, nothing is fetched here."""
         if not (self.peers and self.peers.rows):
@@ -350,7 +558,7 @@ class ModelRequest(BaseModel):
         eng = lender if self.lender else model
         own = {"name": co["name"], "symbol": self.peers.symbol or (co.get("source") or {}).get("symbol"),
                "year": model.labels(co["dates"])[-1],
-               "metrics": eng.peer_metrics(co["hist"], v.price or m.get("price"), v.shares or m.get("shares"))}
+               "metrics": eng.peer_metrics(co["hist"], v.price or m.get("price"), v.shares or m.get("shares"), **({"ntm": ntm} if eng is model else {}))}
         return model.peer_table(own, [r.model_dump() for r in self.peers.rows], eng.PEERS)
 
     def dcf(self, co, sc, n, out):
@@ -850,14 +1058,18 @@ def _draft_ctx(req):
     """What the rules know before reading anything: the upgraded history, its ratios and ranges, the rule defaults,
     the drivers worth asking about (COGS % only on a COGS basis, payable days only once payables exist)."""
     co = req.company.model_dump()
-    labels, up = model.labels(co["dates"]), upgraded(co, [f.model_dump() for f in req.filings], req.notes)
-    hist, r = up["hist"], model.ratios(up["hist"])
+    bank = co.get("kind") == "lender"
+    eng = lender if bank else model
+    labels = model.labels(co["dates"])
+    up = co if bank else upgraded(co, [f.model_dump() for f in req.filings], req.notes)
+    hist, r = up["hist"], eng.ratios(up["hist"])
     try:
-        d = model.default_assumptions(hist, exclude=set(req.excluded_years), labels=labels)
+        d = (lender.defaults(hist, exclude=set(req.excluded_years), labels_=labels) if bank else
+             model.default_assumptions(hist, exclude=set(req.excluded_years), labels=labels))
     except ValueError as e:
         raise HTTPException(422, str(e))
-    kinds = {k: kind for k, _, kind in model.DRIVERS}
-    asked = [k for k, _, _ in model.DRIVERS if not (k == "cogs_pct" and not model.on_cogs(hist))
+    kinds = {k: kind for k, _, kind in eng.DRIVERS}
+    asked = list(kinds) if bank else [k for k, _, _ in model.DRIVERS if not (k == "cogs_pct" and not model.on_cogs(hist))
              and not (k == "dpo" and not up["sources"]["used"]["payables"])]
     ranges = {}
     for k in kinds:
@@ -866,18 +1078,20 @@ def _draft_ctx(req):
     unit = lambda k, v: v * 100 if kinds[k] == "pct" else v  # noqa: E731  the reply's units: percent for pct drivers
     rows = [{"key": k, "label": lb, "kind": kinds[k], "default": unit(k, d[k]),
              "hist": [(y, unit(k, x[k])) for y, x in list(zip(labels, r))[-6:] if x[k] is not None]}
-            for k, lb, _ in model.DRIVERS if k in asked]
+            for k, lb, _ in eng.DRIVERS if k in asked]
     dates = model.projected_dates(co, req.n)
     last = hist[-1]
-    return {"hist": hist, "defaults": d, "ends": model.default_ends(hist, d), "kinds": kinds, "asked": asked, "ranges": ranges, "rows": rows,
+    return {"lender": bank, "hist": hist, "defaults": d, "ends": {} if bank else model.default_ends(hist, d),
+            "shifts": lender.SHIFT if bank else SHIFT, "kinds": kinds, "asked": asked, "ranges": ranges, "rows": rows,
             "years": (model.fy(dates[0], True), model.fy(dates[-1], True)), "n": req.n,
-            "size": max(last["revenue"], model._debt(last)), "revenue": last["revenue"],
+            "size": last["total_assets"] if bank else max(last["revenue"], model._debt(last)),
+            "revenue": last.get("revenue", 0.0),
             "given": "\n".join(f"{x['key']} " + " ".join(f"{v:.1f}" for _, v in x["hist"]) + f" {x['default']:.1f}" for x in rows)}
 
 
 def _history(k, ctx, pid=None):
     """A driver from history: the rule default (default_assumptions) for base, bull and bear seeded around it."""
-    v, s, e = ctx["defaults"][k], SHIFT.get(k, 0.0), ctx["ends"].get(k)
+    v, s, e = ctx["defaults"][k], ctx["shifts"].get(k, 0.0), ctx["ends"].get(k)
     value = {c: {"start": v + d, "end": None if e is None else e + d} for c, d in (("base", 0.0), ("bull", s), ("bear", -s))}
     return {"id": pid or hashlib.sha1(f"assume:{k}:history:{v!r}".encode()).hexdigest()[:12], "kind": "assumption",
             "field": k, "value": value, "unit": ctx["kinds"][k], "period": "–".join(ctx["years"]),
@@ -922,7 +1136,8 @@ def _consistency(ctx, base):
     """The base set projected by the engine (first projected year label, rows), for the capex and payout checks."""
     a = {k: base.get(k, {"start": v, "end": None}) for k, v in ctx["defaults"].items()}
     try:
-        return ctx["years"][0], model.project(ctx["hist"], model.expand(a, ctx["n"]), ctx["n"])
+        eng = lender if ctx.get("lender") else model
+        return ctx["years"][0], eng.project(ctx["hist"], model.expand(a, ctx["n"]), ctx["n"])
     except (ArithmeticError, ValueError):
         return None
 
@@ -930,8 +1145,10 @@ def _consistency(ctx, base):
 def _checked(items, ctx, base):
     """[(reply item, report, sent pages, page texts)] -> proposals; the base set takes every value that parsed."""
     parsed = [(x, r, sent, pages, *_parse(x, ctx["kinds"][x["key"]])) for x, r, sent, pages in items]
-    for x, _, _, _, value, bad in parsed:
-        if not bad:
+    preflight = ([_drafted(x, r, sent, pages, value, bad, dict(ctx, consistency_pending=True), None)
+                  for x, r, sent, pages, value, bad in parsed] if ctx.get("lender") else None)
+    for i, (x, _, _, _, value, bad) in enumerate(parsed):
+        if not bad and (preflight is None or preflight[i]["status"] == "proposed"):
             base = dict(base, **{x["key"]: value["base"]})
     proj = _consistency(ctx, base)
     return [_drafted(x, r, sent, pages, value, bad, ctx, proj) for x, r, sent, pages, value, bad in parsed]
@@ -939,12 +1156,11 @@ def _checked(items, ctx, base):
 
 @app.post("/api/assumptions/draft")
 def draft(req: DraftRequest):
-    _no_lender(req.company)
     """Every driver for base, bull and bear: from the attached documents where the LLM finds them, each with a page and
     quote and checked by rules, else the rule default ("from history"). Without LLM_CMD or documents, all from
     history with a message. The client shows them against the current values; nothing changes until accepted."""
     ctx = _draft_ctx(req)
-    keys = [k for k, _, _ in model.DRIVERS]
+    keys = list(ctx["kinds"])
     hist = lambda why: {"proposals": [_history(k, ctx) for k in keys], "message": why, "pages": []}  # noqa: E731
     if not req.reports:
         return hist("No documents attached, so every driver comes from history (the rule defaults). Attach an annual "
@@ -979,7 +1195,6 @@ def draft(req: DraftRequest):
 
 @app.post("/api/assumptions/check")
 def assumptions_check(req: DraftRequest):
-    _no_lender(req.company)
     """Before accepting: the rules again on each proposal, from its saved reply and the stored page text (no LLM call),
     with the consistency checks run on the base case the accepted values would make. History ones come back with
     today's rule default."""
@@ -1010,6 +1225,22 @@ ANSWERS = "_answers"  # library root: <slug>.json {"answers": [...newest first]}
 ANSWERS_MAX = 200  # ponytail: oldest dropped past this; nobody scrolls 200 questions
 ANSWERS_LOCK = threading.Lock()  # one read-modify-write of an answers file at a time
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+class GuidanceRequest(DraftRequest):
+    item: dict
+
+
+@app.post("/api/guidance/check")
+def guidance_check(req: GuidanceRequest):
+    return guidance.check(req.item, [r.model_dump() for r in req.reports],
+                          lambda r: report_pages(Report.model_validate(r)), company=req.company.model_dump())
+
+
+@app.post("/api/guidance/evaluate")
+def guidance_evaluate(req: DraftRequest):
+    co = req.company.model_dump()
+    return {"items": guidance.evaluate(co, req.notes), "metrics": guidance.metrics(co)}
 
 
 class AskRequest(DraftRequest):
@@ -1044,13 +1275,13 @@ def _ask_proposal(req, reply, docs, sent):
     the figure must be printed in its quote), or None. Bull and bear sit around it as the rule default's do."""
     d = reply.get("driver")
     cites = reply.get("citations") or []
-    if not d or req.company.kind or not 0 <= d["citation"] < len(cites):
+    if not d or not 0 <= d["citation"] < len(cites):
         return None
     ctx = _draft_ctx(req)
     k, c = d["key"], cites[d["citation"]]
     if k not in ctx["asked"] or k == "debt_change" or c["doc"] not in docs:
         return None
-    kind, s = ctx["kinds"][k], SHIFT.get(k, 0.0) * (100 if ctx["kinds"][k] == "pct" else 1)
+    kind, s = ctx["kinds"][k], ctx["shifts"].get(k, 0.0) * (100 if ctx["kinds"][k] == "pct" else 1)
     x = {"key": k, "from": "documents", **{case: {"start": d["value"] + sh, "end": None} for case, sh in
                                            (("base", 0.0), ("bull", s), ("bear", -s))},
          "reasoning": "Management's figure, from an answer on Ask the filings; the quote prints it.",
@@ -1065,6 +1296,48 @@ def _ask_proposal(req, reply, docs, sent):
     if not holds:
         p["status"] = "rejected"
     return p
+
+
+def answer_pages(name, question, docs, picks, hits, drivers=()):
+    """The model answers from the picked pages only; rules check every quote and number, with one retry fed what
+    failed (a retry the service refuses keeps the first answer and its failed checks). docs {label: (Report, pages)},
+    pages[n - 1] page n's texts; picks [(score, label, page)]. (entry without a proposal, reply, sent, ok)."""
+    sent = {lb: sorted(n for _, b, n in picks if b == lb) for lb in docs}
+    pages = [(lb, doc_title(docs[lb][0]), n, docs[lb][1][n - 1][0]) for _, lb, n in picks]
+    page_of = {lb: pages_ for lb, (_, pages_) in docs.items()}
+    why, checks, rounds, reply = None, [], 0, None
+    for rounds in (1, 2):
+        try:
+            got = ai.ask_filings(ai.ask_prompt(name, question, pages, drivers, why))
+        except ai.LLMError as e:
+            if reply is None:
+                raise HTTPException(502, str(e))
+            rounds = 1
+            break
+        reply = got
+        if not (reply.get("answer") or "").strip():
+            break
+        checks = ai.ask_checks(reply, page_of, sent)
+        failed = [c for c in checks if c["pass"] is False]
+        if not failed:
+            break
+        why = "\n".join(f"- {c['name']}: {c['detail']}" for c in failed)
+    answered = bool((reply.get("answer") or "").strip())
+    ok = answered and all(c["pass"] is not False for c in checks)
+    cites = [{"report": docs[c["doc"]][0].id, "file": docs[c["doc"]][0].file, "year": docs[c["doc"]][0].year,
+              "kind": docs[c["doc"]][0].kind, "date": getattr(docs[c["doc"]][0], "date", None), "page": c["page"],
+              "quote": c["quote"].strip()[:600]}
+             for c in reply.get("citations") or [] if c["doc"] in docs]
+    now = datetime.now().isoformat(timespec="seconds")
+    entry = {"id": os.urandom(6).hex(), "question": question,
+             # complete false: the pages answer part of it (the AI says so); shown, not counted as answered
+             "status": ("answered" if reply.get("complete", True) is not False else "partial") if ok
+             else "failed" if answered else "not_found",
+             "answer": reply["answer"].strip()[:ai.ASK_LEN * 2] if answered else None,
+             "citations": cites if answered else [], "checks": checks, "rounds": rounds, "asked_at": now,
+             "pages": [{k: h[k] for k in ("report", "file", "year", "kind", "date", "page")} for h in hits],
+             "proposal": None, "ai": True}
+    return entry, reply, sent, ok
 
 
 @app.post("/api/ask")
@@ -1092,38 +1365,9 @@ def ask(req: AskRequest):
         why = ("No page of the attached documents uses the question's words. Try other terms (order book, capex, margin)."
                if not picks else "" if req.search_only else "AI is off, so these are the pages that match your words. " + ai.NOT_SET)
         return {"hits": hits, "answer": None, "message": why, "missing": gone}
-    sent = {lb: sorted(n for _, b, n in picks if b == lb) for lb in docs}
-    pages = [(lb, doc_title(docs[lb][0]), n, docs[lb][1][n - 1][0]) for _, lb, n in picks]
-    drivers = [] if req.company.kind else [(k, lb, kind) for k, lb, kind in model.DRIVERS if k != "debt_change"]
-    page_of = {lb: pages_ for lb, (_, pages_) in docs.items()}
-    why, checks, rounds = None, [], 0
-    try:
-        for rounds in (1, 2):
-            reply = ai.ask_filings(ai.ask_prompt(req.company.name, question, pages, drivers, why))
-            if not (reply.get("answer") or "").strip():
-                break
-            checks = ai.ask_checks(reply, page_of, sent)
-            failed = [c for c in checks if c["pass"] is False]
-            if not failed:
-                break
-            why = "\n".join(f"- {c['name']}: {c['detail']}" for c in failed)
-    except ai.LLMError as e:
-        raise HTTPException(502, str(e))
-    answered = bool((reply.get("answer") or "").strip())
-    ok = answered and all(c["pass"] is not False for c in checks)
-    cites = [{"report": docs[c["doc"]][0].id, "file": docs[c["doc"]][0].file, "year": docs[c["doc"]][0].year,
-              "kind": docs[c["doc"]][0].kind, "date": getattr(docs[c["doc"]][0], "date", None), "page": c["page"],
-              "quote": c["quote"].strip()[:600]}
-             for c in reply.get("citations") or [] if c["doc"] in docs]
-    now = datetime.now().isoformat(timespec="seconds")
-    entry = {"id": os.urandom(6).hex(), "question": question,
-             # complete false: the pages answer part of it (the AI says so); shown, not counted as answered
-             "status": ("answered" if reply.get("complete", True) is not False else "partial") if ok
-             else "failed" if answered else "not_found",
-             "answer": reply["answer"].strip()[:ai.ASK_LEN * 2] if answered else None,
-             "citations": cites if answered else [], "checks": checks, "rounds": rounds, "asked_at": now,
-             "pages": [{k: h[k] for k in ("report", "file", "year", "kind", "date", "page")} for h in hits],
-             "proposal": _ask_proposal(req, reply, docs, sent) if ok else None, "ai": True}
+    drivers = [(k, lb, kind) for k, lb, kind in (lender.DRIVERS if req.company.kind else model.DRIVERS) if k != "debt_change"]
+    entry, reply, sent, ok = answer_pages(req.company.name, question, docs, picks, hits, drivers)
+    entry["proposal"] = _ask_proposal(req, reply, docs, sent) if ok else None
     keep_answer(req.slug, entry)
     return {"hits": hits, "answer": entry, "message": "", "missing": gone}
 
@@ -1328,10 +1572,111 @@ IN_FACTS = ("growth", "ebitda_margin", "tax_rate", "capex_pct", "oi_pct")  # alw
 MAX_CITES = 24  # ponytail: quotes only, never whole pages; the approved quotes already say what the pages hold
 
 
+def _guidance_note_context(doc, co, facts, cite):
+    """Keep guidance distinct from reported facts, including unavailable/pending comparisons."""
+    for item in guidance.evaluate(co, doc.notes)[:12]:
+        if item.get("checked") is not True or not item.get("id"):
+            continue
+        bounds = " to ".join(str(item[k]) for k in ("lower", "upper") if item.get(k) is not None)
+        text = (f"Management guidance for {item.get('label')} {item.get('year')} ({item.get('basis')}): "
+                f"{item.get('criterion')} {bounds} {item.get('unit')}; status {item['status']}. {item['reason']}")
+        if item.get("actual") is not None:
+            text += f" Reported actual: {item['actual']} {item.get('unit')}."
+        cid = cite(text, item, item.get("report"))
+        facts[f"guidance_{item['id']}"] = text + (f" Source {cid}." if cid else "")
+
+
+def _lender_thesis_facts(doc):
+    """Lender facts and approved sources; never reuse industrial FCFF or working-capital facts."""
+    pct = "{:.2%}".format
+    co, sc, n, out = doc.projection()
+    hist, labels = co["hist"], model.labels(co["dates"])
+    v = doc.dcf(co, sc, n, out)
+    years = [model.fy(d, True) for d in model.projected_dates(co, n)]
+    sv = v["scenarios"]
+    f = {"lender_model": "Standalone bank/NBFC model; residual-income valuation on book equity. Subsidiaries are not valued separately.",
+         "nim_basis": "NIM is NII divided by average total assets, not interest-earning assets; credit cost is provisions divided by average advances.",
+         "capital_basis": "The CET1 projection uses net worth divided by proxy RWA; equity is issued at year end when the chosen capital floor requires it."}
+    if v["price"]:
+        f["price"] = f"CMP: {_rs(v['price'])}"
+    for case in model.SCENARIOS:
+        x = sv[case]
+        if (x["per_share"] or 0) > 0:
+            f[f"value_{case}"] = f"{case.capitalize()}-case residual-income fair value: {_rs(x['per_share'])} a share"
+        else:
+            f[f"value_{case}"] = f"{case.capitalize()} case has no fair value: {x['error'] or v['error'] or 'missing share count or nonpositive value'}"
+    if v["price"] and (sv["base"]["per_share"] or 0) > 0:
+        gap = sv["base"]["per_share"] / v["price"] - 1
+        f["upside"] = f"{'Upside' if gap >= 0 else 'Downside'} from CMP to base fair value: {pct(abs(gap))}"
+    if not v["error"]:
+        f["ke"] = f"Cost of equity (Ke): {pct(v['ke'])}; terminal growth {pct(v['g'])}. Risk-free rate, beta and equity risk premium are model inputs, not estimated market facts."
+    for key, label, kind in (("implied_roe", "Market-implied steady-state RoE", "pct"), ("pb", "P/B at CMP", "x"),
+                             ("pabv", "P/ABV at CMP", "x"), ("pe", "P/E at CMP", "x"),
+                             ("bvps", "Book value per share", "money")):
+        if v.get(key) is not None:
+            text = pct(v[key]) if kind == "pct" else _rs(v[key]) if kind == "money" else f"{v[key]:.2f}x"
+            f[key] = f"{label}: {text}"
+    base = sv["base"]
+    if base["roe_t"] is not None:
+        f["roe_t"] = f"Base steady-state RoE (final PAT / opening book): {pct(base['roe_t'])}"
+    if base["justified_pb"] is not None:
+        f["justified_pb"] = f"Base justified P/B: {base['justified_pb']:.2f}x"
+    ratios = lender.ratios(hist)
+    for k, label in lender.TRACK_LINES:
+        if hist[-1].get(k) is not None:
+            f[f"{k}_last"] = f"{label} {labels[-1]}: {model._cr(hist[-1][k])}"
+        f[f"{k}_next"] = f"{label} {years[0]}, base forecast: {model._cr(out['base'][0][k])}"
+    for k in ("roa", "roe", "gnpa_pct", "nnpa_pct", "cet1"):
+        value = ratios[-1].get(k) if k in ("roa", "roe") else hist[-1].get(k)
+        if value is not None:
+            f[f"reported_{k}"] = f"Reported {k} {labels[-1]}: {pct(value)}"
+    props = {p.get("id"): p for p in doc.proposals}
+    reports = {r.id: r for r in doc.reports}
+    cites = {}
+    def cite(what, src, rid=None):
+        file = src.get("file") or (reports[rid].file if rid in reports else None)
+        if file and src.get("quote") and isinstance(src.get("page"), int) and len(cites) < MAX_CITES:
+            cid = f"C{len(cites) + 1}"
+            cites[cid] = {"what": what, "file": file, "page": src["page"], "quote": src["quote"], "report": rid}
+            return cid
+        return None
+    try:
+        defaults = lender.defaults(hist, exclude=set(doc.excluded_years), labels_=labels)
+    except ValueError:
+        defaults = {}
+    sources = doc.assumption_sources.get("base") or {}
+    for k, label, _ in lender.DRIVERS:
+        path = sc["base"][k]
+        prop = props.get(sources.get(k)) or {}
+        cid = cite(f"Approved source behind {label}: {prop.get('reasoning', '')[:200]}", prop.get("source") or {}, prop.get("report")) if not prop.get("from_history") else None
+        why = f"approved document proposal, see {cid}" if cid else "rule default from history" if k in defaults and abs(path["start"] - defaults[k]) < 1e-9 and path.get("end") is None else "set by you"
+        f[f"in_{k}"] = f"Base input {label}: {pct(path['start'])}" + (f" fading to {pct(path['end'])}" if path.get("end") is not None else "") + f" ({why})"
+    raised = sum(r["raised"] for r in out["base"])
+    f["capital_raised"] = f"Base forecast equity issuance across {years[0]}–{years[-1]}: {model._cr(raised)}"
+    for impact in (v.get("note") or {}).get("impact", []):
+        if impact["down"] is not None and impact["up"] is not None:
+            f[f"impact_{impact['key']}"] = (f"{impact['label']} {pct(impact['step'])} down/up from base inputs: "
+                                            f"fair value {_rs(impact['down'])} / {_rs(impact['up'])} a share, other drivers unchanged")
+    for flag in lender.forensic(hist, labels, doc.notes):
+        if flag["severity"] in SEVERITY_WORD:
+            f[f"flag_{flag['key']}"] = f"{SEVERITY_WORD[flag['severity']]}-severity rule check, {flag['title']}: {flag['fact']}. {flag['detail']}"
+    for key, note in doc.notes.items():
+        if not key.startswith("ar:") or not isinstance(note, dict):
+            continue
+        rid = (props.get(note.get("proposal")) or {}).get("report")
+        for row in (note.get("rows") or [])[:4]:
+            cite(f"Approved {note.get('topic')} {note.get('year')}: {row.get('label')}", dict(row, file=note.get("file")), rid)
+    f.update(_track_facts(doc, co, v))
+    _guidance_note_context(doc, co, f, cite)
+    return co["name"], f, cites
+
+
 def _thesis_facts(doc: "ModelDoc"):
     """({key: text}, {id: citation}) the note may use: the verdict numbers, what moves value, break-evens, key numbers,
     the margin's own range, rule checks (lit ones, and leverage even when it passed), inputs with their sources, and the
     quotes behind approved inputs and notes. Rules only."""
+    if doc.lender:
+        return _lender_thesis_facts(doc)
     co, sc, n, out = doc.projection()
     v, hist, labels = doc.dcf(co, sc, n, out), co["hist"], model.labels(co["dates"])
     years, last = [model.fy(d, True) for d in model.projected_dates(co, n)], labels[-1]
@@ -1501,6 +1846,7 @@ def _thesis_facts(doc: "ModelDoc"):
                 amt = f": {model._cr(row['amount'])}" if isinstance(row.get("amount"), (int, float)) else ""
                 cite(f"Annual-report note, {x.get('topic')} {x.get('year')}, {row.get('label')}{amt}.",
                      dict(row, file=x.get("file")), rep)
+    _guidance_note_context(doc, co, f, cite)
     return co["name"], f, cites
 
 
@@ -1528,7 +1874,8 @@ def _track_facts(doc, co, v):
         if x is not None:
             f[f"was_value_{k}"] = f"{k.capitalize()}-case fair value before the {yr} results: {_rs(x)} a share"
     if was.get("implied") is not None:
-        f["was_implied"] = f"Reverse-DCF implied revenue growth before the {yr} results: {_pc(was['implied'])} a year"
+        f["was_implied"] = (f"Market-implied RoE before the {yr} results: {_pc(was['implied'])}" if doc.lender else
+                            f"Reverse-DCF implied revenue growth before the {yr} results: {_pc(was['implied'])} a year")
     if was.get("price"):
         f["was_price"] = f"CMP when the forecast before the {yr} results was saved: {_rs(was['price'])}"
     ids = lambda xs: {x.get("id"): x.get("name") for x in xs or [] if isinstance(x, dict)}  # noqa: E731
@@ -1542,7 +1889,6 @@ def _track_facts(doc, co, v):
 
 @app.post("/api/note/write")
 def write_note(req: ModelDoc):
-    _no_lender(req.company)
     """The note's words. The LLM gets only the computed facts and the approved quotes (_thesis_facts); rules check
     every number, reference and quote and the wording (ai.thesis_checks); a failure is sent back once with the reasons,
     then returned as rejected with what failed. Only this endpoint calls the LLM for the note; nothing reads the
@@ -1570,6 +1916,12 @@ def write_note(req: ModelDoc):
         for rounds in (1, 2):
             reply = ai.merge_repeats(ai.write_thesis(prompt, why))
             checks = ai.thesis_checks(reply, facts, cites, texts)
+            if req.lender:
+                wrong = any(re.search(r"\b(?:FCFF|WACC|EV/EBITDA|reverse.?DCF|implied revenue growth)\b", text, re.I)
+                            for _, text, _, _ in ai.thesis_items(reply))
+                checks.append({"name": "Lender valuation terminology", "pass": not wrong,
+                               "detail": "The note uses the lender's residual-income model." if not wrong else
+                               "Use residual income, Ke and implied RoE; industrial FCFF/WACC or revenue reverse DCF do not describe this model."})
             failed = [c for c in checks if c["pass"] is False]
             if not failed:
                 break
@@ -1638,19 +1990,239 @@ def refresh(req: DefaultsRequest):
 def project(req: ModelRequest):
     co, sc, n, out = req.projection()
     v = req.dcf(co, sc, n, out)
-    return {"years": [model.fy(d, True) for d in model.projected_dates(co, n)], "scenarios": out,
-            "valuation": v, "inputs_hash": inputs_hash(req), "peers": req.peer_table(co),
-            # ponytail: results tracking isn't scored for lenders yet (no forecast record of NII, provisions, PAT)
-            "tracking": None if req.lender else tracking(req, co, v),
+    peers = req.peer_table(co, out["base"][0])
+    d_in, d_err = req.deal_inputs()
+    return {"years": [model.fy(d, True) for d in model.projected_dates(co, n)], "scenarios": out, "deal_input_error": d_err,
+            "valuation": v, "inputs_hash": inputs_hash(req), "peers": peers,
+            "deals": None if req.lender else deals.analyse(v, peers, co["hist"][-1], out["base"][0],
+                                                           {s: rows[-1]["ebitda"] for s, rows in out.items()},
+                                                           d_in.model_dump(), v["period"],
+                                                           lbo.operating_case(out["base"], model.expand(sc["base"], n)["tax_rate"]),
+                                                           out["base"], co["hist"], model.labels(co["dates"])),
+            "risk": stock_risk(req, v, d_in),
+            "quality": None if req.lender else scores.analyse(co["hist"], model.labels(co["dates"]),
+                                                              v["price"] * v["shares"] if v["price"] and v["shares"] else None, v["wacc"]),
+            "tracking": tracking(req, co, v),
             "quarter": None if req.lender else model.quarter_track(co, out["base"])}
+
+
+class MergerTargetRequest(BaseModel):
+    company: Company
+    scenarios: dict[Scenario, dict[str, DriverPath]]
+    valuation: Valuation = Valuation()
+
+
+def stock_risk(req, v, d_in):
+    """risk.stock on the prices stored with the model; the observed beta is relevered at the target debt/equity for an
+    operating company (a bank's deposits make debt/equity meaningless there)."""
+    prices = d_in.prices
+    if not prices:
+        return None
+    target = d_in.market.target_de
+    levered = None if req.lender or not v.get("e") else {"tax": v["tax"], "d_e_now": v["d"] / v["e"], "d_e_target": target if target is not None else v["d"] / v["e"]}
+    return risk.stock(prices.model_dump(), rf=req.valuation.rf, levered=levered)
+
+
+def merger_target(req: MergerTargetRequest):
+    """The target's numbers for the merger model (merger.target_snapshot): its base case's next three years, price,
+    shares, book equity and net debt, as the target's own model has them. An operating company only."""
+    if req.company.kind == "lender":
+        raise HTTPException(422, "The merger model takes an operating company as the target, not a bank or NBFC.")
+    m = ModelRequest(company=req.company, scenarios=req.scenarios, n=merger.YEARS, valuation=req.valuation)
+    co, _, _, out = m.projection()
+    last, market = model.base_row(co["hist"][-1]), co.get("market") or {}
+    return merger.target_snapshot(co["name"], out["base"], req.valuation.shares or market.get("shares"),
+                                  req.valuation.price or market.get("price"), last["share_cap"] + last["reserves"],
+                                  model._debt(last) - last["cash"] - last["investments"],
+                                  last["ebitda"] - (last.get("ebitda_out") or 0.0))
+
+
+app.post("/api/merger/target")(merger_target)
+
+
+class TickerRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=30)
+
+
+def merger_target_yahoo(req: TickerRequest):
+    """A target by ticker from Yahoo Finance: no forecast exists, so its last reported year is held flat for the
+    merger's three years (a run-rate check); price, shares, book equity and net debt as reported."""
+    sym = yahoo.symbol(req.symbol)
+    if not sym:
+        raise HTTPException(422, "That isn't a ticker: type an NSE symbol (TCS) or a Yahoo ticker (TCS.NS).")
+    try:
+        q, rows = yahoo.quote(sym), yahoo.fundamentals(sym)
+    except yahoo.Unavailable as e:
+        raise HTTPException(422, str(e)) from None
+    last = rows[-1]
+    if not last["shares"]:  # there is no Valuation page to type it on for a target by ticker
+        raise HTTPException(422, f"Yahoo has no share count for {sym}: add its statements and choose it from your library.")
+    year = model.labels([datetime.fromisoformat(r["year_end"]) for r in rows])[-1]
+    snap = merger.target_snapshot(q["name"], [{"pat": last["pat"], "ebitda": last["ebitda"]}] * merger.YEARS, last["shares"], q["price"],
+                                  last["reserves"], last["borrowings"] + last["lease"] - last["cash"] - last["investments"], last["ebitda"])
+    return {**snap, "basis": f"Yahoo Finance, {sym}: {year} held flat for three years (no forecast); price at {q['as_of']}"}
+
+
+app.post("/api/merger/target/yahoo")(merger_target_yahoo)
+
+
+class CsvRequest(BaseModel):
+    csv: str = Field(max_length=2_000_000)
+
+
+def risk_parse(req: CsvRequest):
+    """A price CSV as a series, or why it couldn't be read (risk.parse_csv); the client stores the series."""
+    return risk.parse_csv(req.csv)
+
+
+class MarketFetchRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=30)
+    range: Literal["1y", "2y", "5y"] = "5y"
+
+
+def market_fetch(req: MarketFetchRequest):
+    """Daily prices with the Nifty, the last price and 52-week range from Yahoo Finance (yahoo.py), or why not."""
+    sym = yahoo.symbol(req.symbol)
+    if not sym:
+        return {"error": "That isn't a ticker: type an NSE symbol (TCS), a BSE code (500325) or a Yahoo ticker (TCS.NS)."}
+    try:
+        return {**yahoo.history(sym, req.range), "error": None}
+    except yahoo.Unavailable as e:
+        return {"symbol": sym, "error": str(e)}
+
+
+class MarketSearchRequest(BaseModel):
+    q: str = Field(min_length=1, max_length=60)
+
+
+def market_search(req: MarketSearchRequest):
+    try:
+        return {"results": yahoo.search(req.q), "error": None}
+    except yahoo.Unavailable as e:
+        return {"results": [], "error": str(e)}
+
+
+class TickerPeersRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, max_length=12)
+
+
+YAHOO_SOURCE = "Yahoo Finance: reported annual figures; EBITDA = operating income + depreciation (other income left out)"
+
+
+def _yahoo_peer(raw):
+    sym = yahoo.symbol(raw)
+    if not sym:
+        return {"symbol": raw[:30], "name": raw[:30], "error": "Not a ticker."}
+    try:
+        q, rows = yahoo.quote(sym), yahoo.fundamentals(sym)
+    except yahoo.Unavailable as e:
+        return {"symbol": sym, "name": sym, "error": str(e)}
+    shares = rows[-1]["shares"]
+    dates = [datetime.fromisoformat(r["year_end"]) for r in rows]
+    return {"symbol": sym, "name": q["name"], "year": model.labels(dates)[-1], "price": q["price"], "at": q["as_of"],
+            "source": YAHOO_SOURCE, "metrics": model.peer_metrics(rows, q["price"], shares)}
+
+
+def peers_yahoo(req: TickerPeersRequest):
+    """Peers by ticker from Yahoo Finance (yahoo.py): each one's last reported years and price as model.peer_metrics
+    reads them, or why not. Lenders aren't read this way: their lines (deposits, advances) aren't in Yahoo's set."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as pool:
+        return {"rows": list(pool.map(_yahoo_peer, req.symbols))}
+
+
+class SimilarRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=30)
+
+
+def peers_similar(req: SimilarRequest):
+    sym = yahoo.symbol(req.symbol)
+    try:
+        return {"symbols": yahoo.similar(sym) if sym else [], "error": None}
+    except yahoo.Unavailable as e:
+        return {"symbols": [], "error": str(e)}
+
+
+class RiskHolding(BaseModel):
+    name: str = Field(max_length=200)
+    weight: FiniteFloat = Field(gt=0)
+    series: PriceSeries
+
+
+class RiskPortfolioRequest(BaseModel):
+    holdings: list[RiskHolding] = Field(max_length=60)
+    value: FiniteFloat | None = Field(None, ge=0)
+
+
+def risk_portfolio(req: RiskPortfolioRequest):
+    return risk.portfolio([h.model_dump() for h in req.holdings], req.value or 0.0)
+
+
+class FundFlow(BaseModel):
+    date: Day
+    amount: FiniteFloat = Field(ge=-1e15, le=1e15)  # beyond this the sums overflow to inf, which JSON can't carry
+    index: FiniteFloat | None = Field(None, gt=0)
+
+
+class FundRequest(BaseModel):
+    flows: list[FundFlow] = Field(max_length=fund.MAX_FLOWS)
+    nav: FiniteFloat | None = Field(None, ge=0, le=1e15)
+    nav_date: Day | None = None
+    index: FiniteFloat | None = Field(None, gt=0)
+
+
+def fund_returns(req: FundRequest):
+    return fund.run([f.model_dump() for f in req.flows], req.nav, req.nav_date, req.index)
+
+
+class MonteCarloRequest(ModelRequest):
+    mc: dict | None = None  # montecarlo.DEFAULTS overrides: paths, growth_sd, margin_sd, wacc_sd, g_sd, exit_sd, ebitda_sd, hurdle
+
+
+def monte_carlo(req: MonteCarloRequest):
+    """Fair value per share and the LBO's IRR as distributions (montecarlo.py), on request: about a second of
+    re-projection, so it isn't part of every recalculation. Operating companies only."""
+    if req.lender:
+        raise HTTPException(422, "The Monte Carlo runs on the DCF and the LBO, which don't apply to a bank or NBFC.")
+    opts = {k: v for k, v in (req.mc or {}).items() if k in montecarlo.DEFAULTS and isinstance(v, (int, float)) and math.isfinite(v)}
+    bounds = {"paths": (100, 5000), "growth_sd": (0, 0.2), "margin_sd": (0, 0.2), "wacc_sd": (0, 0.05), "g_sd": (0, 0.03),
+              "exit_sd": (0, 10), "ebitda_sd": (0, 0.5), "hurdle": (-0.5, 1)}
+    opts = {k: min(max(v, bounds[k][0]), bounds[k][1]) for k, v in opts.items()}
+    co, sc, n, out = req.projection()
+    v = req.dcf(co, sc, n, out)
+    if v.get("error"):
+        raise HTTPException(422, v["error"])
+    base = model.expand(sc["base"], n)
+    d_in, _ = req.deal_inputs()
+    peers = req.peer_table(co, out["base"][0])
+    d = deals.analyse(v, peers, co["hist"][-1], out["base"][0], {s: rows[-1]["ebitda"] for s, rows in out.items()}, d_in.model_dump(),
+                      v["period"], lbo.operating_case(out["base"], base["tax_rate"]))
+    bridge = d["bridge"]
+    res = {"dcf": montecarlo.dcf(co["hist"], base, v["period"], v["wacc"], v["g"], bridge, v["price"], opts), "lbo": None}
+    if d["lbo"] and not d["lbo"].get("error"):
+        res["lbo"] = montecarlo.lbo_irr(d["lbo"]["ebitda0"], lbo.operating_case(out["base"], base["tax_rate"]), d["lbo"]["inputs"], opts)
+        res["lbo"]["base_irr"] = d["lbo"]["returns"]["irr"]
+    res["base_value"] = v["scenarios"]["base"]["per_share"]
+    return res
+
+
+app.post("/api/montecarlo")(monte_carlo)
+app.post("/api/risk/parse")(risk_parse)
+app.post("/api/market/fetch")(market_fetch)
+app.post("/api/market/search")(market_search)
+app.post("/api/peers/yahoo")(peers_yahoo)
+app.post("/api/peers/similar")(peers_similar)
+app.post("/api/risk/portfolio")(risk_portfolio)
+app.post("/api/fund")(fund_returns)
 
 
 @app.post("/api/export")
 def export(req: ModelRequest):
-    co, sc, n, _ = req.projection()
+    co, sc, n, out = req.projection()
     safe = re.sub(r"[^\w\- ]+", "", co["name"], flags=re.ASCII).strip() or "company"  # headers are latin-1
     return Response((lender if req.lender else model).to_excel(co, sc, n, req.active, req.valuation.model_dump(),
-                                                                 req.peer_table(co)),
+                                                                 req.peer_table(co, out["base"][0]),
+                                                                 **({} if req.lender else {"deals_in": req.deal_inputs()[0].model_dump()})),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{safe} model.xlsx"'})
 
@@ -1920,7 +2492,7 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
         if not local:
             co["name"] = other["name"]
     elif filed and other:
-        co, filled, mism, merged = model.merge(filed, other)
+        co, filled, mism, merged = model.merge(filed, other, model.tagged_leases(read))
         if not local:
             co["name"] = other["name"]  # the saved model keeps its name, so the library keeps one row for the company
     elif filed:
@@ -2048,6 +2620,10 @@ def _stream(events, doing, instead):
 def _lit(req, co):
     """The warning signs lit now (red and amber rule checks): [{id, name}]."""
     labels = model.labels(co["dates"])
+    if req.lender:
+        checks = model.rule_checks(co["hist"], labels, [], lender.data_checks(co), req.notes,
+                                   lender.forensic(co["hist"], labels, req.notes))
+        return [{"id": c["id"], "name": c["name"]} for c in checks if c["status"] in ("red", "amber")]
     checks = model.rule_checks(co["hist"], labels, model.detect_oneoffs(co["hist"], labels),
                                model.data_checks(req.company.model_dump()), req.notes)
     return [{"id": c["id"], "name": c["name"]} for c in checks if c["status"] in ("red", "amber")]
@@ -2059,7 +2635,8 @@ def track_record(doc: "ModelDoc", new_years=(), now=None):
     co, sc, n, out = doc.projection()
     ex = {s: model.expand(sc[s], n) for s in model.SCENARIOS}
     cover = _coverage(out, co, ex, doc.valuation.model_dump())
-    return {**model.forecast_record(co, ex["base"], out["base"]), "made_at": doc.saved_at,
+    eng = lender if doc.lender else model
+    return {**eng.forecast_record(co, ex["base"], out["base"]), "made_at": doc.saved_at,
             "recorded_at": (now or datetime.now()).isoformat(timespec="seconds"), "new_years": list(new_years),
             "values": cover["values"], "price": cover["price"], "implied": cover["implied"], "growth": cover["growth"],
             "flags": _lit(doc, co), "note": bool(doc.note), "kept": []}
@@ -2077,7 +2654,7 @@ def with_results(doc: "ModelDoc", company, filings=(), now=None):
     if not years and not q:
         return None, [], None
     d = doc.model_copy(deep=True)
-    if years and not doc.lender and not any(r.get("last") == model.labels(doc.company.dates)[-1] for r in d.track):
+    if years and not any(r.get("last") == model.labels(doc.company.dates)[-1] for r in d.track):
         d.track = [*d.track, track_record(doc, years, now)][-model.MAX_TRACK:]
     d.company = new.model_copy(update={"name": doc.company.name})  # the library keeps one row per company
     if q and not years:  # a new quarter alone: when it came in, so the list can say "new results" until you review
@@ -2095,6 +2672,13 @@ def tracking(req, co, v):
     price needs, warning signs. None until a forecast has been recorded."""
     if not req.track:
         return None
+    if req.lender:
+        rec, sv = req.track[-1], v["scenarios"]
+        return {**lender.track(req.track, co), "proposals": [],
+                "was": {k: rec.get(k) for k in ("last", "made_at", "recorded_at", "new_years", "values", "price", "implied", "flags", "note")},
+                "now": {"values": {s: sv[s]["per_share"] if (sv[s]["per_share"] or 0) > 0 else None
+                                   for s in model.SCENARIOS}, "price": v["price"],
+                        "implied": v["implied_roe"], "flags": _lit(req, co)}}
     labels = model.labels(co["dates"])
     try:
         d = model.default_assumptions(co["hist"], exclude=set(req.excluded_years), labels=labels)

@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Notice } from './ui/Notice'
 import { lower, type Upgrade } from './Model'
 import { useHref } from './route'
+import { readReport } from './demo-documents'
 import { T } from './Term'
 import {
   api, dec2, DOC_KINDS, fmt, isAnnual, money, postJson, type ArNote, type DocKind, type ArValue, type Check, type Company, type Decided, type Filing,
   type FlagNote, type Forensic, type NotesPlan, type OneOffNote, type Proposal, type Report, type Sources as Used,
 } from './lib'
+
+const HOSTED = import.meta.env.VITE_DEMO === '1'
 
 const KIND: Record<Filing['kind'], string> = { quarter: 'Quarter', half: 'Half year', annual: 'Year', other: 'Period' }
 const PER_SHARE = new Set(['eps_basic', 'eps_diluted', 'face_value'])
@@ -30,22 +34,25 @@ const show = (p: Proposal) => (typeof p.value !== 'number' ? (p.value == null ? 
   : p.unit === 'Rs crore' ? `Rs ${Math.abs(p.value) >= 100 ? money(p.value) : dec2(p.value)} cr` : `${dec2(p.value)}${p.unit ? ` ${p.unit}` : ''}`)
 const amount = (k: string, v: number) => (PER_SHARE.has(k) ? `Rs ${dec2(v)}` : money(v))
 
-/** Shown once at the top of a page with AI buttons when no AI command is set; each button then just says "AI is off". */
-export function AiOffNote({ ai }: { ai: AiStatus | null }) {
+/** Shown once at the top of a page with AI buttons when AI isn't available (B3): the AI buttons themselves are then
+ * hidden, not repeated disabled. `children` adds what waits for it on this page. */
+export function AiOffNote({ ai, children }: { ai: AiStatus | null; children?: ReactNode }) {
   const href = useHref()
   if (!ai || ai.available) return null
-  return <p className="notice-in" id="ai-off">AI reading and writing is off. Everything else here is computed by rules.{' '}
-    <a href={href('documents', 'ai')}>How to turn it on</a></p>
+  return <Notice kind="info" action={HOSTED ? undefined : <a href={href('documents', 'ai')}>Set up AI (LLM_CMD)</a>}>
+    {HOSTED ? 'AI reading isn’t available on this shared site' : 'AI reading is off'}; everything on this page is computed by rules.{children && <> {children}</>}
+  </Notice>
 }
 
-export interface AiStatus { available: boolean; message: string | null; pdf?: boolean; pdf_message?: string | null }
+/** ask: the shared site answers Ask the filings with AI although the drafting features (available) are off. */
+export interface AiStatus { available: boolean; message: string | null; pdf?: boolean; pdf_message?: string | null; ask?: boolean }
 /** LLM_CMD set on the server (and pdftotext there)? Only the AI buttons need it; everything else works without. */
 let aiStatus: Promise<AiStatus | null> | null = null // asked once per page load: it only changes when the server restarts
 export function useAi() {
   const [ai, setAi] = useState<AiStatus | null>(null)
   useEffect(() => {
     aiStatus ??= api<AiStatus>('/api/ai').then(x => (x.available ? x : { ...x,
-      message: 'AI off' }))
+      message: HOSTED ? (x.message ?? 'AI is not connected on this shared site') : 'AI off' }))
       .catch(() => { aiStatus = null; return null })
     let live = true
     aiStatus.then(x => { if (live) setAi(x) })
@@ -515,19 +522,36 @@ export function AttachReport({ years, ai, onReports }: {
   const what = DOC_KINDS[kind].toLowerCase()
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null)
+  const reading = useRef<AbortController | null>(null)
+  useEffect(() => () => reading.current?.abort(), []) // leaving the page stops a long scan
   const attach = async (file: File | undefined) => {
     if (!file || busy) return
     setBusy(`Reading ${file.name}…`)
     setMsg(null)
-    const body = new FormData()
-    body.append('file', file)
-    body.append('year', year)
-    body.append('kind', kind)
     try {
-      const r = await api<Report>('/api/report', { method: 'POST', body })
+      let r: Report, notes = ''
+      if (HOSTED) {
+        const controller = new AbortController(); reading.current = controller
+        const { ocrPages, lowConfidencePages, unreadablePages, skippedScanPages, ...report } = await readReport(file, year, kind, p => setBusy(p), controller.signal)
+        r = report
+        const pages = (list: number[]) => list.length > 12 ? `${list.slice(0, 12).join(', ')} and ${list.length - 12} more` : list.join(', ')
+        notes = [
+          ocrPages.length ? ` ${ocrPages.length} scanned page${ocrPages.length === 1 ? ' was' : 's were'} recognised${lowConfidencePages.length ? `; check pages ${pages(lowConfidencePages)} against the original, the scan quality was low` : ''}.` : '',
+          unreadablePages.length ? ` Pages ${pages(unreadablePages)} could not be read.` : '',
+          skippedScanPages.length ? ` The scan reader could not start, so ${skippedScanPages.length} scanned page${skippedScanPages.length === 1 ? ' was' : 's were'} skipped; reload and attach it again to retry.` : '',
+        ].join('')
+      } else {
+        const body = new FormData()
+        body.append('file', file)
+        body.append('year', year)
+        body.append('kind', kind)
+        r = await api<Report>('/api/report', { method: 'POST', body })
+      }
       onReports(rs => [...rs.filter(x => !(x.year === year && (x.kind ?? 'annual') === kind) && x.id !== r.id), r])
-      setMsg({ text: `Attached ${r.file} (${r.pages} pages) as the ${year} ${what}.` })
-    } catch (e) { setMsg({ text: (e as Error).message, bad: true }) } finally { setBusy(null) }
+      setMsg({ text: `Attached ${r.file} (${r.pages} pages) as the ${year} ${what}.${notes}`, bad: notes.includes('could not') })
+    } catch (e) {
+      setMsg(reading.current?.signal.aborted ? { text: 'Reading stopped. Nothing was attached.' } : { text: (e as Error).message, bad: true })
+    } finally { reading.current = null; setBusy(null) }
   }
   const off = !!busy || ai?.pdf === false
   return (
@@ -548,8 +572,10 @@ export function AttachReport({ years, ai, onReports }: {
             onChange={e => { attach(e.target.files?.[0]); e.target.value = '' }} />
           Attach the {year} {what} (PDF)
         </label>
-        <span className="muted small" aria-busy={!!busy}>{busy ?? (ai?.pdf === false ? ai.pdf_message : '')}</span>
+        <span className="muted small" role="status" aria-live="polite" aria-busy={!!busy}>{busy ?? (ai?.pdf === false ? ai.pdf_message : '')}</span>
+        {busy && HOSTED && <button type="button" className="link small" onClick={() => reading.current?.abort()}>Cancel reading</button>}
       </div>
+      {HOSTED && <p className="small muted">PDFs are read in this browser for page search and source checks; scanned pages are recognised locally, which can take a while for long scans. Document text stays with this browser’s library.</p>}
       <p className={`src-note ${msg?.bad ? 'is-bad' : ''}`} role="status">{msg?.text}</p>
     </>
   )
@@ -613,7 +639,7 @@ function ReadNotes({ report, company, filings, ai, onProposals }: {
         <button type="button" onClick={read} disabled={!ai?.available || !chosen.length} aria-disabled={!!busy}
           aria-describedby={id}>Read the notes with AI</button>
         <span className="muted small" id={id} aria-busy={!!busy}>
-          {busy ?? (!ai?.available ? ai?.message ?? 'The AI status is unknown; is the server running?'
+          {busy ?? (!ai?.available ? ai?.message ?? (HOSTED ? 'Checking AI availability…' : 'The AI status is unknown; is the server running?')
             : plan ? `Sends ${pages} page${pages === 1 ? '' : 's'}, ${chars.toLocaleString('en-IN')} characters (roughly ` +
               `${tokens(chars).toLocaleString('en-IN')} tokens) in ${chosen.length} call${chosen.length === 1 ? '' : 's'}.` : 'Finding the pages…')}
         </span>
@@ -689,8 +715,8 @@ export function Explain({ year, company, filings, notes, report, proposals, note
       </ul>}
       <div className="prop-ask" ref={askRef}>
         {report ? <>
-          <button type="button" onClick={() => explain(report)} disabled={off} aria-disabled={!!busy}
-            aria-describedby={`${id}-why`}>{note ? 'Explain again' : 'Explain'} from the report</button>
+          {!off && <button type="button" onClick={() => explain(report)} aria-disabled={!!busy}
+            aria-describedby={`${id}-why`}>{note ? 'Explain again' : 'Explain'} from the report</button>}
           <span className="muted small">{report.file}, {report.pages} pages ·{' '}
             <button type="button" className="link" onClick={remove} aria-label={`Remove ${report.file}`}>Remove</button></span>
         </> : <>
@@ -699,12 +725,11 @@ export function Explain({ year, company, filings, notes, report, proposals, note
               onChange={e => { attach(e.target.files?.[0]); e.target.value = '' }} />
             Attach the {year} annual report
           </label>
-          <button type="button" onClick={() => explain(null)} disabled={off} aria-disabled={!!busy}
-            aria-describedby={`${id}-why`}>Explain from the numbers only</button>
+          {!off && <button type="button" onClick={() => explain(null)} aria-disabled={!!busy}
+            aria-describedby={`${id}-why`}>Explain from the numbers only</button>}
         </>}
         <span className="muted small" id={`${id}-why`} aria-busy={!!busy}>
-          {busy ?? (off ? ai?.message ?? 'The AI status is unknown; is the server running?'
-            : ai?.pdf === false && !report ? ai.pdf_message : '')}
+          {busy ?? (ai?.pdf === false && !report ? ai.pdf_message : '')}
         </span>
       </div>
       <p className={`src-note ${msg?.bad ? 'is-bad' : ''}`} role="status">{msg?.text}</p>
@@ -763,18 +788,17 @@ export function FlagExplain({ flag, company, filings, notes, reports, proposals,
       {live && <ul className="src-list explain-live" aria-label={`Explanation of ${flag.title} waiting for you`}>
         <ProposalItem p={live} busy={!!busy} as="h5" title={flag.title} onDecide={decided} />
       </ul>}
-      <div className="prop-ask" ref={askRef}>
-        {report && <button type="button" onClick={() => explain(report)} disabled={off} aria-disabled={!!busy}
+      {!off && <div className="prop-ask" ref={askRef}>
+        {report && <button type="button" onClick={() => explain(report)} aria-disabled={!!busy}
           aria-describedby={`${id}-why`} aria-label={`Explain ${flag.title.toLowerCase()} from the ${report.year} report`}>
           {note ? 'Explain again' : 'Explain'} from the {report.year} report</button>}
-        <button type="button" onClick={() => explain(null)} disabled={off} aria-disabled={!!busy}
+        <button type="button" onClick={() => explain(null)} aria-disabled={!!busy}
           aria-describedby={`${id}-why`} aria-label={`Explain ${flag.title.toLowerCase()} from the numbers only`}>
           {report ? 'From the numbers only' : 'Explain from the numbers only'}</button>
         <span className="muted small" id={`${id}-why`} aria-busy={!!busy}>
-          {busy ?? (off ? ai?.message ?? 'The AI status is unknown; is the server running?'
-            : report ? '' : 'No annual report attached, so no citation.')}
+          {busy ?? (report ? '' : 'No annual report attached, so no citation.')}
         </span>
-      </div>
+      </div>}
       <p className={`src-note ${msg?.bad ? 'is-bad' : ''}`} role="status">{msg?.text}</p>
     </div>
   )

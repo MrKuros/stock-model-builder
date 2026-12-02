@@ -3,7 +3,7 @@ import { Checks } from './Sources'
 import { inputName } from './Model'
 import type { AiStatus as Ai } from './Sources'
 import {
-  NAMES, api, DOC_KINDS, docLabel, fmt, postJson, SCENARIOS, type Drafted, type Kind, type ModelDoc, type Parsed, type Path,
+  NAMES, api, dec2, DOC_KINDS, docLabel, fmt, postJson, SCENARIOS, type Drafted, type Kind, type ModelDoc, type Parsed, type Path,
   type Proposal, type Scenario,
 } from './lib'
 
@@ -12,8 +12,11 @@ type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
 interface Msg { text: string; bad?: boolean }
 
 export const failing = (p: Proposal) => p.checks.some(c => c.pass === false)
-export const path = (p: Path | undefined, kind: Kind) => (p == null ? '–' : p.end != null && Math.abs(p.end - p.start) > 1e-12
-  ? `${fmt(p.start, kind)} → ${fmt(p.end, kind)}` : fmt(p.start, kind))
+export const path = (p: Path | undefined, kind: Kind, precise = false) => {
+  const show = (x: number) => precise && kind === 'pct' ? `${dec2(x * 100)}%` : fmt(x, kind)
+  return p == null ? '–' : p.end != null && Math.abs(p.end - p.start) > 1e-12
+    ? `${show(p.start)} → ${show(p.end)}` : show(p.start)
+}
 const docName = (doc: ModelDoc, p: Proposal) => {
   const r = doc.reports.find(x => x.id === p.report)
   return r ? docLabel(r) : p.source.file ?? 'a document'
@@ -110,7 +113,7 @@ export type Drafting = ReturnType<typeof useDraft>
 export default function DraftPanel({ parsed, doc, d, ai, href }: { parsed: Parsed; doc: ModelDoc; d: Drafting; ai: Ai | null; href: string }) {
   const rows = latest(doc)
   const kinds = Object.fromEntries(parsed.drivers.map(x => [x[0], x[2]])) as Record<string, Kind>
-  const names = Object.fromEntries(parsed.drivers.map(x => [x[0], inputName(x[0], x[1])]))
+  const names = Object.fromEntries(parsed.drivers.map(x => [x[0], inputName(x[0], x[1], doc.company.kind === 'lender')]))
   const src = doc.assumption_sources
   const order = parsed.drivers.map(x => x[0])
   rows.sort((a, b) => order.indexOf(a.field) - order.indexOf(b.field))
@@ -127,7 +130,7 @@ export default function DraftPanel({ parsed, doc, d, ai, href }: { parsed: Parse
           <h2 id="draft-h">Suggest from documents <span className="ai-tag">AI reads · rules check · you decide</span></h2>
           {off ? <p className="small">AI reading is off, so nothing can suggest inputs. <a href={href.replace('#add', '#ai')}>How to turn it on</a> · or set them yourself below.</p>
             : docs.length ? <p className="small">AI reads {docs.map(r => `the ${r.year} ${DOC_KINDS[r.kind ?? 'annual'].toLowerCase()}`).join(', ')} and suggests each input
-                with a quote; rules check the quote, the bounds and the company’s record. Inputs the documents don’t cover keep the rule’s figure.</p>
+                with a quote; rules check the quote, the bounds and the company’s record{doc.company.kind === 'lender' ? ', including capital needed to support the proposed payout' : ''}. Inputs the documents don’t cover keep the rule’s figure.</p>
             : <p className="small">No documents attached, so AI has nothing to read: a suggestion would just repeat the rule defaults. <a href={href}>Attach an annual report or call transcript</a></p>}
         </div>
         {!off && (d.busy
@@ -138,7 +141,7 @@ export default function DraftPanel({ parsed, doc, d, ai, href }: { parsed: Parse
       {rows.length > 0 && <>
         <div className="draft-bar">
           <span className="small">AI read {docs.length} document{docs.length === 1 ? '' : 's'} and suggests {nDoc} input{nDoc === 1 ? '' : 's'}. Rules checked each one{nBad ? `; ${nBad} rejected` : ''}.{rows.length > nDoc ? ` ${rows.length - nDoc} keep the rule’s figure.` : ''}</span>
-          <button type="button" className="btn" onClick={() => d.accept(passing)} disabled={!passing.length} aria-disabled={!!d.busy}>
+          <button type="button" className="btn" onClick={() => d.accept(passing)} disabled={!passing.length || !!d.busy}>
             Use all that passed ({passing.length})</button>
         </div>
         <div className="table-wrap draft-wrap" tabIndex={0} role="region" aria-label="Suggested inputs against yours">
@@ -159,11 +162,12 @@ export const parseIn = (t: string, kind: Kind) => {
   const v = Number(t.trim().replace(/%$/, ''))
   return t.trim() && Number.isFinite(v) ? (kind === 'pct' ? v / 100 : v) : null
 }
-const shown = (v: number, kind: Kind) => (kind === 'pct' ? (v * 100).toFixed(1) : kind === 'days' ? v.toFixed(0) : v.toFixed(0))
+const shown = (v: number, kind: Kind) => String(Number((kind === 'pct' ? v * 100 : v).toPrecision(12)))
 
 function Row({ p, doc, kind, name, d }: { p: Proposal; doc: ModelDoc; kind: Kind; name: string; d: Drafting }) {
   const [edit, setEdit] = useState<Record<Scenario, string> | null>(null)
   const v = p.value as Drafted, bad = failing(p)
+  const showPath = (value: Path | undefined) => path(value, kind, doc.company.kind === 'lender')
   const src = doc.assumption_sources.base?.[p.field]
   const inUse = src === (p.from_history ? 'history' : p.id) && p.status === 'approved'
   const state = p.status === 'proposed' ? null : src === 'manual' ? 'Edited by you' : inUse ? 'Used ✓'
@@ -172,6 +176,7 @@ function Row({ p, doc, kind, name, d }: { p: Proposal; doc: ModelDoc; kind: Kind
   const same = (s: Scenario) => JSON.stringify(v[s]) === JSON.stringify(doc.scenarios[s][p.field])
   const noop = p.status === 'proposed' && ORDER.every(same) // nothing to decide: it is what the model uses already
   const save = () => {
+    if (d.busy) return
     const out = Object.fromEntries(ORDER.map(s => [s, parseIn(edit![s], kind)])) as Record<Scenario, number | null>
     if (ORDER.some(s => out[s] == null)) return
     d.edit(p, out as Record<Scenario, number>)
@@ -182,10 +187,10 @@ function Row({ p, doc, kind, name, d }: { p: Proposal; doc: ModelDoc; kind: Kind
       <th scope="row" role="rowheader">{name}</th>
       {ORDER.map(s => <td key={s} role="cell" className="dv" data-label={NAMES[s]}>{edit
         ? <label><span className="sr">{name}, {s} start{kind === 'pct' ? ', percent' : kind === 'days' ? ', days' : ', Rs crore'}</span>
-          <input className="num" inputMode="decimal" value={edit[s]} onChange={e => setEdit({ ...edit, [s]: e.target.value })}
+          <input className="num" inputMode="decimal" value={edit[s]} disabled={!!d.busy} onChange={e => setEdit({ ...edit, [s]: e.target.value })}
             aria-invalid={parseIn(edit[s], kind) == null} onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEdit(null) }} /></label>
-        : <><span className={`num${p.from_history ? '' : p.status === 'proposed' ? ' ai-num' : ' you-hl'}`}>{path(v[s], kind)}</span>
-          <span className="now">{same(s) ? 'same as now' : <>now <span className="num">{path(doc.scenarios[s][p.field], kind)}</span></>}</span></>}</td>)}
+        : <><span className={`num${p.from_history ? '' : p.status === 'proposed' ? ' ai-num' : ' you-hl'}`}>{showPath(v[s])}</span>
+          <span className="now">{same(s) ? 'same as now' : <>now <span className="num">{showPath(doc.scenarios[s][p.field])}</span></>}</span></>}</td>)}
       <td role="cell" className="ds">{p.from_history
         ? <><span className="srcw rule">Rule</span> <span className="small">the rule’s figure</span></>
         : <><span className="srcw ai">AI suggests</span> <span className="small">{docName(doc, p)}, p.{p.source.page}</span>
@@ -199,15 +204,15 @@ function Row({ p, doc, kind, name, d }: { p: Proposal; doc: ModelDoc; kind: Kind
           && <span className="small"> · size not in the source</span>}</summary>
           <Checks checks={p.checks} /></details>}</td>
       <td role="cell" className="dd">{edit
-        ? <span className="acts"><button type="button" className="btn" onClick={save}>Save</button>
+        ? <span className="acts"><button type="button" className="btn" onClick={save} disabled={!!d.busy}>Save</button>
           <button type="button" className="link" onClick={() => setEdit(null)}>Cancel</button></span>
         : <>{(state ?? (noop ? 'In use already' : null)) && <span className="small dstate">{state ?? 'In use already'}</span>}
           <span className="acts">
             {p.status === 'proposed' && !noop && <>
-              <button type="button" className="btn" onClick={() => d.accept([p])} disabled={bad} aria-disabled={!!d.busy}
-                aria-label={`Use ${name}: base ${path(v.base, kind)}`}>Use</button>
-              <button type="button" className="link" onClick={() => d.reject(p)} aria-label={`Keep mine for ${name}`}>Keep mine</button></>}
-            <button type="button" className="link" aria-label={`Edit ${name}`}
+              <button type="button" className="btn" onClick={() => d.accept([p])} disabled={bad || !!d.busy}
+                aria-label={`Use ${name}: base ${showPath(v.base)}`}>Use</button>
+              <button type="button" className="link" onClick={() => d.reject(p)} disabled={!!d.busy} aria-label={`Keep mine for ${name}`}>Keep mine</button></>}
+            <button type="button" className="link" disabled={!!d.busy} aria-label={`Edit ${name}`}
               onClick={() => setEdit(Object.fromEntries(ORDER.map(s => [s, shown((bad ? doc.scenarios[s][p.field] : v[s]).start, kind)])) as Record<Scenario, string>)}>Edit</button>
           </span></>}</td>
     </tr>

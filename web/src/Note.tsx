@@ -5,17 +5,20 @@ import { bySeverity } from './Risks'
 import { FlagNoteView, useAi } from './Sources'
 import { cagrOf } from './Fundamentals'
 import { Next, PageHead, Sev } from './Shell'
+import { Notice } from './ui/Notice'
+import { openAsk } from './Ask'
 import { useHref } from './route'
 import { T, type TermKey } from './Term'
 import {
   api, clock, fmt, fy, gap, money, postJson, properName, rs, verdict, when, type Cagr, type ModelDoc, type NoteRef, type OneOffNote, type Parsed,
-  type Path, type Projection, type RuleCheck, type Row, type ScenarioValue, type ThesisNote, type Valuation,
+  type LenderValuation, type Path, type Projection, type RuleCheck, type Row, type ScenarioValue, type ThesisNote, type Valuation,
 } from './lib'
 
 /** Average of a straight-line path over the projection: what "ours" means for a faded driver. */
 export const avg = (p: Path | undefined) => (p ? (p.start + (p.end ?? p.start)) / 2 : 0)
 export const shortName = (n: string) => properName(n).replace(/\s+(ltd\.?|limited)$/i, '').trim()
 const pc = (v: number) => fmt(v, 'pct')
+const HOSTED = import.meta.env.VITE_DEMO === '1'
 
 /** A cited number: a button with a dotted underline; it opens its source beside the claim (under the paragraph on a
  * phone) without moving the page. Esc or a click elsewhere closes it and focus goes back to the number. */
@@ -65,7 +68,7 @@ export function Prose({ text, refs, tn, refN, uid, refTo }: { text: string; refs
   return <>{parts.map((p, i) => {
     if (i % 2 === 0 || /^(19|20)\d\d$/.test(p)) return p
     const digits = p.replace(/[,%x]/g, '')
-    if (/^\d+$/.test(digits) && +digits <= 12) return <span key={i} className="num">{p}</span> // a count ("5 years", "1 pp")
+    if (/^\d+$/.test(digits) && +digits <= 12 && !/[%x]$/.test(p)) return <span key={i} className="num">{p}</span> // a count ("5 years", "1 pp")
     const r = refs.find(r => { const s = refSource(tn, r); return s && nums(`${s.text} ${s.quote ?? ''}`).includes(digits) })
     const n = r && refN.get(refKey(r))
     const s = r && refSource(tn, r)
@@ -76,7 +79,7 @@ export function Prose({ text, refs, tn, refN, uid, refTo }: { text: string; refs
 
 /** The company in a sentence: its short name when that's short, else its NSE symbol ("TCS", "Coal India"). */
 export const subjectOf = (c: { name: string; source?: { symbol?: string | null } | null }) =>
-  shortName(c.name).length <= 22 ? shortName(c.name) : c.source?.symbol ?? 'the company'
+  shortName(c.name).length <= 22 ? shortName(c.name) : c.source?.symbol || 'the company'
 /** Growth in words, never a signed rate: "grow 13.5%", "shrink 5.6%". */
 export const grow = (x: number) => (x < 0 ? `shrink ${pc(-x)}` : `grow ${pc(x)}`)
 export const grew = (x: number) => (x < 0 ? `shrank ${pc(-x)}` : `grew ${pc(x)}`)
@@ -182,15 +185,22 @@ export default function NotePage({ parsed, doc, setDoc, projection }: Props) {
   const href = useHref()
   const ai = useAi()
   const tn = doc.note
+  const lender = doc.company.kind === 'lender'
   const stale = !!tn && projection?.inputs_hash != null && projection.inputs_hash !== tn.inputs_hash
   // each fact opens the page that shows its number: forecast lines on the statements, history on Financials,
   // implied growth and break-evens on Reverse DCF; fair value, upside and WACC on Valuation
   const factTo = (k: string) => (k.startsWith('flag_') ? href('risks', k.slice(5)) : k.startsWith('in_') ? href('forecast', k.slice(3))
     : k.startsWith('oneoff_') ? href('risks', 'unusual')
+    : k === 'roe_t' ? href('reverse-dcf')
+    : k === 'capital_raised' ? href('forecast', 'projection')
+    : k === 'nim_basis' ? href('forecast', 'nim')
+    : k === 'capital_basis' ? href('forecast', 'cet1_min')
     : /^(implied|be_|price|gap|over_|under_)/.test(k) ? href('reverse-dcf')
+    : k === 'advances_next' ? href('statements', 'advances', 'balance-sheet')
     : /_next$/.test(k) ? href('statements', k.replace(/_next$/, ''))
-    : k === 'growth' || k === 'margin' ? href('forecast', k === 'margin' ? 'ebitda_margin' : 'growth')
-    : /_last$|^kn_|^range_|^cash_jump|^best|^last\d|^shares|^moved_out|^lev_/.test(k) ? href('financials')
+    : ['adv_growth', 'nim', 'credit_cost', 'cost_income', 'payout', 'cet1_min'].includes(k) ? href('forecast', k)
+    : k === 'growth' || k === 'margin' ? href('forecast', lender ? 'adv_growth' : k === 'margin' ? 'ebitda_margin' : 'growth')
+    : /_last$|^reported_|^kn_|^range_|^cash_jump|^best|^last\d|^shares|^moved_out|^lev_/.test(k) ? href('financials')
     : href('valuation'))
   const notes: { kind: string; text: ReactNode; quote?: string; to?: string }[] = []
   const refN = new Map<string, number>(), refTo = new Map<string, string>()
@@ -206,11 +216,16 @@ export default function NotePage({ parsed, doc, setDoc, projection }: Props) {
   const { answer } = verdictWords(parsed, projection)
   return (
     <>
-      <PageHead label="Model · Research note" title="Research note"
-        purpose="Thesis, priced-in view, risks and monitorables, drafted by AI from this model’s outputs. Every number is checked against the model before saving; the note changes no number."
+      <PageHead page="note"
+        purpose={lender ? 'Lender thesis, residual-income valuation, market-implied RoE, capital and asset-quality risks, drafted from computed facts and approved quotations. Every number is checked before saving; the note changes no model input.' : undefined}
         answer={answer} />
-      {ai && !ai.available && <p className="notice-in">AI drafting is off. The valuation line, risks and key metrics below are computed by rules.{' '}
-        <a href={href('documents', 'ai')}>How to turn it on</a></p>}
+      {ai && !ai.available && (HOSTED
+        ? <Notice action={ai.ask ? <button type="button" className="btn" onClick={openAsk}>Ask the filings</button> : undefined}>
+            AI drafting isn’t available on this shared site; everything on this page is computed by rules.
+            {ai.ask ? ' Ask the filings still answers questions from your attached documents.' : ''}</Notice>
+        : <Notice action={<a href={href('documents', 'ai')}>Set up AI (LLM_CMD)</a>}>
+            AI drafting is off; everything on this page is computed by rules.</Notice>)}
+      {HOSTED && <AnalystNotebook doc={doc} setDoc={setDoc} />}
       <div className="ov-cols">
         <div className="col">
           <Thesis doc={doc} setDoc={setDoc} tn={tn} stale={stale} P={P} refN={refN} />
@@ -239,6 +254,8 @@ export default function NotePage({ parsed, doc, setDoc, projection }: Props) {
  * then the outlier years and data issues. Each line opens its evidence. */
 function Risks({ parsed, doc, tn, P }: { parsed: Parsed; doc: ModelDoc; tn: ThesisNote | null; P: Pr }) {
   const href = useHref()
+  const ai = useAi()
+  const see = !ai?.available || doc.company.kind === 'lender' // explaining needs AI: otherwise the link just opens the flag
   const recent = parsed.years.slice(-3)
   const oneoffs = parsed.oneoffs.filter(o => recent.includes(o.year))
   const issues = parsed.checks
@@ -247,7 +264,7 @@ function Risks({ parsed, doc, tn, P }: { parsed: Parsed; doc: ModelDoc; tn: Thes
   const waiting = radar.filter(f => f.needs && f.severity === 'not_checked')
   return (
     <section className="sec" aria-labelledby="risks-h">
-      <h2 id="risks-h" className="label sec-label"><span>Risks · <b>forensic red flags by rules, then the AI’s wording</b></span><span>by severity</span></h2>
+      <h2 id="risks-h" className="label sec-label"><span>Risks · <b>forensic red flags by rules{ai?.available ? ', then the AI’s wording' : ''}</b></span><span>by severity</span></h2>
       {!lit.length && !oneoffs.length && !issues.length && <p className="small-note">No forensic flags, outlier years or data issues in the last three reported years.</p>}
       <ul className="risks">
         {lit.map(f => {
@@ -257,7 +274,7 @@ function Risks({ parsed, doc, tn, P }: { parsed: Parsed; doc: ModelDoc; tn: Thes
               <p><Sev level={f.severity} /> {fy(f.detail)}</p>
               {n && <FlagNoteView note={n} />}
               <a className="small" href={href('risks', f.key)}
-                aria-label={`${f.title}: ${n ? 'see it in Risks & forensics' : 'explain it in Risks & forensics'}`}>{n ? 'See it' : 'Explain it'}</a>
+                aria-label={`${f.title}: ${n || see ? 'see it in Risks & forensics' : 'explain it in Risks & forensics'}`}>{n || see ? 'See it' : 'Explain it'}</a>
             </li>
           )
         })}
@@ -272,7 +289,7 @@ function Risks({ parsed, doc, tn, P }: { parsed: Parsed; doc: ModelDoc; tn: Thes
                 {n.quote && <p className="src-line"><span className="kind file">File</span>{n.file}, p.{n.page}: <q>{n.quote}</q></p>}
               </div>}
               {!n && <a className="small" href={href('risks', 'unusual')}
-                aria-label={`Explain ${o.year} from the annual report`}>Explain it from the annual report</a>}
+                aria-label={!ai?.available ? `See ${o.year} in Risks & forensics` : `Explain ${o.year} from the annual report`}>{!ai?.available ? 'See it' : 'Explain it from the annual report'}</a>}
             </li>
           )
         })}
@@ -298,7 +315,12 @@ function KeyNumbers({ parsed, proj, next, checks, v }: {
   if (!keys.length) return null
   const hist = parsed.hist ?? parsed.company.hist, lastH = hist[hist.length - 1]
   const p = proj
-  const nextOf: Record<string, number | null> = p ? {
+  const lender = parsed.company.kind === 'lender'
+  const lv = v?.kind === 'lender' ? v as unknown as LenderValuation : null
+  const nextOf: Record<string, number | null> = p ? lender ? {
+    nim: p.nim ?? null, cost_income: p.cost_income ?? null, credit_cost: p.credit_cost ?? null,
+    roa: p.roa ?? null, roe: p.roe ?? null, gnpa_pct: null,
+  } : {
     growth: lastH.revenue ? (p.revenue ?? 0) / lastH.revenue - 1 : null,
     ebitda_margin: p.revenue ? (p.ebitda ?? 0) / p.revenue : null,
     pat_growth: lastH.pat && lastH.pat > 0 ? (p.pat ?? 0) / lastH.pat - 1 : null,
@@ -308,15 +330,18 @@ function KeyNumbers({ parsed, proj, next, checks, v }: {
   } : {}
   const year = keys[0].year
   const flagged = (k: string) => {
-    const id = k === 'dso' ? 'dso' : k === 'cash_conversion' ? 'cash' : k === 'ebitda_margin' ? `oneoff-ebitda_margin-${year}` : ''
+    const id = lender ? k === 'gnpa_pct' ? 'gnpa' : k : k === 'dso' ? 'dso' : k === 'cash_conversion' ? 'cash' : k === 'ebitda_margin' ? `oneoff-ebitda_margin-${year}` : ''
     const c = checks.find(c => c.id === id)
     return c && (c.status === 'red' || c.status === 'amber') ? c : null
   }
-  const show = (x: number | null, kind: string) => (x == null ? '–' : kind === 'x' ? `${x.toFixed(2)}x` : kind === 'days' ? `${Math.round(x)}` : fmt(x, 'pct'))
+  const show = (x: number | null, kind: string) => (x == null ? '–' : kind === 'x' ? `${x.toFixed(2)}x` : kind === 'days' ? `${Math.round(x)}`
+    : lender ? `${(x * 100).toFixed(2)}%` : fmt(x, 'pct'))
   // each measure opens where it is set (an input) or where it is reported (a statement row)
   const TO: Record<string, string> = { growth: href('forecast', 'growth'), ebitda_margin: href('forecast', 'ebitda_margin'), dso: href('forecast', 'dso'),
-    pat_growth: href('statements', 'pat'), roce: href('statements', 'roce', 'ratios'), cash_conversion: href('statements', 'cfo', 'cash-flow') }
-  const pe = v?.scenarios.base.multiples
+    pat_growth: href('statements', 'pat'), roce: href('statements', 'roce', 'ratios'), cash_conversion: href('statements', 'cfo', 'cash-flow'),
+    nim: href('forecast', 'nim'), cost_income: href('forecast', 'cost_income'), credit_cost: href('forecast', 'credit_cost'),
+    roa: href('statements', 'roa', 'ratios'), roe: href('statements', 'roe', 'ratios'), gnpa_pct: href('financials', 'f-aq') }
+  const pe = lender ? null : v?.scenarios.base.multiples
   return (
     <section className="sec" aria-labelledby="keys-h">
       <h2 id="keys-h" className="label sec-label"><span>Key metrics</span></h2>
@@ -341,6 +366,9 @@ function KeyNumbers({ parsed, proj, next, checks, v }: {
           {pe && pe.price_last.pe != null && <tr><th scope="row"><a className="quiet" href={href('valuation', 'yardsticks')}>P/E at CMP</a></th>
             <td className="num">{fmt(pe.price_last.pe, 'x')}</td><td className="num dim">{fmt(v?.multiples?.median.pe, 'x')}</td>
             {p && <td className="num ours">{fmt(pe.price_next.pe, 'x')}</td>}</tr>}
+          {lv && lv.pe != null && <tr><th scope="row"><a className="quiet" href={href('valuation', 'yardsticks')}>P/E at CMP</a></th>
+            <td className="num">{fmt(lv.pe, 'x')}</td><td className="num dim">–</td>
+            {p && <td className="num ours">{fmt(lv.scenarios.base.pe_price, 'x')}</td>}</tr>}
         </tbody>
       </table>
       <p className="small-note">Black: reported. Grey: median of the prior three years{v?.multiples?.median.pe != null ? ' (P/E: all years)' : ''}. Blue: base-case forecast. Circled: a rule check flagged it.</p>
@@ -349,7 +377,8 @@ function KeyNumbers({ parsed, proj, next, checks, v }: {
 }
 
 /** Key metrics whose label is a glossary term (definition on hover, focus and tap), with the link to its line beside it. */
-const KT: Record<string, TermKey> = { roce: 'roce', cash_conversion: 'cfo_pat', ebitda_margin: 'ebitda_margin', dso: 'dso', growth: 'growth' }
+const KT: Record<string, TermKey> = { roce: 'roce', cash_conversion: 'cfo_pat', ebitda_margin: 'ebitda_margin', dso: 'dso', growth: 'growth',
+  nim: 'nim', cost_income: 'cost_income', credit_cost: 'credit_cost', roa: 'roa', roe: 'roe_l', gnpa_pct: 'gnpa' }
 
 type Pr = (text: string, refs: NoteRef[], uid: string) => ReactNode
 
@@ -369,11 +398,11 @@ function Thesis({ doc, setDoc, tn, stale, P, refN }: {
     if (!a || a === document.body || head.current?.closest('section')?.contains(a)) head.current?.focus()
   }, [done])
   const off = !ai?.available
-  const button = (label: string) => (
+  // no AI, no button: the page's one notice says why (a disabled button would only repeat it)
+  const button = (label: string) => !off && (
     <div className="write">
-      <button type="button" className="btn" onClick={write} disabled={busy || off} aria-describedby="thesis-why">{busy ? 'Writing the note…' : `${label} (about a minute)`}</button>
-      <span id="thesis-why" className="small-note">{off ? (ai ? 'AI off' : 'Checking whether AI is on…')
-        : 'About a minute. Sends only computed facts and approved quotes; every number is checked before saving.'}</span>
+      <button type="button" className="btn" onClick={write} disabled={busy} aria-describedby="thesis-why">{busy ? 'Writing the note…' : `${label} (about a minute)`}</button>
+      <span id="thesis-why" className="small-note">Sends only computed facts and approved quotes; every number is checked before saving.</span>
     </div>
   )
   const nCites = tn ? Object.keys(tn.cites).length : 0
@@ -382,16 +411,15 @@ function Thesis({ doc, setDoc, tn, stale, P, refN }: {
   return (
     <section className="sec thesis" aria-labelledby="thesis-h">
       <h2 id="thesis-h" ref={head} tabIndex={-1} className="label sec-label"><span>Investment thesis</span>
-        <span className={`ai-tag${stale ? ' stale' : ''}`}>{!tn ? 'Not written yet' : `AI-drafted · numbers rule-checked · ${when(tn.written_at)} ${clock(tn.written_at).slice(-5)}`}</span></h2>
+        {tn && <span className={`ai-tag${stale ? ' stale' : ''}`}>{`AI-drafted · numbers rule-checked · ${when(tn.written_at)} ${clock(tn.written_at).slice(-5)}`}</span>}</h2>
       <div aria-live="polite">
         {busy && <p className="small-note">Writing the note · about a minute · you can leave this page.</p>}
         {done && !busy && <p className="sr">Note written and checked against the model.</p>}
-        {fail && <div className="fail" role="alert"><p>{fail.text} Nothing was saved. <button type="button" className="link" onClick={write} disabled={off}>Try again</button></p>
+        {fail && <div className="fail" role="alert"><p>{fail.text} Nothing was saved.{!off && <> <button type="button" className="link" onClick={write}>Try again</button></>}</p>
           {fail.checks?.length ? <ul>{fail.checks.map(c => <li key={c.name}><strong>{c.name}:</strong> {c.detail}</li>)}</ul> : null}</div>}
       </div>
       {!tn && <div className="empty">
-        <p>No note yet. AI drafts a three-point thesis, risks and monitorables from this model’s outputs; every number is checked
-          before saving. Everything else on this page is computed by rules.</p>
+        <p>No note yet.{off ? '' : ' AI drafts a three-point thesis, risks and monitorables from this model’s outputs; every number is checked before saving.'}</p>
         {button('Write the note')}
       </div>}
       {tn && <>
@@ -451,4 +479,21 @@ export function Bridge({ v, value, price, years }: { v: Valuation; value: number
       {sv.tv_share != null && <p className="small-note">Terminal value is {pc(sv.tv_share)} of EV.</p>}
     </section>
   )
+}
+
+/** The analyst's own words stay distinct from provider-generated, source-checked prose. */
+function AnalystNotebook({ doc, setDoc }: Pick<Props, 'doc' | 'setDoc'>) {
+  const stored = doc.notes['user:research'] as { text?: string; at?: string } | undefined
+  const [text, setText] = useState(stored?.text ?? '')
+  const [saved, setSaved] = useState(false)
+  useEffect(() => { setText(stored?.text ?? ''); setSaved(false) }, [doc.company.name])
+  const changed = text !== (stored?.text ?? '')
+  return <section className="blk browser-notebook" aria-labelledby="analyst-note-h">
+    <h2 id="analyst-note-h">Your research notes</h2>
+    <p className="why">Record your thesis, risks, catalysts and what to monitor alongside the computed model below. These are your own observations; they are not AI-written or automatically source-checked.</p>
+    <label htmlFor="analyst-note">Thesis and monitoring notes</label>
+    <textarea id="analyst-note" rows={8} maxLength={20000} value={text} onChange={e => { setText(e.target.value); setSaved(false) }} placeholder="Thesis · key assumptions · risks · catalysts · source references" />
+    <div className="browser-note-actions"><button className="primary" disabled={!changed} onClick={() => { setDoc(d => ({ ...d, notes: { ...d.notes, 'user:research': { text, at: new Date().toISOString() } } })); setSaved(true) }}>Save research notes</button>
+    <span className="small muted" role="status">{saved ? 'Research notes saved to this model.' : changed ? 'Unsaved edits' : stored?.at ? `Last edited ${when(stored.at)}` : 'No personal notes yet.'}</span></div>
+  </section>
 }

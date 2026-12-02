@@ -1,0 +1,17 @@
+{
+  "downloaded_on": "2026-12-01",
+  "documents": [
+    {
+      "file": "Sun-Pharma-Consolidated-Financial-Statements-FY2024-25.pdf",
+      "source": "https://sunpharma.com/wp-content/uploads/2025/07/Consolidated-Financial-Results.pdf",
+      "bytes": 822491,
+      "sha256": "cbf697311954e97829961c4a252944df4d0977b5da275ae14481e60d16b73b1f"
+    },
+    {
+      "file": "Sun-Pharma-Standalone-Financial-Statements-FY2024-25.pdf",
+      "source": "https://sunpharma.com/wp-content/uploads/2025/07/Standalone-Financial-Results.pdf",
+      "bytes": 677207,
+      "sha256": "d0b70aad9cef4d99e5ff5b93b541b3dde64aa0471d780cab282aea8895d8ed3c"
+    }
+  ]
+}

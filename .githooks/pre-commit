@@ -3,4 +3,4 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 uv run python test_model.py
-(cd web && npx --no-install tsc --noEmit)
+(cd web && npm test && npx --no-install tsc --noEmit)

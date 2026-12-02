@@ -1,14 +1,18 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { PAGES, RAIL, STATEMENTS, navigate, pathOf, type Page } from './route'
-import { SEV_WORD, gap, noNegZero, rs, verdict, type Kind, type ModelSummary, type Scenario, type Severity } from './lib'
+import { FLOATING, PAGES, RAIL, STATEMENTS, navigate, pathOf, type Page } from './route'
+import { FINDER_EXTRAS, PAGE_META } from './pages'
+import { PageIndex } from './ui/PageIndex'
+import { gap, verdict, type ModelSummary, type Scenario } from './lib'
+import { PriceAxis } from './ui/PriceAxis'
 
+const HOSTED = import.meta.env.VITE_DEMO === '1'
 const THEME = 'financial-model:theme'
 const KEYS = 'financial-model:keys'
 /** The single-key shortcuts can be turned off (they get in the way of speech input); on unless turned off here. */
 export function keysOn() {
   try { return localStorage.getItem(KEYS) !== 'off' } catch { return true }
 }
-const GROUND = { light: '#e6e9e5', dark: '#0e1211' }
+const GROUND = { light: '#f3f4f2', dark: '#161918' } // --ground in tokens.css (and index.html's theme-color metas)
 /** Light / dark: the system's unless picked here; the pick is kept per browser (index.html applies it before paint). */
 export function toggleTheme() {
   const r = document.documentElement
@@ -22,11 +26,13 @@ export function toggleTheme() {
 export const openFinder = (mode: 'goto' | 'switch') => window.dispatchEvent(new CustomEvent('app:find', { detail: mode }))
 export const openKeys = () => window.dispatchEvent(new Event('app:keys'))
 
-const MARK = <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="14" width="6" height="14" fill="currentColor" />
+export const MARK = <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="14" width="6" height="14" fill="currentColor" />
   <rect x="13" y="8" width="6" height="20" fill="currentColor" />
   <rect x="22" y="3" width="6" height="25" fill="none" stroke="var(--ours)" strokeWidth="2.4" /></svg>
 export const Brand = ({ short }: { short?: boolean }) =>
-  <a className="brand" href="/" aria-label={short ? 'Stock Model Builder: coverage' : undefined}>{MARK}<span>Stock Model Builder</span></a>
+  <a className="brand" href="/" aria-label={short ? 'Stock Model Builder: coverage' : undefined}>{MARK}<span className="brand-copy">
+    <span className="brand-title">Stock Model Builder</span><span className="brand-sub">Equity research</span>
+  </span></a>
 
 const THEME_ICON = <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
   <path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor" /></svg>
@@ -36,6 +42,16 @@ export const ThemeButton = () => (
 export const DL = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m0 0L5 7m3 3 3-3M3 13h10" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
 export const CHECK = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8A5.5 5.5 0 1 1 11.8 4M12 1.5V4.5H9" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
 const ICON: Record<string, ReactNode> = {
+  football: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5h7M3 7h9M6 10.5h7M2 13.5h13" stroke="currentColor" strokeWidth="1.6" /></svg>,
+  lbo: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M3.5 13.5V9h2.5v4.5M7 13.5V6.5h2.5v7M10.5 13.5V3h2.5v10.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
+  merger: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="10" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
+  sotp: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h5v5h-5zM8.5 2.5h5v5h-5zM2.5 8.5h5v5h-5zM8.5 8.5h5v5h-5z" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>,
+  quality: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l5 2v4c0 3-2.2 5.2-5 6.4C5.2 13 3 10.8 3 7.8v-4z M5.8 8l1.6 1.6L10.4 6.4" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
+  qoe: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M10.2 10.2L14 14" stroke="currentColor" strokeWidth="1.5" /></svg>,
+  market: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 11l3.5-4 3 2.5 5-6M10 3.5h3v3" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
+  montecarlo: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M3 13.5v-2h2v2M6 13.5V8h2v5.5M9 13.5V5h2v8.5M12 13.5V9.5h2" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>,
+  tearsheet: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3M5.5 8h5M5.5 10.5h5" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>,
+  precedents: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11v8h-11zM2.5 7.5h11M6.5 4.5v8" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
   summary: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12M2 8h8M2 13h10" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>,
   valuation: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 11h13" stroke="currentColor" strokeWidth="1.3" /><rect x="4" y="7.5" width="6" height="3.5" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M12.5 4v9" stroke="currentColor" strokeWidth="1.8" /></svg>,
   risks: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 14.5 13.5h-13z" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M8 6.5v3.5M8 11.5v1" stroke="currentColor" strokeWidth="1.6" /></svg>,
@@ -45,7 +61,23 @@ const ICON: Record<string, ReactNode> = {
   watching: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" fill="none" stroke="currentColor" strokeWidth="1.4" /><circle cx="8" cy="8" r="2" fill="currentColor" /></svg>,
   add: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" stroke="currentColor" strokeWidth="1.8" /></svg>,
   portfolio: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M8 2.2V8h5.8" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>,
+  'reverse-dcf': <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 4H6a3 3 0 0 0 0 6h7M10 1l3 3-3 3M3 12h10" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>,
+  tracking: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v11h11M5.5 10l3-3 2 1 3-4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>,
+  peers: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13V7h3v6m2 0V3h3v10m2 0V5h2v8" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>,
+  note: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5h7l3 3v10H3zM10 1.5v3h3M5.5 7h5M5.5 10h5M5.5 12h3" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
+  financials: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M4 11V7m4 4V3m4 8V5" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>,
+  statements: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M2 6h12M2 10h12M7 2.5v11" stroke="currentColor" strokeWidth="1.1" /></svg>,
+  documents: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h5l1.5 2H14v7.5H2zM2 4V2.5h5l1.5 2H14V6" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
+  ask: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5h12v9H7l-3.5 2v-2H2zM6.5 5.5a1.5 1.5 0 1 1 2.3 1.3c-.6.3-.8.6-.8 1.2M8 9.3v.2" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
+  versions: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3v4h4M2.5 6a5.5 5.5 0 1 1 .7 5M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
 }
+
+const SEARCH_ICON = <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.3" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="m10 10 3.5 3.5" stroke="currentColor" strokeWidth="1.4" /></svg>
+/** The go-to box: any page, tool or company (the / key). */
+export const GoTo = ({ className = 'rail-search' }: { className?: string }) => <button type="button" className={className} onClick={() => openFinder('goto')}
+  aria-keyshortcuts="/" title="Go to a page, tool or company (/)">
+  {SEARCH_ICON}<span>Go to…</span><kbd aria-hidden="true">/</kbd>
+</button>
 
 /** The newest saved version of each company (the library lists every version, newest first). */
 export const latestOf = (models: ModelSummary[] | null) => {
@@ -56,31 +88,12 @@ export const slugOf = (id: string) => id.split('/')[0]
 
 // ---------- small pieces every page uses ----------
 
-const LO = -2, HI = 2 // log2(value / price): a quarter of the price to four times it
-/** The bear-bull fair-value range against CMP on one log scale shared by every row: CMP is always the middle line,
- * a value to the right is above CMP (upside), to the left below it (downside). */
-export function Scale({ price, bear, base, bull, size = 'row', ghost }: {
-  price: number | null | undefined; bear?: number | null; base: number | null | undefined; bull?: number | null; size?: 'row' | 'mini'; ghost?: number | null
-}) {
-  if (base == null || price == null || !(price > 0)) return <span className={`scale ${size} none`} aria-hidden="true" />
-  const at = (v: number) => Math.min(100, Math.max(0, ((Math.log2(Math.max(v, 1e-9) / price) - LO) / (HI - LO)) * 100))
-  const off = base <= 0 || at(base) <= 0 ? 'lo' : at(base) >= 100 ? 'hi' : ''
-  const label = `Base FV Rs ${rs(base)}${bear != null && bull != null ? ` (bear Rs ${rs(bear)}, bull Rs ${rs(bull)})` : ''}`
-    + ` vs CMP Rs ${rs(price)}: ${gap(price, base)}`
-  return (
-    <span className={`scale ${size}`} role="img" aria-label={label} title={label}>
-      <i className="ax" />
-      {bear != null && bull != null && <i className="bd" style={{ left: `${at(bear)}%`, width: `${Math.max(at(bull) - at(bear), 0.8)}%` }} />}
-      {ghost != null && ghost > 0 && <i className="gh" style={{ left: `${at(ghost)}%` }} />}
-      <i className={`bs${off ? ` off ${off}` : ''}`} style={{ left: `${at(base)}%` }} />
-      <i className="px" />
-    </span>
-  )
-}
+/** The bear-bull fair-value range against CMP on one log scale shared by every row (ui/PriceAxis, size "row" or "mini"). */
+export const Scale = (p: Omit<Parameters<typeof PriceAxis>[0], 'size'> & { size?: 'row' | 'mini' }) => <PriceAxis {...p} size={p.size ?? 'row'} />
 /** The axis above a column of scales. */
 export const ScaleHead = () => (
   <span className="scale-head" aria-hidden="true">
-    <span className="sh-words"><span>← FV below CMP: downside</span><span>FV above CMP: upside →</span></span>
+    <span className="sh-words"><span>◀ Downside</span><span>Upside ▶</span></span>
     <span className="sh-ticks"><span style={{ left: '0%' }}>¼×</span><span style={{ left: '25%' }}>½×</span>
       <span className="p" style={{ left: '50%' }}>CMP</span><span style={{ left: '75%' }}>2×</span><span style={{ left: '100%' }}>4×</span></span>
   </span>
@@ -96,66 +109,10 @@ export function Verdict({ price, values, words = true, to = 'base' }: { price: n
   const v = verdict(price, values), g = words ? gap(price, values?.base) : null
   return <span className={`vd ${v.kind}`}>{v.word}{g && v.kind !== 'fix' ? ` · ${g} to ${to} FV` : ''}</span>
 }
-/** A severity: always a word, the colour only repeats it. */
-export const Sev = ({ level }: { level: Severity }) => <span className={`sev ${level}`}>{SEV_WORD[level]}</span>
-/** Where a number comes from, in words: rules (blue), yours (yellow highlighter), AI (purple), the market (ochre). */
-export const Src = ({ kind, children }: { kind: 'rule' | 'you' | 'ai' | 'market'; children: ReactNode }) => <span className={`srcw ${kind}`}>{children}</span>
-
-const toText = (v: number, kind: Kind) => noNegZero(kind === 'pct' ? (v * 100).toFixed(1) : String(Math.round(v)))
-const STEP: Record<Kind, number> = { pct: 0.005, days: 1, num: 10 }
-/** A bordered − [value] unit + box: type (Enter or leaving the box commits, Esc restores) or step with the buttons. */
-export function Stepper({ id, label, kind, value, onChange, you }: {
-  id: string; label: string; kind: Kind; value: number; onChange: (v: number) => void; you?: boolean
-}) {
-  const [draft, setDraft] = useState(toText(value, kind))
-  const editing = useRef(false)
-  useEffect(() => { if (!editing.current) setDraft(toText(value, kind)) }, [value, kind])
-  const commit = () => {
-    if (!editing.current) return
-    editing.current = false
-    const t = (kind === 'pct' ? draft : draft.replace(/,/g, '')).trim().replace(/%$/, '')
-    const n = /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN
-    if (Number.isFinite(n)) onChange(kind === 'pct' ? n / 100 : n)
-    else setDraft(toText(value, kind))
-  }
-  const step = (s: number) => onChange(Math.round((value + s * STEP[kind]) * 1e6) / 1e6)
-  return (
-    <span className={`stepper${you ? ' you' : ''}`}>
-      <button type="button" onClick={() => step(-1)} aria-label={`${label}: lower`}>−</button>
-      <input id={id} inputMode="decimal" value={draft} aria-label={label}
-        onFocus={e => { editing.current = true; e.currentTarget.select() }} onChange={e => setDraft(e.target.value)} onBlur={commit}
-        onKeyDown={e => {
-          if (e.key === 'Enter') e.currentTarget.blur()
-          if (e.key === 'Escape') { editing.current = false; setDraft(toText(value, kind)); e.currentTarget.blur() }
-        }} />
-      <span className="unit" aria-hidden="true">{kind === 'pct' ? '%' : kind === 'days' ? 'days' : 'cr'}</span>
-      <button type="button" onClick={() => step(1)} aria-label={`${label}: higher`}>+</button>
-    </span>
-  )
-}
-
-/** Every page opens the same way: kicker, the title, what the page is for, the answer line. */
-export function PageHead({ label, title, purpose, answer, next }: { label?: ReactNode; title: ReactNode; purpose: ReactNode; answer?: ReactNode; next?: ReactNode }) {
-  return (
-    <div className="p-head">
-      <div>
-        {label && <p className="label">{label}</p>}
-        <h1 id="page-h" tabIndex={-1}>{title}</h1>
-        <p className="purpose">{purpose}</p>
-        {answer && <p className="answer">{answer}</p>}
-      </div>
-      {next && <div className="next">{next}</div>}
-    </div>
-  )
-}
-/** The single action box that ends a page. */
-export const Next = ({ lead, children }: { lead: ReactNode; children: ReactNode }) => (
-  <aside className="next-box" aria-label="What to do next"><p>{lead}</p><div className="next-act">{children}</div></aside>
-)
-/** One labelled click for the rest: the summary says what is inside and how many. */
-export const More = ({ title, n, id, open, children }: { title: ReactNode; n?: number; id?: string; open?: boolean; children: ReactNode }) => (
-  <details className="fold" id={id} open={open}><summary>{title}{n != null ? ` (${n})` : ''}</summary>{children}</details>
-)
+// Shared pieces now live in ui/; these names stay importable from here.
+export { Sev, Src } from './ui/Chip'
+export { Stepper } from './ui/Field'
+export { PageHead, Next, More } from './ui/PageHead'
 
 /** A native modal <dialog> that follows `open`; Esc and the backdrop close it. */
 function useModal(open: boolean, onClose: () => void) {
@@ -247,7 +204,8 @@ export interface Here {
   lender?: boolean // a bank or NBFC: Reverse DCF reads Implied RoE, and there is no cash-flow statement
 }
 
-/** The pages in three groups with a quiet count or status each: the rail, and the phone's All pages sheet. */
+/** The pages by job, each with a quiet live note (what the tool says now). A lender's pages that don't apply stay
+ * listed, dimmed with "n/a · lender": their URL explains why. */
 function RailList({ here }: { here: Here }) {
   const href = (p: Page, sub = '') => pathOf(here.slug, p, sub, here.version)
   return (
@@ -255,12 +213,13 @@ function RailList({ here }: { here: Here }) {
       {RAIL.map(([group, pages]) => (
         <div key={group} className="rail-g">
           <p className="rail-gh">{group}</p>
-          <ul>{pages.map(([p, label]) => {
-            const n = here.notes[p]
-            return <li key={p}>
-              <a href={href(p, p === 'statements' && here.page === 'statements' ? here.sub : '')}
+          <ul>{pages.filter(([p]) => !FLOATING.includes(p)).map(([p, label]) => {
+            const na = here.lender && PAGE_META[p].lender === 'na'
+            const n: RailNote | undefined = na ? { text: 'n/a · lender' } : here.notes[p]
+            return <li key={p} className={na ? 'na' : undefined}>
+              <a href={href(p, p === 'statements' && here.page === 'statements' ? here.sub : '')} title={PAGE_META[p].purpose}
                 aria-current={here.page === p ? (p === 'statements' ? 'true' : 'page') : undefined}>
-                <span>{here.lender && p === 'reverse-dcf' ? 'Implied RoE' : label}</span>{n && <span className={`rn${n.tone ? ` ${n.tone}` : ''}`}>{n.text}</span>}</a>
+                <span className="rl">{here.lender && p === 'reverse-dcf' ? 'Implied RoE' : label}</span>{n && <span className={`rn${n.tone ? ` ${n.tone}` : ''}`}>{n.text}</span>}</a>
               {p === 'statements' && here.page === 'statements' && <ul className="rail-sub">
                 {STATEMENTS.filter(s => (s[0] !== 'quarters' || here.hasQuarters || here.sub === 'quarters') && !(here.lender && s[0] === 'cash-flow')).map(s => (
                   <li key={s[0]}><a href={href('statements', s[0])} aria-current={here.sub === s[0] ? 'page' : undefined}>{s[1]}</a></li>))}
@@ -273,12 +232,11 @@ function RailList({ here }: { here: Here }) {
   )
 }
 
-/** Desktop rail: brand, back to the list, the pages, and the quiet status foot. */
+/** Desktop rail under the tape: back to the list, the pages, and the status foot. */
 export function Rail({ here, foot }: { here: Here; foot: ReactNode }) {
   return (
     <div className="side">
-      <Brand />
-      <a className="back" href="/">← Coverage</a>
+      <a className="back" href="/">← All companies</a>
       <RailList here={here} />
       <div className="side-foot">{foot}<KeysFoot /></div>
     </div>
@@ -288,19 +246,25 @@ const KeysFoot = () => (
   <div className="row"><ThemeButton /><button type="button" className="tbtn" onClick={openKeys} aria-label="Keyboard keys">Keys <kbd>?</kbd></button></div>
 )
 
-/** Rail on Coverage and Add company. */
-export function HomeRail({ here, count, foot }: { here: 'home' | 'add' | 'portfolio'; count: number | null; foot?: ReactNode }) {
+type Top = 'home' | 'add' | 'portfolio'
+/** Coverage, Watchlist (local only: the shared site can't watch a ticker), Portfolio, Add company. */
+const LIBRARY: [Top | 'watching', string, string][] = [['home', 'Coverage', '/'], ['watching', 'Watchlist', '/#watching'],
+  ['portfolio', 'Portfolio', '/portfolio'], ['add', 'Add company', '/add']]
+const library = (count: number | null, watching: number | null) => LIBRARY.filter(([k]) => !(HOSTED && k === 'watching'))
+  .map(([k, label, href]) => ({ k, label, href, n: k === 'home' ? count : k === 'watching' ? watching : null }))
+
+/** Rail on Coverage, Portfolio and Add company. */
+export function HomeRail({ here, count, watching = null, foot }: { here: Top; count: number | null; watching?: number | null; foot?: ReactNode }) {
   return (
     <div className="side">
       <Brand />
+      <GoTo />
       <nav className="rail-nav" aria-label="Library">
         <div className="rail-g">
           <p className="rail-gh">Library</p>
-          <ul>
-            <li><a href="/" aria-current={here === 'home' ? 'page' : undefined}><span>Coverage</span>{count != null && <span className="rn">{count}</span>}</a></li>
-            <li><a href="/#watching"><span>Watchlist</span></a></li>
-            <li><a href="/portfolio" aria-current={here === 'portfolio' ? 'page' : undefined}><span>Portfolio</span></a></li>
-            <li><a href="/add" aria-current={here === 'add' ? 'page' : undefined}><span>Add company</span></a></li>
+          <ul>{library(count, watching).map(it => (
+            <li key={it.k}><a href={it.href} aria-current={here === it.k ? 'page' : undefined}>
+              <span className="rail-link-label">{ICON[it.k === 'home' ? 'companies' : it.k]}<span>{it.label}</span></span>{it.n != null && <span className="rn">{it.n}</span>}</a></li>))}
           </ul>
         </div>
       </nav>
@@ -318,19 +282,18 @@ export function PhoneTop({ short, menu }: { short?: string; menu: MenuItem[] }) 
           <button type="button" className="m-switch" onClick={() => openFinder('switch')} aria-label={`Company: ${short}. Switch company`}>
             <b>{short}</b> <span aria-hidden="true">▾</span></button></>
         : <><Brand short /><b className="mtop-name">Stock Model Builder</b></>}
+      <button type="button" className="kebab" onClick={() => openFinder('goto')} aria-label="Go to a page, tool or company">{SEARCH_ICON}</button>
       <Menu label="More: theme and keys" items={[...menu, { label: 'Switch light or dark theme', onClick: toggleTheme }, { label: 'Keyboard keys', onClick: openKeys }]} />
     </div>
   )
 }
-/** Phones: the four pages most used and All pages (the rail as a sheet); on the list pages, Coverage, Watchlist, Add. */
-export function BottomBar({ here }: { here: Here | 'home' | 'add' | 'portfolio' }) {
+/** Phones: the four pages most used and All pages (every page with its note, as a sheet); on the list pages, the library. */
+export function BottomBar({ here }: { here: Here | Top }) {
   const [all, setAll] = useState(false)
   if (typeof here === 'string') return (
     <nav className="bnav" aria-label="Library">
-      <a href="/" aria-current={here === 'home' ? 'page' : undefined}>{ICON.companies}Coverage</a>
-      <a href="/#watching">{ICON.watching}Watchlist</a>
-      <a href="/portfolio" aria-current={here === 'portfolio' ? 'page' : undefined}>{ICON.portfolio}Portfolio</a>
-      <a href="/add" aria-current={here === 'add' ? 'page' : undefined}>{ICON.add}Add</a>
+      {library(null, null).map(it => <a key={it.k} href={it.href} aria-current={here === it.k ? 'page' : undefined}>
+        {ICON[it.k === 'home' ? 'companies' : it.k]}{it.k === 'add' ? 'Add' : it.label}</a>)}
     </nav>
   )
   const link = (p: Page, label: string) => (
@@ -338,12 +301,14 @@ export function BottomBar({ here }: { here: Here | 'home' | 'add' | 'portfolio' 
   return (
     <>
       <nav className="bnav" aria-label={`Pages for ${here.short}`}>
-        {link('summary', 'Summary')}{link('valuation', 'Valuation')}{link('risks', 'Risks')}{link('forecast', 'Forecast')}
+        {link('summary', 'Summary')}{link('valuation', 'Valuation')}{link('forecast', 'Forecast')}{link('risks', 'Risks')}
         <button type="button" onClick={() => setAll(true)} aria-haspopup="dialog">{ICON.all}All pages</button>
       </nav>
       <Sheet open={all} title={`${here.short}: all pages`} onClose={() => setAll(false)} full>
-        <div onClick={e => { if ((e.target as Element).closest('a')) setAll(false) }}><RailList here={here} /></div>
-        <a className="back" href="/" onClick={() => setAll(false)}>← Coverage</a>
+        <div onClick={e => { if ((e.target as Element).closest('a')) setAll(false) }}>
+          <PageIndex slug={here.slug} version={here.version} notes={here.notes} lender={here.lender} current={here.page} />
+          <a className="back" href="/">← All companies</a>
+        </div>
       </Sheet>
     </>
   )
@@ -351,45 +316,57 @@ export function BottomBar({ here }: { here: Here | 'home' | 'add' | 'portfolio' 
 
 // ---------- go-to box and company switcher (one listbox), and the keys list ----------
 
-const ALIASES: Partial<Record<Page, string>> = {
-  summary: 'overview home answers', valuation: 'value valuation fair dcf wacc sensitivity multiples', 'reverse-dcf': 'priced in reverse implied expectations',
-  risks: 'risks checks red flags forensic beneish', tracking: 'changes results tracking new quarterly', peers: 'peers compare relative',
-  forecast: 'forecast inputs assumptions drivers model', note: 'note research thesis', financials: 'business fundamentals financials growth cagr',
-  statements: 'statements p&l balance cash ratios quarters', documents: 'documents sources filings audit', versions: 'versions history saved',
-}
-interface Item { key: string; label: string; find: string; href: string; extra?: ReactNode; side?: ReactNode }
+/** Words of a plain request ("run an LBO", "check the balance sheet") that name no page. */
+const STOP = new Set(['a', 'an', 'the', 'this', 'my', 'of', 'for', 'to', 'run', 'check', 'show', 'open', 'see', 'view', 'go', 'company'])
+interface Item { key: string; label: string; find: string; href: string; path?: string; extra?: ReactNode; side?: ReactNode }
+type Co = { slug: string; short: string; name: string; page: Page; sub: string; lender?: boolean }
 
-/** `/`: go to any company or any page of the open one; the switcher: any company, keeping the page you're on. */
+/** `/`: go to any page, tool or company; pages match their label and synonyms (irr, buyout, comps, balance sheet…).
+ * With no company open (the list pages), pages go to the most recent company. The switcher: any company, keeping
+ * the page you're on. */
 export function Finder({ mode, onClose, models, here }: {
-  mode: 'goto' | 'switch' | null; onClose: () => void; models: ModelSummary[] | null
-  here: { slug: string; short: string; name: string; page: Page; sub: string } | null
+  mode: 'goto' | 'switch' | null; onClose: () => void; models: ModelSummary[] | null; here: Co | null
 }) {
   const p = useModal(mode != null, onClose)
   const id = useId()
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   useEffect(() => { if (mode) { setQ(''); setActive(0) } }, [mode])
-  const pages: Item[] = here && mode === 'goto' ? PAGES.map(([pg, label]) => ({
-    key: `p-${pg}`, label: `${here.short} · ${label}`, find: `${here.short} ${here.name} ${label} ${ALIASES[pg] ?? ''}`, href: pathOf(here.slug, pg),
-  })) : []
+  const recent = latestOf(models)[0]
+  const co = here ?? (recent ? { slug: slugOf(recent.id), short: recent.symbol || recent.company.replace(/\s+(ltd\.?|limited)$/i, ''), name: recent.company } : null)
+  const na = (pg: Page) => !!here?.lender && PAGE_META[pg].lender === 'na'
+  const pages: Item[] = co && mode === 'goto' ? [
+    ...PAGES.map(([pg, label]) => ({ key: `p-${pg}`, label: here?.lender && pg === 'reverse-dcf' ? 'Implied RoE' : label, path: PAGE_META[pg].group,
+      find: `${label} ${PAGE_META[pg].group} ${PAGE_META[pg].keywords}`, href: pathOf(co.slug, pg),
+      extra: <span className="fi-sub">{co.short}{na(pg) ? ' · n/a for a lender' : ''}</span> })),
+    ...FINDER_EXTRAS.filter(x => !na(x.page) && !(here?.lender && x.sub === 'cash-flow')).map(x => ({
+      key: `x-${x.page}-${x.sub ?? x.anchor}`, label: x.label, path: `${PAGE_META[x.page].group} › ${PAGE_META[x.page].label}`,
+      find: `${x.label} ${x.keywords}`, href: pathOf(co.slug, x.page, x.sub ?? '', null, x.anchor ?? ''), extra: <span className="fi-sub">{co.short}</span> })),
+  ] : []
   const cos: Item[] = latestOf(models).map(m => ({
     key: m.id, label: m.company, find: `${m.company} ${m.symbol ?? ''}`,
     href: pathOf(slugOf(m.id), here?.page ?? 'summary', here?.page === 'statements' ? here.sub : ''),
-    extra: <span className="fi-sub">{m.symbol ?? 'from an Excel export'}{here?.slug === slugOf(m.id) ? ' · open now' : ''}</span>,
+    extra: <span className="fi-sub">{m.symbol || 'from uploaded statements'}{here?.slug === slugOf(m.id) ? ' · open now' : ''}</span>,
     side: <><Verdict price={m.price} values={m.values} words={false} /><Scale price={m.price} bear={m.values?.bear} base={m.values?.base} bull={m.values?.bull} size="mini" /></>,
   }))
+  const lib: Item[] = library(null, null).filter(l => l.k !== 'add').map(l => ({ key: `l-${l.k}`, label: l.label, path: 'Library',
+    find: `${l.label} library ${l.k === 'home' ? 'companies list all' : l.k === 'portfolio' ? 'holdings fund returns' : 'watch tickers'}`, href: l.href }))
   const toks = q.toLowerCase().split(/\s+/).filter(Boolean)
-  const hit = (it: Item) => toks.every(t => it.find.toLowerCase().includes(t))
-  const items = [...(toks.length ? pages.filter(hit) : []), ...cos.filter(hit),
-    ...(toks.length ? ([{ key: 'portfolio', label: 'Portfolio', find: 'portfolio holdings', href: '/portfolio' }] as Item[]).filter(hit) : []),
-    { key: 'add', label: '+ Add company', find: '', href: '/add' }]
+  // words naming the company ("tcs dcf") pick it, the rest pick the page; a company's name alone lists companies only
+  const coWords = (co ? `${co.short} ${co.name}` : '').toLowerCase().split(/[^a-z0-9&]+/).filter(Boolean)
+  const pageToks = toks.filter(t => !STOP.has(t) && !coWords.some(w => w.startsWith(t)))
+  const words = pageToks.join(' ')
+  const hit = (ts: string[]) => (it: Item) => ts.every(t => it.find.toLowerCase().includes(t))
+  // a label that contains what you typed comes first ("balance sheet": the Balance sheet tab before Statements)
+  const ranked = pageToks.length ? [...pages, ...lib].filter(hit(pageToks)).sort((a, b) => +!a.label.toLowerCase().includes(words) - +!b.label.toLowerCase().includes(words)) : []
+  const items = [...ranked, ...cos.filter(hit(toks)), { key: 'add', label: '+ Add company', find: '', href: '/add' }]
   const go = (it: Item | undefined) => { if (!it) return; onClose(); navigate(it.href) }
   const opt = (i: number) => `${id}-o${i}`
   return (
-    <dialog {...p} className="dlg finder" aria-label={mode === 'switch' ? 'Switch company' : 'Go to a company or page'}>
-      <label className="sr" htmlFor={`${id}-q`}>{mode === 'switch' ? 'Find a company' : 'Go to a company or page'}</label>
+    <dialog {...p} className="dlg finder" aria-label={mode === 'switch' ? 'Switch company' : 'Go to a page, tool or company'}>
+      <label className="sr" htmlFor={`${id}-q`}>{mode === 'switch' ? 'Find a company' : 'Go to a page, tool or company'}</label>
       <input id={`${id}-q`} className="fi-q" type="text" role="combobox" autoComplete="off" spellCheck={false} value={q} autoFocus
-        placeholder={mode === 'switch' ? 'Find a company' : here ? `A company, or a page of ${here.short} (e.g. “${here.short.toLowerCase()} dcf”)` : 'A company'}
+        placeholder={mode === 'switch' ? 'Find a company' : co ? 'A page, tool or company: try “irr”, “comps”, “balance sheet”' : 'A company'}
         aria-expanded="true" aria-controls={`${id}-l`} aria-autocomplete="list" aria-activedescendant={opt(Math.min(active, items.length - 1))}
         onChange={e => { setQ(e.target.value); setActive(0) }}
         onKeyDown={e => {
@@ -400,7 +377,7 @@ export function Finder({ mode, onClose, models, here }: {
         {items.map((it, i) => (
           <li key={it.key} id={opt(i)} role="option" aria-selected={i === active} className={`${i === active ? 'on' : ''}${it.key === 'add' ? ' fi-add' : ''}`}
             onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => go(it)}>
-            <span className="fi-main"><b>{it.label}</b>{it.extra}</span>{it.side && <span className="fi-side">{it.side}</span>}
+            <span className="fi-main"><span>{it.path && <span className="fi-path">{it.path} › </span>}<b>{it.label}</b></span>{it.extra}</span>{it.side && <span className="fi-side">{it.side}</span>}
           </li>))}
       </ul>
       <p className="fi-hint small muted">↑ ↓ to pick · Enter to open · Esc to close</p>
@@ -417,8 +394,9 @@ export function KeysDialog({ open, onClose }: { open: boolean; onClose: () => vo
   return (
     <Sheet open={open} title="Keyboard keys" onClose={onClose}>
       <dl className="keylist">
-        <dt><kbd>/</kbd></dt><dd>Go to a company or a page</dd>
-        <dt><kbd>1</kbd>–<kbd>6</kbd></dt><dd>The six analysis pages: Summary, Valuation, Reverse DCF, Risks & forensics, Results tracking, Peers</dd>
+        <dt><kbd>/</kbd></dt><dd>Go to a page, tool or company (synonyms work: irr, comps, balance sheet)</dd>
+        <dt><kbd>1</kbd>–<kbd>7</kbd></dt><dd>The first page of each group: {RAIL.map(([, ps], i) => `${i + 1} ${PAGE_META[ps[0][0]].label}`).join(' · ')}</dd>
+        <dt><kbd>A</kbd></dt><dd>Ask the filings: a question answered from the attached documents</dd>
         <dt><kbd>?</kbd></dt><dd>This list</dd>
         <dt><kbd>Esc</kbd></dt><dd>Close a menu, sheet or box</dd>
       </dl>

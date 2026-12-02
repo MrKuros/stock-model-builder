@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, clock, rs, type ModelSummary, type Watched, type WatchList } from './lib'
 import { ago, streamFetch } from './Fetch'
 import { Menu } from './Shell'
+import { EmptyState } from './ui/EmptyState'
 
 const FRESH = 15 * 60_000 // a price this recent isn't asked for again (the server's cache says the same)
 
@@ -33,9 +34,10 @@ export function Prices({ models, watch, onDone }: { models: ModelSummary[]; watc
       .then(() => { setChecked(n); setState(stopped ? 'offline' : 'done'); onDone() })
       .catch(e => { if ((e as Error).name !== 'AbortError') { setStep((e as Error).message); setState('offline') } })
   }
-  useEffect(() => { if (times.length && stale) run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (times.length && stale && import.meta.env.VITE_DEMO !== '1') run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => ctl.current?.abort(), [])
-  if (!times.length) return null
+  // The hosted demo has no exchange connection: prices are the CMPs entered in each model.
+  if (!times.length || import.meta.env.VITE_DEMO === '1') return null
   const running = state === 'running'
   return (
     <div className="prices" aria-busy={running}>
@@ -85,18 +87,20 @@ export function WatchSection({ list, models, onChange }: { list: WatchList | nul
   const remove = async (w: Watched) => {
     try { onChange(await api<WatchList>(`/api/watch/${encodeURIComponent(w.symbol)}`, { method: 'DELETE' })); head.current?.focus() } catch (e) { setError((e as Error).message) }
   }
-  if (!rows.length) return null
   return (
     <section aria-labelledby="watch-head" className="watching" id="watching" tabIndex={-1}>
       <h2 id="watch-head" ref={head} tabIndex={-1}>Watchlist <span className="cnt">price only, not modelled</span></h2>
-      <p className="purpose">Build a model for fair value and forensic checks.</p>
+      {!rows.length ? <EmptyState title="Watch a ticker’s price before you model it"
+          action={<a className="btn" href="/add">Find a company</a>}>
+          On Add company, search a name or NSE symbol and choose Watch price. Its CMP shows here, and Build model is one click away.</EmptyState>
+      : <><p className="purpose">Build a model for fair value and forensic checks.</p>
       <ul className="watch-list">{rows.map(w => (
         <li key={w.symbol}>
           <span className="c-name"><b>{w.name}</b><span className="c-meta">{w.symbol}{w.industry ? ` · ${w.industry}` : ''}</span></span>
           <span className="w-px">{w.price != null ? <>CMP <b className="num mkt">Rs {rs(w.price)}</b> · {ago(w.at)}</> : 'No CMP yet'}</span>
           <a className="primary" href={`/add?symbol=${encodeURIComponent(w.symbol)}`}>Build model</a>
           <Menu label={`More for ${w.name}`} items={[{ label: 'Stop watching', onClick: () => remove(w) }]} />
-        </li>))}</ul>
+        </li>))}</ul></>}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   )

@@ -1,0 +1,49 @@
+/* Reset, typography, links, focus, utility classes. Shared: change through the WP0 owner. */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 15px/1.5 var(--ui); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, p { margin: 0; }
+h1, h2, h3 { font-weight: 600; }
+a { color: var(--ours); }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+.num { font-family: var(--num); letter-spacing: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ours { color: var(--ours); }
+.mkt { color: var(--market); }
+.dim { color: var(--ink-3); }
+.muted { color: var(--ink-2); }
+.small { font-size: 13px; }
+.serif { font-family: var(--prose); }
+.pad { padding: 40px 0; }
+.sr, .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* the only eyebrow style: says what the block is and what it's computed from */
+.label { font: 600 11px/1.3 var(--ui); font-stretch: 75%; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.label b { color: var(--ink-2); font-weight: 700; }
+.arith { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 6px; font-size: 12.5px; }
+.wacc-sum { font-size: 14px; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) {
+  /* touch target */
+  * { animation: none !important; transition: none !important; }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+/* ================= redesign shell: rail | company bar / page; phones: top bar, strip, page, bottom bar ================= */
+html { scroll-padding-top: 120px; }
+.skip { position: absolute; left: 8px; top: -48px; background: var(--ink); color: var(--panel); padding: 8px 12px; z-index: 40; }
+.skip:focus { top: 8px; }
+.pad { padding: 40px 0; }
+@media (max-width: 760px) {
+  /* the bottom bar is fixed: a control reached with Tab scrolls clear of it (WCAG 2.4.11) */
+  html { scroll-padding-top: 70px; scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+}
+html:has(.eff-wrap) { scroll-padding-bottom: 110px; }
+@media (max-width: 760px) {
+  html:has(.eff-wrap) { scroll-padding-bottom: calc(170px + env(safe-area-inset-bottom)); }
+}
+@media screen {
+  /* Professional workstation layer. Structure remains shared across every analytical page. */
+  body { font-size: var(--t-body); line-height: 1.55; }
+  .num { letter-spacing: 0; }
+  .label { font-size: var(--fs-11); font-weight: 600; letter-spacing: .12em; }
+  .small { font-size: 12.5px; }
+}

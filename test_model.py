@@ -1,4 +1,5 @@
 """Run: uv run python test_model.py  (Excel formula check needs LibreOffice `soffice` on PATH)."""
+import argparse
 import atexit
 import calendar
 import contextlib
@@ -100,7 +101,24 @@ def recalc(xlsx, outdir):
     return openpyxl.load_workbook(Path(outdir) / Path(xlsx).name, data_only=True)["Model"]
 
 
+def stage(name):
+    print(f"CHECK: {name}", flush=True)
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Model checks; no live requests unless explicitly enabled.")
+    parser.add_argument("--suite", choices=("fast", "excel", "live", "all"), default="all",
+                        help="fast: offline rules/API; excel: fast plus required Excel parity; "
+                             "live: exchange integration only; all: fast plus available Excel parity (default)")
+    suite = parser.parse_args().suite
+    if suite == "live":
+        stage("live exchanges")
+        live_net_check()
+        return
+    excel = suite != "fast" and bool(shutil.which("soffice"))
+    if suite == "excel" and not excel:
+        parser.error("The excel suite requires LibreOffice (soffice on PATH).")
+    stage("offline parsing, filings and rule checks")
     tmp = Path(tempfile.mkdtemp())
     # every later mkdtemp lands inside it, and it goes at exit, pass or fail
     tempfile.tempdir = str(tmp)
@@ -120,6 +138,7 @@ def main():
     xbrl_check(co)
     filed = filings_check(co)
     lease_check()
+    schedule3_check()
     review_rules_check(co)
     pins_check(co)
     peer_t = peers_check(co)
@@ -169,8 +188,9 @@ def main():
         mi[i]["pat"] = (mi[i]["pbt"] - mi[i]["tax"]) * (1 - share)
     assert [(o["year"], o["metric"]) for o in model.detect_oneoffs(mi, labels)] == [("FY2025", "mi_pct")]
     h9 = mi[-1]  # peers gross market cap up by the median share of the last 3 years (7.8%), not the last year's 14.1%
-    want = (100.0 / (1 - 0.078) + h9["borrowings"] - h9["cash"] - h9["investments"]) / h9["ebitda"]
-    assert abs(model.peer_metrics(mi, 100.0, 1.0)["ev_ebitda"] - want) < 1e-9
+    # (market cap 100,000: at 100 this net-cash company's EV is negative, and its EV/EBITDA NM)
+    want = (1e5 / (1 - 0.078) + h9["borrowings"] - h9["cash"] - h9["investments"]) / h9["ebitda"]
+    assert abs(model.peer_metrics(mi, 1e5, 1.0)["ev_ebitda"] - want) < 1e-9 and model.peer_metrics(mi, 100.0, 1.0)["ev_ebitda"] is None
     # tax: a latest year near the 25% statutory rate is the normal one, not a one-off (Milky Mist: 57, 56, 48, 20%)
     mm = [dict(x, pbt=100.0, tax=t) for x, t in zip(co["hist"][-4:], (57.0, 56.0, 48.0, 20.0))]
     assert not [o for o in model.detect_oneoffs(mm, labels[-4:]) if o["metric"] == "tax_rate"], "near-statutory year"
@@ -273,16 +293,30 @@ def main():
     assert projs["base"] == proj
     assert projs["bull"][-1]["revenue"] > proj[-1]["revenue"] > projs["bear"][-1]["revenue"]
 
+    stage("valuation and research rules")
     valuation_check(co, projs, ex)
     note_check(co, projs, ex)
     review_fixes_check(tmp, co, projs, ex)
+    stage("library and API workflows")
     library_check(tmp / "models", co, seeded)
-    upgrade_check(tmp, co, excel=bool(shutil.which("soffice")))
-    lender_check(tmp, excel=bool(shutil.which("soffice")))
+    stage("filing upgrades and lenders" + (" with Excel parity" if excel else ""))
+    upgrade_check(tmp, co, excel=excel)
+    lender_check(tmp, excel=excel)
+    if excel:
+        stage("three-statement Excel parity")
+        excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a)
+    elif suite != "fast":
+        print("SKIP Excel formula check: soffice not found", flush=True)
+    print("OK: offline rules and API checks" + (", Excel formulas match Python" if excel else ""), flush=True)
+    if suite == "all" and os.environ.get("LIVE_NET") == "1":
+        stage("live exchanges (LIVE_NET=1)")
+        live_net_check()
+    elif suite == "all":
+        print("SKIP live exchanges: use --suite live or LIVE_NET=1", flush=True)
 
-    if not shutil.which("soffice"):
-        print("SKIP Excel formula check: soffice not found")
-        return
+
+def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
+    """Recalculate the three-statement exports and compare with the same Python fixtures."""
     rows = {key: 5 + i for i, (_, key, _) in enumerate(model.LAYOUT) if key}
     for i, s in enumerate(model.SCENARIOS):  # export opens on the active scenario: selector = 1, 2, 3
         (tmp / s).mkdir()
@@ -303,7 +337,7 @@ def main():
         for j, c in enumerate(pf):
             _same(wsf, rows, 2 + len(filed["hist"]) + j, c, ("filed", s, j))
         for j, h in enumerate(filed["hist"]):
-            _same(wsf, rows, 2 + j, {k: h[k] for k in ("ebitda", *RETURNS)}, ("filed hist", j))
+            _same(wsf, rows, 2 + j, {k: h[k] for k in ("ebitda", "total_assets", "total_liab", *RETURNS)}, ("filed hist", j))
         _same_quarters(wsf.parent["Quarters"], filed["quarters"])
         _same_peers(wsf.parent["Peers"], peer_t)
     edge = {s: dict(p) for s, p in seeded.items()}
@@ -348,28 +382,34 @@ def main():
     payoff = {k: {"start": v, "end": None} for k, v in model.default_assumptions(co["hist"]).items()}
     payoff["debt_change"] = {"start": 0.0, "end": -50.0}
     ep = model.expand(payoff, 10)
-    proj10 = model.project(co["hist"], ep, n=10)
+    # ... and a year whose reported totals are off the sum of their lines (source rounding): the export writes the
+    # reported totals, as Python keeps them, so asset turnover and the balance check agree too
+    gh = [dict(h) for h in co["hist"]]
+    gh[1]["total_assets"] += 0.37
+    gh[1]["total_liab"] -= 0.21
+    for i in (1, 2):
+        gh[i].update(model.returns(gh[i], gh[i - 1]))
+    gap = dict(co, hist=gh)
+    proj10 = model.project(gh, ep, n=10)
     assert proj10[-1]["int_cover"] is None, proj10[-1]["int_cover"]
     (tmp / "payoff").mkdir()
     # ... with a WACC override too close to terminal growth: an error and blank values in both; typed price/shares
     v10 = {"wacc_override": 0.1, "g": 0.098, "price": 2000.0, "shares": 4.0}
     (tmp / "payoff" / "model.xlsx").write_bytes(
-        model.to_excel(co, dict.fromkeys(model.SCENARIOS, payoff), n=10, val=v10))
+        model.to_excel(gap, dict.fromkeys(model.SCENARIOS, payoff), n=10, val=v10))
     ws10 = recalc(tmp / "payoff" / "model.xlsx", tmp / "calc10")
     for j, c in enumerate(proj10):
         _same(ws10, rows, 2 + len(co["hist"]) + j, {**c, **{k: v[j] for k, v in ep.items()}}, ("payoff", j))
-    val10 = model.valuation(dict.fromkeys(model.SCENARIOS, proj10), co["hist"], v10, ep, co["market"],
+    for j, h in enumerate(gh):
+        _same(ws10, rows, 2 + j, {**{k: h[k] for k in ("total_assets", "total_liab", *RETURNS)},
+                                  "chk_bs": round(h["total_assets"] - h["total_liab"], 2)}, ("gap hist", j))
+    val10 = model.valuation(dict.fromkeys(model.SCENARIOS, proj10), gh, v10, ep, co["market"],
                             dict.fromkeys(model.SCENARIOS, ep))
     assert "0.5 pp" in val10["error"] and val10["scenarios"]["base"]["ev"] is None and val10["e"] == 8000, val10
     _same_valuation(ws10.parent["Valuation"], val10, "base")
     vs10 = ws10.parent["Valuation"]
     msg = vs10.cell(next(c.row for c in vs10["A"] if c.value == "WACC") + 1, 2).value  # the line under WACC
     assert msg.startswith("WACC must"), msg
-    print("OK: parse, checks, projection, Excel formulas match Python")
-    if os.environ.get("LIVE_NET") == "1":
-        live_net_check()
-    else:
-        print("SKIP live NSE check: set LIVE_NET=1 to ask NSE itself (a handful of polite requests)")
 
 
 def quarters_check(tmp, co):
@@ -595,6 +635,16 @@ def filings_check(co):
     assert h7["borrowings"] == f7["borrowings"] + 30 and h7["other_liab"] == f7["other_liab"] - 30, (h7["borrowings"], f7["borrowings"])
     assert abs(h7["share_cap"] + h7["reserves"] + h7["borrowings"] + h7["other_liab"] - h7["total_liab"]) < 1e-6
     assert len(nn) == 4 and "lease liabilities" in nn[0] and not any(m["line"] == "Borrowings" for m in mm), (nn, mm)
+    # ... within 2x the largest lease a filing tags (20 here); a gap far above it isn't leases alone: filing's borrowings kept
+    assert model.merge(filed, lease, [20.0])[0]["hist"][7]["borrowings"] == f7["borrowings"] + 30
+    m4, _, _, n4 = model.merge(filed, lease, [10.0])
+    assert m4["hist"][7]["borrowings"] == f7["borrowings"] and m4["hist"][7]["other_liab"] == f7["other_liab"], m4["hist"][7]
+    assert len(n4) == 4 and "isn’t read as leases" in n4[0], n4
+    assert model.tagged_leases([{"kind": "annual", "facts": {"lease_current": 3.0, "lease_noncurrent": 7.0}}, {"kind": "annual", "facts": {}}]) == [10.0]
+    # minority share default: only years that split profit (an export year's PAT = PBT - tax, before minorities)
+    mi = [dict(h, pat=(h["pbt"] - h["tax"]) * (0.85 if i != 8 else 1.0)) for i, h in enumerate(co["hist"])]
+    assert abs(model.default_assumptions(mi)["mi_pct"] + 0.15) < 1e-9, model.default_assumptions(mi)["mi_pct"]
+    assert model.default_assumptions(co["hist"])["mi_pct"] == 0.0
     # a year restated later: off by 15% while the next year agrees; said, the filed number kept; never the latest year
     re_ = dict(co, hist=[dict(h, revenue=h["revenue"] * 1.15) if i == 7 else h for i, h in enumerate(co["hist"])])
     m3, _, mm, nn = model.merge(filed, re_)
@@ -652,6 +702,24 @@ def lease_xml(end, desc="Lease liabilities"):
              '<f:OtherNoncurrentFinancialLiabilities contextRef="NC3" unitRef="INR" decimals="-7">5000000000</f:OtherNoncurrentFinancialLiabilities>'
              '<f:OtherNoncurrentFinancialLiabilities contextRef="I" unitRef="INR" decimals="-7">99530000000</f:OtherNoncurrentFinancialLiabilities>')
     return filing.replace('<xbrli:unit id="INR">', ctx + '<xbrli:unit id="INR">').replace("</xbrli:xbrl>", facts + "</xbrli:xbrl>").encode()
+
+
+def schedule3_check():
+    """The older results format (SCHEDULE3_TAGS): share capital + reserves and surplus, long + short-term borrowings,
+    and the period's profit as the owners' share, the whole "before minority interest" (L&T's FY2025 filing)."""
+    end = datetime(2025, 3, 31)
+    filing = filing_xml({"revenue": 1000.0, "pbt": 100.0, "tax": 25.0}, _year_start(end), end).decode()
+    old = {"ProfitLossForPeriodBeforeMinorityInterest": ("D", 75), "ProfitLossOfMinorityInterest": ("D", -15),
+           "ProfitLossForThePeriod": ("D", 60), "ShareCapital": ("I", 10), "ReservesAndSurplus": ("I", 490),
+           "MinorityInterest": ("I", 50), "LongTermBorrowings": ("I", 200), "ShortTermBorrowings": ("I", 100),
+           "TradePayables": ("I", 80), "Assets": ("I", 1500), "EquityAndLiabilities": ("I", 1500)}
+    facts = "".join(f'<f:{t} contextRef="{c}" unitRef="INR" decimals="-7">{v * 1e7:.0f}</f:{t}>' for t, (c, v) in old.items())
+    x = model.parse_xbrl(filing.replace("</xbrli:xbrl>", facts + "</xbrli:xbrl>").encode())["facts"]
+    assert (x["pat"], x["profit"], x["minority"], x["borrowings"], x["payables"]) == (60, 75, -15, 300, 80), x
+    r = model.filing_row(x)
+    assert r and (r["pat"], r["share_cap"], r["reserves"], r["borrowings"], r["other_liab"]) == (60, 10, 490, 300, 700), r
+    # a lender's filing keeps its own reading of the same names (LENDER_TAGS), and a current-format filing is untouched
+    assert model.parse_xbrl(filing_xml({"revenue": 1000.0, "pbt": 100.0, "tax": 25.0, "pat": 70.0}, _year_start(end), end))["facts"]["pat"] == 70
 
 
 def lease_check():
@@ -985,6 +1053,11 @@ def upgrade_check(tmp, co, excel):
     ex0 = model.expand({k: {"start": x, "end": None} for k, x in d0.items()}, 2)
     vb, vm = (model.valuation({"base": p}, c["hist"], None, ex0, c["market"]) for p, c in ((pb, mob), (pm, mo)))
     assert abs(vb["d"] - (vm["d"] - 0.5 * h25["borrowings"])) < 1e-9, (vb["d"], vm["d"])
+    # the last year's multiples describe the group the bridge describes: without the moved-out EBITDA and net assets
+    pl, mcap = vb["scenarios"]["base"]["multiples"]["price_last"], vb["price"] * vb["shares"]
+    ev = mcap / (1 - vb["nci"]) + vb["d"] - h25["cash"] - h25["investments"]
+    assert abs(pl["ev_ebitda"] - ev / (h25["ebitda"] - mov["ebitda"])) < 1e-9, pl
+    assert abs(pl["pb"] - mcap / (b25["share_cap"] + b25["reserves"])) < 1e-9 and abs(pl["pe"] - mcap / h25["pat"]) < 1e-9, pl
     for bad in ({"revenue": 0.0}, {"revenue": 2 * h25["revenue"]}, {"revenue": 10.0, "ebitda": -11.0}, {"revenue": float("nan")},
                 {"revenue": 10.0, "assets": 2 * h25["net_block"]}, {"revenue": 10.0, "debt": -1.0}):
         b = model.upgrade(co, [], None, bad)
@@ -1120,9 +1193,14 @@ def valuation_check(co, projs, ex):
     assert model._multiples(100.0, 0.0, dict(last, pat=-1.0, ebitda=0.0, reserves=-last["share_cap"])) == dict.fromkeys(
         model.MULTIPLES)  # denominators <= 0 are blank
     assert model._multiples(-1.0, 0.0, last) == dict.fromkeys(model.MULTIPLES)  # so is a negative value
+    assert model._multiples(100.0, -500.0, last)["ev_ebitda"] is None  # NM: net cash above the market cap, EV < 0
     assert model._hist_multiples(co["hist"], {}, 5.0)["median"] == dict.fromkeys(model.MULTIPLES)  # no price history
     bare = model.valuation(projs, co["hist"], None, ex["base"], None)
     nb = bare["scenarios"]["base"]
+    # no price and negative book equity: the WACC falls to the after-tax cost of debt; the method stays, a warning says so
+    neg = model.valuation(projs, [*co["hist"][:-1], dict(last, borrowings=100.0, reserves=-last["share_cap"] - 1.0)], None, ex["base"], None)
+    assert bare["warnings"] == [] and neg["e"] == 0 and abs(neg["wacc"] - neg["kd_after_tax"]) < 1e-12, neg["wacc"]
+    assert len(neg["warnings"]) == 1 and "debt only" in neg["warnings"][0], neg["warnings"]
     assert nb["per_share"] is None and set(nb["multiples"]["value_last"].values()) == {None}, nb["multiples"]
     # year-end discounting is worth less than mid-year; typed price/shares win over market data
     ye = model.valuation(projs, co["hist"], {"mid_year": False, "price": 800.0, "shares": 10.0}, ex["base"], co["market"])
@@ -1165,7 +1243,7 @@ def valuation_check(co, projs, ex):
     deep = dict(ex["bear"], capex_pct=[0.9] * 4 + [0.0])
     nv = model.valuation(dict(projs, bear=model.project(co["hist"], deep, 5)), co["hist"], None, ex["base"],
                          co["market"])["scenarios"]["bear"]
-    assert nv["fcff"][-1] > 0 and nv["per_share"] < 0 and "no value" in nv["error"] and nv["fix"] is None, nv["error"]
+    assert nv["fcff"][-1] > 0 and nv["per_share"] is None and nv["equity"] < 0 and "no value" in nv["error"] and nv["fix"] is None, nv["error"]
     # the default kd is clamped between rf and ke; a typed one isn't
     for rate, want in ((0.30, 0.135), (0.01, 0.065)):
         hi = dict(ex["base"], int_rate=[rate] * 5)
@@ -1456,7 +1534,7 @@ def library_check(root, co, scenarios):
           "valuation": model.VALUATION}
     up = server.ModelDoc.model_validate(v4).model_dump(mode="json")
     assert up == {**v4, "version": 6, "company": {**v4["company"], "quarters": None, "source": None}, "filings": [], "proposals": [],
-                  "notes": {}, "reports": [], "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": []}, up
+                  "notes": {}, "reports": [], "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": [], "deals": None}, up
     # saved before 3.4: no COGS line in the company, no cogs_pct / dpo in the scenarios. They come back as 0 (days stay
     # on revenue, payables stay in other liabilities) and the model projects exactly as it did
     pre = {k: {"start": x, "end": None} for k, x in PINS["synthetic"]["defaults"].items()}
@@ -1489,8 +1567,8 @@ def library_check(root, co, scenarios):
     v5 = {"version": 5, "company": company, "n": 7, "active": "bear", "scenarios": scenarios,
           "excluded_years": ["FY2020"], "saved_at": None, "valuation": val, "filings": [], "proposals": [],
           "notes": {}, "reports": []}
-    assert server.ModelDoc.model_validate(v5).model_dump(mode="json") == {**v5, "version": 6, "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": []}
-    data = {**v5, "version": 6, "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": []}
+    assert server.ModelDoc.model_validate(v5).model_dump(mode="json") == {**v5, "version": 6, "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": [], "deals": None}
+    data = {**v5, "version": 6, "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": [], "deals": None}
     # saved before the import was named plainly: the old name (server.OLD) in app-written words opens as today's
     o = server.OLD
     worded = server.ModelDoc.model_validate({**data, "company": {**company, "source": {
@@ -1512,7 +1590,9 @@ def library_check(root, co, scenarios):
     back = server.load_model(mid, root).model_dump(mode="json")
     assert back == {**data, "saved_at": at}, "round trip must restore scenarios, fades, horizon, exclusions"
     assert back["scenarios"]["bear"]["growth"]["end"] is not None and back["scenarios"]["base"]["tax_rate"]["end"] is None
+    stage("restatement")
     restatement_check(server, root, co)
+    stage("pages")
     pages_check(server, root)
     # same day overwrites; a new day is a new version; the listing is newest first with final-year revenue
     server.save_model(doc.model_copy(update={"active": "bull"}), root, now=datetime(2026, 10, 15, 18, 0))
@@ -1595,24 +1675,49 @@ def library_check(root, co, scenarios):
     (root / "test-industries-ltd" / "2026-10-14.json").unlink()
     fails(server.delete_model, 404, "test-industries-ltd/2026-10-15")
     assert server.list_models(root) == []
+    stage("xbrl api")
     xbrl_api_check(server, root, co, data)
+    stage("AI mapping proposals")
     ai_check(server, root, co, data)
+    stage("one-off explanations")
     oneoff_check(server, root, data)
+    stage("annual-report notes")
     ar_notes_check(server, root, co, data)
+    stage("forensic explanations")
     flag_check(server, root, data)
+    stage("assumption proposals")
     assume_check(server, root, data)
+    stage("filing Q&A")
     ask_check(server, root, data)
+    stage("thesis")
     thesis_check(server, root, data)
+    stage("reimport")
     reimport_check(server, root, co, data)
+    stage("fetch api")
     fetch_api_check(server, root, co, data)
+    stage("bse")
     bse_check(server, co)
+    stage("network fixtures")
     net_check(server, co)
+    stage("peers api")
     peers_api_check(server, root, co, data)
+    stage("results tracking")
     track_check(server, root, co, data)
+    stage("watch")
     watch_check(server, data)
+    stage("portfolio")
     portfolio_check(server, data)
+    stage("scheduled checks")
     auto_check(server)
+    stage("lender api")
     lender_api_check(server)
+    stage("lender tracking, lender AI and guidance workflows")
+    import importlib  # noqa: PLC0415
+    import unittest  # noqa: PLC0415
+    suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(importlib.import_module(name))
+                               for name in ("test_lender_tracking", "test_lender_ai", "test_guidance"))
+    result = unittest.TextTestRunner().run(suite)
+    assert result.wasSuccessful(), "Lender or guidance workflow checks failed"
 
 
 def reimport_check(server, root, co, data):
@@ -1681,6 +1786,7 @@ def ai_check(server, root, co, data):
     mappings.json and re-reads the filing by rules; /api/project and /api/export never call the LLM."""
     import ai  # noqa: PLC0415
     from fastapi.testclient import TestClient  # noqa: PLC0415
+    from unittest.mock import patch  # noqa: PLC0415
 
     assert not re.search(r"^\s*(import|from)\s+ai\b", Path(model.__file__).read_text(), re.M), "model.py imports ai"
     client, models, env = TestClient(server.app), server.MODELS, os.environ.pop("LLM_CMD", None)
@@ -1689,11 +1795,23 @@ def ai_check(server, root, co, data):
         # no LLM_CMD: a calm message, and the rest of the app works
         st = client.get("/api/ai").json()
         assert (st["available"], st["message"]) == (False, ai.NOT_SET), st
+        groq = os.environ.pop("GROQ_API_KEY", None)  # the hosted provider; this test is about LLM_CMD
         try:
             ai.llm("hi")
             raise AssertionError("expected LLMError")
         except ai.LLMError as e:
             assert str(e) == ai.NOT_SET
+        # without LLM_CMD, a Groq key sends the prompt to Groq; its errors come back as LLMError; AI stays "off" locally
+        with patch.dict(os.environ, {"GROQ_API_KEY": "k"}), patch("pdf_ai.chat", return_value="ok") as chat:
+            assert ai.llm("hi") == "ok" and chat.call_args.args[0] == [{"role": "user", "content": "hi"}] and not ai.available()
+            chat.side_effect = RuntimeError("The AI service is busy")
+            try:
+                ai.llm("hi")
+                raise AssertionError("expected LLMError")
+            except ai.LLMError as e:
+                assert str(e) == "The AI service is busy"
+        if groq is not None:
+            os.environ["GROQ_API_KEY"] = groq
         assert ai.first_json('Sure! ```json\n[{"a": 1}]\n``` done') == [{"a": 1}]
         assert ai.first_json('{oops} then {"b": [2]}') == {"b": [2]}
         # bad JSON is retried once with the problem named, then a clear error
@@ -2692,14 +2810,14 @@ def xbrl_api_check(server, root, co, data):
 
 
 def css_tokens_check():
-    """Every colour or size token the front end uses (var(--x)) is defined in styles.css."""
+    """Every colour or size token the front end uses (var(--x)) is defined in styles/tokens.css."""
     web = Path(__file__).parent / "web" / "src"
-    defined = set(re.findall(r"(--[\w-]+)\s*:", (web / "styles.css").read_text()))
-    used = {u for f in web.iterdir() if f.suffix in (".css", ".ts", ".tsx") for u in re.findall(r"var\((--[\w-]+)|'(--[a-z][\w-]*)'", f.read_text()) for u in u if u}
+    defined = set(re.findall(r"(--[\w-]+)\s*:", (web / "styles" / "tokens.css").read_text()))
+    used = {u for f in web.rglob("*") if f.suffix in (".css", ".ts", ".tsx") for u in re.findall(r"var\((--[\w-]+)|'(--[a-z][\w-]*)'", f.read_text()) for u in u if u}
     assert used <= defined, f"undefined CSS tokens: {sorted(used - defined)}"
     # a glossary term is focusable itself (tap and keyboard show its definition), so it never sits inside a link or a
     # button, and a definition never hides in a link's hover-only title
-    for f in web.glob("*.tsx"):
+    for f in web.rglob("*.tsx"):
         src = f.read_text()
         assert not re.search(r"<(a|button)\b[^>]*>(?:(?!</\1>).)*?<T\b", src, re.S), f"{f.name}: a glossary term inside a link or button"
         assert "title={def(" not in src.replace(" ", "") or f.name == "Term.tsx", f"{f.name}: a definition only on hover"
@@ -2707,7 +2825,7 @@ def css_tokens_check():
 
 def contrast_check():
     """Every text colour token reads at 4.5:1 or more (WCAG AA) on the page grounds, light and dark, and on its own tint."""
-    css = (Path(__file__).parent / "web" / "src" / "styles.css").read_text()
+    css = (Path(__file__).parent / "web" / "src" / "styles" / "tokens.css").read_text()
     def block(start):
         i = css.index(start)
         return dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-f]{6})", css[i:css.index("}", i)]))
@@ -2720,11 +2838,17 @@ def contrast_check():
         a, b = sorted((lum(a), lum(b)))
         return (b + 0.05) / (a + 0.05)
     for t in (light, {**light, **block(':root[data-theme="dark"] {')}):
-        pairs = [(f, g) for f in ("--ink", "--ink-2", "--ink-3", "--ours", "--market", "--flag", "--clear", "--watch", "--ai")
-                 for g in ("--panel", "--ground", "--raise", "--inset")]
+        pairs = [(f, g) for f in ("--ink", "--ink-2", "--ink-3", "--ours", "--market", "--flag", "--clear", "--watch", "--ai", "--accent")
+                 for g in ("--panel", "--ground", "--raise", "--inset", "--head")]
         pairs += [("--you-ink", "--you"), ("--watch", "--watch-soft"), ("--market", "--market-soft"), ("--clear", "--clear-soft"),
-                  ("--flag", "--flag-soft"), ("--ours", "--ours-soft"), ("--ai", "--ai-soft"), ("--panel", "--ink")]
+                  ("--flag", "--flag-soft"), ("--ours", "--ours-soft"), ("--ai", "--ai-soft"), ("--panel", "--ink"),
+                  ("--on-accent", "--accent"), ("--accent", "--accent-soft"), ("--ours", "--you")]
         low = [(f, g, round(ratio(t[f], t[g]), 2)) for f, g in pairs if ratio(t[f], t[g]) < 4.5]
+        assert not low, low
+        # input outlines, the focus/selection accent, scenario and chart marks: 3:1 against the surfaces (WCAG 1.4.11)
+        marks = [(f, g) for f in ("--cell-edge", "--accent", "--ours", "--bear", "--bull", "--s1", "--s2", "--s3", "--s4", "--s5")
+                 for g in ("--panel", "--ground")]
+        low = [(f, g, round(ratio(t[f], t[g]), 2)) for f, g in marks if ratio(t[f], t[g]) < 3]
         assert not low, low
 
 
@@ -2814,6 +2938,8 @@ def _same_valuation(vs, v, s):
         want = [mu["median"][k], mu["min"][k], mu["max"][k],
                 *(sv["multiples"][b][k] for b in ("price_last", "price_next", "value_last", "value_next"))]
         cells += [(at[label.split(" (")[0]], 2 + i, x) for i, x in enumerate(want)]
+    note = vs.cell(at["Equity (market cap; book equity if no price)"], 3).value  # valuation()'s warnings, live
+    assert bool(note) == bool(v["warnings"]) and (not note or "debt only" in note), (note, v["warnings"])
     for r, c, want in cells:
         got = vs.cell(r, c).value
         if want is None:
@@ -3423,25 +3549,35 @@ def peers_check(co):
     assert t["rank"]["g3"] is None and t["of"]["g3"] == 3 and t["median"]["mcap"] is None, t
     cash = model.peer_table({"metrics": {"nd_ebitda": -0.6}}, [{"metrics": {"nd_ebitda": x}} for x in (-0.8, -1.5, -0.2, 0.5)])
     assert cash["rank"]["nd_ebitda"] == 1, "net cash ties as the least debt, however much cash"
+    nm = model.peer_table({"metrics": {"ev_ebitda": -2.0}}, [{"metrics": {"ev_ebitda": x}} for x in (-4.0, 8.0, 12.0)])
+    assert nm["median"]["ev_ebitda"] == 10.0 and nm["rank"]["ev_ebitda"] is None and nm["of"]["ev_ebitda"] == 2, nm
     return t
 
 
-def _same_peers(ps, t):
-    """The Peers sheet holds the table's values: the company, each peer, the median and the ranks."""
-    keys = [k for k, *_ in model.PEERS]
-    rows = [t["own"], *t["peers"]]
-    for i, p in enumerate(rows):
-        r = 4 + i
-        assert ps.cell(r, 2).value == p.get("symbol"), (r, ps.cell(r, 2).value)
-        for j, k in enumerate(keys):
-            want, got = (p.get("metrics") or {}).get(k), ps.cell(r, 4 + j).value
-            assert (want is None and got is None) or abs(got - want) < 1e-9 * max(1, abs(want)), (p.get("symbol"), k, got, want)
-    r = 4 + len(rows)
-    assert ps.cell(r, 1).value == "Peer median" and str(ps["A1"].value).startswith("Peers at export"), ps["A1"].value
-    for j, k in enumerate(keys):
-        want = t["median"][k]
-        assert (want is None and ps.cell(r, 4 + j).value is None) or abs(ps.cell(r, 4 + j).value - want) < 1e-9 * max(1, abs(want))
-        assert ps.cell(r + 1, 4 + j).value == (None if t["rank"][k] is None else f"{t['rank'][k]} of {t['of'][k]}")
+def _same_peers(ps, t, cols=model.PEERS):
+    """The Peers sheet holds the table's values in stacked blocks (each header row starts 'Company'): per block the
+    company, each peer, the median and the ranks; every measure in exactly one block, none past column L (prints
+    one page wide at a readable scale)."""
+    label = {lab: k for k, lab, *_ in cols}
+    rows, seen = [t["own"], *t["peers"]], []
+    assert str(ps["A2"].value).startswith("Peers at export"), ps["A2"].value
+    for top in [r for r in range(1, ps.max_row + 1) if ps.cell(r, 1).value == "Company"]:
+        r = top + 1 + len(rows)
+        assert ps.cell(r, 1).value == "Peer median", (r, ps.cell(r, 1).value)
+        for i, p in enumerate(rows):
+            assert ps.cell(top + 1 + i, 2).value == p.get("symbol"), (top + 1 + i, ps.cell(top + 1 + i, 2).value)
+        for c in range(4, ps.max_column + 1):
+            if (k := label.get(ps.cell(top, c).value)) is None:
+                assert ps.cell(top, c).value is None, (top, c, ps.cell(top, c).value)
+                continue
+            seen.append(k)
+            for i, p in enumerate(rows):
+                want, got = (p.get("metrics") or {}).get(k), ps.cell(top + 1 + i, c).value
+                assert (want is None and got is None) or abs(got - want) < 1e-9 * max(1, abs(want)), (p.get("symbol"), k, got, want)
+            want, got = t["median"][k], ps.cell(r, c).value
+            assert (want is None and got is None) or abs(got - want) < 1e-9 * max(1, abs(want)), ("median", k, got, want)
+            assert ps.cell(r + 1, c).value == (None if t["rank"][k] is None else f"{t['rank'][k]} of {t['of'][k]}"), k
+    assert sorted(seen) == sorted(label.values()) and ps.max_column <= 12, (seen, ps.max_column)
 
 
 def peers_api_check(server, root, co, data):
@@ -3544,7 +3680,9 @@ def peers_api_check(server, root, co, data):
         doc = dict(data, peers=peers, valuation=dict(model.VALUATION, price=2000.0, shares=5.0))
         t = client.post("/api/project", json=doc).json()["peers"]
         want = model.peer_metrics(server.ModelRequest.model_validate(doc).upgraded()["hist"], 2000.0, 5.0)
-        assert t["own"]["metrics"] == want and t["own"]["symbol"] == "TESTIND" and len(t["peers"]) == 2, t["own"]
+        ltm = lambda m: {k: v for k, v in m.items() if not k.startswith("ntm_")}  # noqa: E731  NTM: from the base case
+        assert ltm(t["own"]["metrics"]) == ltm(want) and t["own"]["symbol"] == "TESTIND" and len(t["peers"]) == 2, t["own"]
+        assert t["own"]["metrics"]["ntm_ev_ebitda"] is not None and want["ntm_ev_ebitda"] is None, t["own"]
         assert t["median"]["revenue"] == a["metrics"]["revenue"] and t["of"]["revenue"] == 2, t
         assert client.post("/api/project", json=data).json()["peers"] is None
         x = client.post("/api/export", json=doc)
@@ -4081,7 +4219,7 @@ def lender_check(tmp, excel):
 def lender_api_check(server):
     """6.1 through the API: a bank by ticker (recorded NSE answers: standalone filings picked, no quarters asked for,
     an insurer stops at the quote), its payload and projection, Excel, the library row (implied RoE), peers, and the AI
-    steps that read the non-financial lines refused in plain words. Projecting never calls the LLM."""
+    AI-free history defaults for drafting. Projecting never calls the LLM."""
     import ai  # noqa: PLC0415
     import sources  # noqa: PLC0415
     from fastapi.testclient import TestClient  # noqa: PLC0415
@@ -4137,14 +4275,20 @@ def lender_api_check(server):
         # a saved non-lender keeps no "kind" key: its file is exactly as before 6.1
         assert "kind" not in server.Company.model_validate({**co, "kind": None, "dates": co["dates"][:2], "hist": [
             {**dict.fromkeys(server.REQUIRED, 1.0)}] * 2}).model_dump()
-        for path, body in (("/api/assumptions/draft", {"company": co, "scenarios": sc}),
-                           ("/api/note/write", doc)):
-            res = client.post(path, json=body)
-            assert res.status_code == 422 and "banks and NBFCs" in res.json()["detail"], (path, res.status_code, res.text[:200])
+        res = client.post("/api/assumptions/draft", json={"company": co, "scenarios": sc})
+        assert res.status_code == 200, res.text
+        assert {p["field"] for p in res.json()["proposals"]} == set(lender.KEYS)
+        assert all(p["from_history"] for p in res.json()["proposals"]), res.json()
         # peers: a lender's table compares P/B, RoA, RoE and GNPA
         t = model.peer_table({"name": "A", "metrics": lender.peer_metrics(lender.derive(rows), 50.0, 10.0)},
                              [{"symbol": "B", "metrics": lender.peer_metrics(lender.derive(rows[:-1]), 40.0, 10.0)}], lender.PEERS)
         assert {k for k, *_ in t["columns"]} >= {"pb", "roa", "roe", "gnpa_pct"} and t["rank"]["advances"] == 1, t["rank"]
+        # ... and the export's Peers sheet holds it in the same blocks as an operating company's
+        pdoc = {**doc, "peers": {"symbol": "TBANK", "rows": [
+            {"symbol": "B", "name": "B Bank", "year": "FY2025", "metrics": t["peers"][0]["metrics"]},
+            {"symbol": "C", "error": "Its filings could not be read."}]}}
+        pt = client.post("/api/project", json=pdoc).json()["peers"]
+        _same_peers(openpyxl.load_workbook(io.BytesIO(client.post("/api/export", json=pdoc).content))["Peers"], pt, lender.PEERS)
     finally:
         server.MODELS, ai.llm, server.local_source = models, llm, adapter
         server._clients.clear()

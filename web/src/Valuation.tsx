@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { niceTicks } from './Chart'
+import { ExitCheck, ExitField, xm } from './Deals'
+import type { ReactNode } from 'react'
+import { Field } from './ui/Field'
+import { TableWrap } from './ui/Table'
+import { PriceAxis } from './ui/PriceAxis'
+import { Notice } from './ui/Notice'
+import { EffectBar } from './ui/EffectBar'
 import { Bridge, RulerSection, avg, baseCagr, last3Of, subjectOf, verdictWords } from './Note'
-import { Next, PageHead } from './Shell'
+import { Next, PageHead } from './ui/PageHead'
 import { useHref } from './route'
+import { shortHistory } from './Model'
 import { T, def } from './Term'
 import {
   NAMES, copyBase, dec2, drifted, fmt, fy, gap, money, noNegZero, verdict, type Cagr, type ModelDoc, type Multiple, type Parsed, type Projection,
@@ -10,55 +16,12 @@ import {
 } from './lib'
 
 const ORDER: Scenario[] = ['bear', 'base', 'bull']
-type Unit = '%' | 'Rs' | 'cr' | ''
+/** A rate as a default chip shows it: 0.0912345 -> 0.0912 (9.12%). */
+const r4 = (x: number) => Math.round(x * 10000) / 10000
 
 /** Rs per share: whole rupees from 100 up, paise below (a Rs 12 stock needs them). */
 const rs = (v: number) => (Math.abs(v) >= 100 ? money(v) : dec2(v))
-const toText = (v: number, unit: Unit) => (unit === '%' ? noNegZero((v * 100).toFixed(2).replace(/\.?0+$/, '')) : String(v))
-
-/** A typed input that commits on blur/Enter (Escape restores). Blank = null where the field has a fallback. */
-export function Field({ id, label, term, unit, value, fallback, nullable, onCommit }: {
-  id: string; label: string; term: string; unit: Unit; value: number | null; fallback?: string; nullable?: boolean
-  onCommit: (v: number | null) => void
-}) {
-  const shown = value == null ? '' : toText(value, unit)
-  const [draft, setDraft] = useState(shown)
-  const [bad, setBad] = useState(false) // the last typed value wasn't a number
-  const editing = useRef(false)
-  useEffect(() => { if (!editing.current) setDraft(shown) }, [shown])
-  const commit = () => {
-    if (!editing.current) { setDraft(shown); return }
-    editing.current = false
-    // the unit printed beside the box may be typed too: "Rs. 1,600", "5%". Commas are grouping outside % fields
-    const t = draft.trim().replace(/^rs\.?\s*/i, '').replace(/\s*%$/, '')
-    const text = (unit === '%' ? t : t.replace(/,/g, '')).trim()
-    if (!text && nullable) { onCommit(null); return }
-    const n = /^-?(\d+\.?\d*|\.\d+)$/.test(text) ? parseFloat(text) : NaN
-    // price and shares must be positive; the server refuses anything else
-    const ok = Number.isFinite(n) && (unit === '%' || unit === '' || n > 0)
-    setBad(!ok)
-    if (ok) onCommit(unit === '%' ? n / 100 : n)
-    else setDraft(shown)
-  }
-  return (
-    <label className="vfield" htmlFor={id}>
-      <span className="vfield-label">{label}</span>
-      <span className="term">{term}</span>
-      <span className="vfield-box">
-        {unit === 'Rs' && <span className="unit">Rs</span>}
-        <input id={id} inputMode="decimal" value={draft} placeholder={fallback} aria-describedby={bad ? `${id}-bad` : undefined}
-          onFocus={e => { editing.current = true; setBad(false); e.currentTarget.select() }}
-          onChange={e => setDraft(e.target.value)} onBlur={commit}
-          onKeyDown={e => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-            if (e.key === 'Escape') { setDraft(shown); editing.current = false; e.currentTarget.blur() }
-          }} />
-        {unit && unit !== 'Rs' && <span className="unit">{unit}</span>}
-      </span>
-      <span id={`${id}-bad`} className="vfield-bad" role="status">{bad ? `Not ${unit === '%' || unit === '' ? 'a number' : 'a positive number'}; kept the old value` : ''}</span>
-    </label>
-  )
-}
+export { Field } // moved to ui/Field; importable from here until the pages import it from ui/
 
 interface Props { parsed: Parsed; doc: ModelDoc; setDoc: (f: (d: ModelDoc) => ModelDoc) => void; projection: Projection | null }
 
@@ -81,9 +44,9 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
   const asOf = histYears[histYears.length - 1], next = proj?.years[0]
   const onChange = (f: (p: ValInputs) => ValInputs) => setDoc(d => ({ ...d, valuation: f(d.valuation) }))
   const set = (k: keyof ValInputs) => (x: number | null) => onChange(p => ({ ...p, [k]: x }))
+  const req = (k: keyof ValInputs) => (x: number | null) => { if (x != null) set(k)(x) }
   const buildUp = v ? v.wacc_build : null
-  const edited = JSON.stringify(inputs) !== JSON.stringify(defaults)
-  const pct = (x: number | null | undefined) => (x == null ? '' : toText(x, '%'))
+  const nEdited = (Object.keys(defaults) as (keyof ValInputs)[]).filter(k => inputs[k] !== defaults[k]).length
   const price = v?.price ?? null
   const sa = v?.scenarios[active], shown = sa?.per_share ?? null
   const name = subjectOf(company)
@@ -94,134 +57,148 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
   const V = shown != null ? <span className="num ours">Rs {rs(shown)}</span> : null
   const pe = sa?.multiples?.price_next.pe
   const at = <><T k="cmp" /> {P}{pe != null && proj ? <> ({pe.toFixed(1)}x {fy(proj.years[0])} <T k="pe" />)</> : null}</>
-  const answer: ReactNode = !v ? 'Running the DCF…'
+  const answer: ReactNode = !v ? null
     // the scenario you're on, not the base: its own reason and the way to fix it
     : (shown == null || shown <= 0) && active !== 'base' && !v.error && v.shares != null
       ? <>No {NAMES[active].toLowerCase()}-case fair value: {(sa?.error ?? 'its inputs gave an error.').replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}{' '}
         <a className="primary" href={href('forecast', 'capex_pct')}>Fix the forecast</a></>
     : shown == null || shown <= 0 ? <NoValue parsed={parsed} projection={projection} />
-    : price == null ? <>{our.replace(/^./, c => c.toUpperCase())} {V}/share. No CMP: enter one under DCF inputs.</>
+    : price == null ? <>{our.replace(/^./, c => c.toUpperCase())} {V}/share. No CMP: enter one in the assumptions.</>
     : k === 'dear' ? <>{at} is above all three fair values: {gap(price, shown)} to {our} of {V}.</>
     : k === 'cheap' ? <>{at} is below all three fair values: {gap(price, shown)} to {our} of {V}.</>
+    : k === 'fix' ? <>{at}: {gap(price, shown)} to {our} of {V}. The bear or bull case has no fair value, so there is no full range.</>
     : <>{at} is within the bear–bull range: {gap(price, shown)} to {our} of {V}.</>
+  const short = shortHistory(histYears.length)
   const grids = v && v.steps && sa?.per_share != null && v.shares != null
   const cells = grids ? [...sa!.grid.flat(), ...sa!.grid_gm.flat()].filter((x): x is number => x != null) : []
   const peerMed = doc.peers?.approved_at ? proj?.peers?.median ?? null : null
   const m = sa?.multiples
   const tv = sa?.tv_share
+  const warnings = (v as (Valuation & { warnings?: string[] }) | null)?.warnings ?? []
+  const valued = v && !v.error && shown != null && v.shares != null
+  // ponytail: practical bounds for typed DCF inputs; the engine itself only refuses WACC at or below TG (v.error)
+  const pctF = { unit: '%' as const, step: 0.0025 }
 
   return (
     <>
-      <PageHead label="Analysis · Valuation" title="Valuation"
-        purpose={<><T k="dcf" /> (<T k="fcff" /> at <T k="wacc" />, Gordon-growth <T k="tv" />): fair value per share by scenario, sensitivity, and
-          multiples. For what CMP implies, see <a href={href('reverse-dcf')}>Reverse DCF</a>.</>}
-        answer={answer} />
-      {parsed.share_gap && shown != null && shown > 0 && <p className="guard">Share count up {fmt(parsed.share_gap.gap, 'pct')} since the last balance
-        sheet (IPO/QIP?). The proceeds aren’t in net debt yet, so fair value per share is understated.{' '}
-        <a href={href('documents', 'data')}>Data note</a></p>}
+      <PageHead page="valuation"
+        purpose={<><T k="fcff" /> discounted at <T k="wacc" />, with a Gordon-growth <T k="tv" />: fair value per share by scenario, its sensitivity, and the
+          multiples it implies. What CMP implies: <a href={href('reverse-dcf')}>Reverse DCF</a>.</>}
+        loading={!v} answer={answer && <>{answer}{short}</>} status={[nEdited ? { kind: 'edited', text: `${nEdited} input${nEdited > 1 ? 's' : ''} edited` } : { kind: 'default', text: 'Default inputs' }]} />
+      {warnings.length > 0 && <Notice kind="warn" title="Check these inputs">{warnings.map((w, i) => <p key={i}>{w}</p>)}</Notice>}
+      {v?.error && <Notice kind="error" title="No DCF value">{v.error}</Notice>}
+      {parsed.share_gap && shown != null && shown > 0 && <Notice kind="warn" action={<a href={href('documents', 'data')}>Data note</a>}>Share count up {fmt(parsed.share_gap.gap, 'pct')} since the last
+        balance sheet (IPO/QIP?). The proceeds aren’t in net debt yet, so fair value per share is understated.</Notice>}
 
-      {v && !v.error && shown != null && v.shares != null && <>
-        <section className="pane v-line" aria-labelledby="line-h">
-          <h2 id="line-h">CMP vs fair value <span className="cnt">Rs/share</span></h2>
-          <Ruler v={v} active={active} />
-          {drifted(doc.scenarios) && <p className="small muted">Bear and bull no longer sit at base ∓/±3 pp revenue growth and ∓/±1.5 pp EBITDA
-            margin (a scenario was edited). <button type="button" className="link" onClick={() => copyBase(setDoc, doc.scenarios)}>Re-seed from base</button></p>}
+      <div className="wb">
+        <section className="card wb-in" id="how" aria-labelledby="how-h" tabIndex={-1}>
+          <div className="wb-h"><h2 id="how-h">Assumptions</h2>
+            {nEdited > 0 && <button type="button" className="link small" onClick={() => onChange(() => defaults)}>Reset all to defaults</button>}</div>
+          <p className="small muted">Common to all three scenarios. Drivers (growth, margins) are on <a href={href('forecast')}>Forecast</a>.</p>
+          <div className="wb-g"><p className="label">Market</p>
+            <Field id="v-price" label={<T k="cmp" />} hint={company.source?.symbol
+              ? `NSE, ${new Date(company.source.price_at ?? company.source.fetched_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
+              : company.source?.exchange === 'Uploaded statements' ? 'Blank if unlisted' : 'From the export'} unit="Rs" value={inputs.price} nullable positive
+              defaultValue={inputs.price == null ? market?.price ?? null : undefined} fallback="Not set" onCommit={set('price')} />
+            <Field id="v-shares" label="Shares" hint="Crore" unit="cr" value={inputs.shares} nullable positive
+              defaultValue={inputs.shares == null && market?.shares != null ? Math.round(market.shares * 100) / 100 : undefined} fallback="Not set" onCommit={set('shares')} />
+          </div>
+          <div className="wb-g"><p className="label">Cost of capital (<T k="wacc" />)</p>
+            <Field id="v-rf" label={<T k="rf">Risk-free (Rf)</T>} {...pctF} min={0} max={0.25} value={inputs.rf} defaultValue={defaults.rf} onCommit={req('rf')} />
+            <Field id="v-erp" label={<T k="erp">ERP</T>} {...pctF} min={0} max={0.2} value={inputs.erp} defaultValue={defaults.erp} onCommit={req('erp')} />
+            <Field id="v-beta" label={<T k="beta" />} unit="" step={0.05} min={0} max={5} value={inputs.beta} defaultValue={defaults.beta} onCommit={req('beta')} />
+            <Field id="v-kd" label={<T k="kd">Kd, pre-tax</T>} {...pctF} min={0} max={0.5} value={inputs.kd} nullable
+              defaultValue={inputs.kd == null && v ? r4(v.kd) : undefined} defaultSource="interest rate" onCommit={set('kd')} />
+            <Field id="v-wacc" label="WACC override" {...pctF} min={0.01} max={0.5} value={inputs.wacc_override} nullable
+              defaultValue={inputs.wacc_override == null && buildUp != null ? r4(buildUp) : undefined} defaultSource="CAPM build-up" onCommit={set('wacc_override')} />
+          </div>
+          {v && <p className="wacc-sum small"><T k="ke" /> {fmt(v.ke, 'pct')} = {fmt(inputs.rf, 'pct')} + {inputs.beta} × {fmt(inputs.erp, 'pct')}; post-tax Kd {fmt(v.kd_after_tax, 'pct')}
+            {' '}at {fmt(v.tax, 'pct')} tax; weights {fmt(v.we, 'pct')} equity ({v.price && v.shares ? 'market' : 'book'}), {fmt(1 - v.we, 'pct')} debt.{' '}
+            <b>WACC <span className="num ours">{fmt(v.wacc, 'pct')}</span></b>{inputs.wacc_override != null && <> (override; build-up {fmt(buildUp, 'pct')})</>}.</p>}
+          <div className="wb-g"><p className="label">Terminal value</p>
+            <Field id="v-g" label={<T k="tg">Terminal growth</T>} {...pctF} min={-0.05} max={0.15} value={inputs.g} defaultValue={defaults.g} onCommit={req('g')} />
+            <ExitField doc={doc} setDoc={setDoc} deals={projection?.deals} />
+          </div>
+          <label className="vcheck">
+            <input type="checkbox" checked={inputs.mid_year} onChange={e => onChange(p => ({ ...p, mid_year: e.target.checked }))} />
+            Mid-year discounting
+          </label>
         </section>
 
-        <section className="blk" id="sure" aria-labelledby="sure-h">
-          <h2 id="sure-h">Sensitivity</h2>
-                    {grids && price != null
-            ? <p className="answer s"><b>{cells.filter(x => x >= price).length} of {cells.length}</b> sensitivity cells are at or above CMP
-                (WACC × TG and revenue growth × EBITDA margin, around {our}).</p>
-            : <p className="why">No CMP to compare the grid with.</p>}
-          {grids && <div className="sens-grids">
-            <Grid id="sens-wacc" title="WACC × terminal growth" rowsName="WACC" colsName="TG"
-              grid={sa!.grid} rows={v.steps!.wacc.map(d => fmt(v.wacc + d, 'pct'))} cols={v.steps!.g.map(d => fmt(v.g + d, 'pct'))} price={price} />
-            <Grid id="sens-gm" title="Revenue growth × EBITDA margin" rowsName="Growth Δpp" colsName="Margin Δpp"
-              grid={sa!.grid_gm} rows={v.steps!.growth.map(pp)} cols={v.steps!.margin.map(pp)} price={price} />
-          </div>}
-          {grids && price != null && <p className="small muted grid-key"><span className="gk hit">▲ Rs</span> ≥ CMP ·{' '}
-            <span className="gk">Rs</span> &lt; CMP · shade deepens with distance from CMP · boxed: current inputs</p>}
-        </section>
+        <div className="wb-out">
+          {valued && <section className="card v-hero" aria-labelledby="line-h">
+            <h2 id="line-h">CMP vs fair value <span className="cnt">Rs per share</span></h2>
+            <PriceAxis size="full" price={price} bear={values!.bear} base={values!.base} bull={values!.bull} cmpHref={href('valuation', 'v-price')} />
+            {drifted(doc.scenarios) && <p className="small muted">Bear and bull no longer sit at base ∓/±3 pp revenue growth and ∓/±1.5 pp EBITDA
+              margin (a scenario was edited). <button type="button" className="link" onClick={() => copyBase(setDoc, doc.scenarios)}>Re-seed from base</button></p>}
+          </section>}
 
-        {m && <section className="blk" id="yardsticks" aria-labelledby="yard-h">
-          <h2 id="yard-h">Multiples</h2>
-          <div className="table-wrap yard-wrap" tabIndex={0} role="region" aria-labelledby="yard-h">
-            <table className="yard">
-              <thead><tr><th scope="col"><span className="sr">Multiple</span></th><th scope="col">At CMP, {fy(asOf)}</th><th scope="col">At {NAMES[active].toLowerCase()} FV</th><th scope="col">Peer median</th></tr></thead>
-              <tbody>{MULTS.map(([key]) => (
-                <tr key={key}><th scope="row"><T k={key} /></th><td className="num mkt">{fmt(m.price_last[key], 'x')}</td><td className="num ours">{fmt(m.value_last[key], 'x')}</td>
-                  <td className="num">{peerMed ? fmt(peerMed[key], 'x') : '–'}</td></tr>))}</tbody>
-            </table>
-          </div>
-          <p className="small">{peerMed && m.price_last.pe != null && peerMed.pe != null
-            ? <>{name} trades at a {m.price_last.pe < peerMed.pe ? 'discount' : 'premium'} to the peer median on P/E ({fmt(m.price_last.pe, 'x')} vs {fmt(peerMed.pe, 'x')}); on DCF, CMP is {k === 'dear' ? 'above the bull case' : k === 'cheap' ? 'below the bear case' : 'within the bear–bull range'}. </>
-            : <>No peer set yet, so no peer median. </>}
-            <a className="go" href={href('peers')}>{peerMed ? 'Peers' : 'Choose peers'}</a></p>
-          {v.multiples && next && <details className="fold"><summary>Historical multiples (own range)</summary>
-            <Multiples v={v} active={active} asOf={asOf} next={next} /></details>}
-        </section>}
+          {valued && <section className="blk" id="sure" aria-labelledby="sure-h">
+            <h2 id="sure-h"><T k="sens">Sensitivity</T></h2>
+            {grids && price != null
+              ? <p className="small"><b>{cells.filter(x => x >= price).length} of {cells.length}</b> cells are at or above CMP (WACC × TG and revenue growth × EBITDA
+                margin, around {our}).</p>
+              : <p className="small muted">No CMP to compare the grid with.</p>}
+            {grids && <div className="sens-grids">
+              <Grid id="sens-wacc" title="WACC × terminal growth" rowsName="WACC" colsName="TG"
+                grid={sa!.grid} rows={v.steps!.wacc.map(d => fmt(v.wacc + d, 'pct'))} cols={v.steps!.g.map(d => fmt(v.g + d, 'pct'))} price={price} />
+              <Grid id="sens-gm" title="Revenue growth × EBITDA margin" rowsName="Growth Δpp" colsName="Margin Δpp"
+                grid={sa!.grid_gm} rows={v.steps!.growth.map(pp)} cols={v.steps!.margin.map(pp)} price={price} />
+            </div>}
+            {grids && price != null && <p className="small muted grid-key"><span className="gk hit">▲ Rs</span> ≥ CMP ·{' '}
+              <span className="gk">Rs</span> &lt; CMP · shade deepens with distance from CMP · boxed: current inputs</p>}
+          </section>}
 
-        {tv != null && tv >= 0 && tv <= 1 && <section className="blk" aria-labelledby="from-h">
-          <h2 id="from-h">Explicit period vs terminal value</h2>
-          <p className="why">{tv > 0.6 ? <>Terminal value is {Math.round(tv * 100)}% of EV: fair value is highly sensitive to WACC and terminal growth.</>
-            : <>Terminal value is {Math.round(tv * 100)}% of EV; most value sits in the explicit forecast.</>}</p>
-          <div className="two-bar" role="img" aria-label={`PV of FCFF ${fy(proj!.years[0])}–${fy(proj!.years[n - 1])} ${Math.round((1 - tv) * 100)}%, PV of TV ${Math.round(tv * 100)}%`}>
-            <span style={{ width: `${(1 - tv) * 100}%` }}>PV of FCFF, {n}Y {Math.round((1 - tv) * 100)}%</span>
-            <span>PV of TV {Math.round(tv * 100)}%</span>
-          </div>
-        </section>}
-      </>}
+          {valued && m && <section className="blk" id="yardsticks" aria-labelledby="yard-h">
+            <h2 id="yard-h">Multiples</h2>
+            <TableWrap title="Implied multiples" units={`last reported year ${fy(asOf)} · x`}>
+              <table className="deal-table">
+                <thead><tr><th scope="col">Multiple</th><th scope="col">At CMP</th><th scope="col" className="ours">At {NAMES[active].toLowerCase()} FV</th><th scope="col">Peer median</th></tr></thead>
+                <tbody>{MULTS.map(([key]) => (
+                  <tr key={key}><th scope="row"><T k={key} /></th><td className="mkt">{xm(m.price_last[key], price != null)}</td><td className="ours">{xm(m.value_last[key])}</td>
+                    <td>{peerMed ? xm(peerMed[key], false) : '–'}</td></tr>))}</tbody>
+              </table>
+            </TableWrap>
+            <p className="small">{peerMed && m.price_last.pe != null && peerMed.pe != null
+              ? <>{name} trades at a {m.price_last.pe < peerMed.pe ? 'discount' : 'premium'} to the peer median on P/E ({fmt(m.price_last.pe, 'x')} vs {fmt(peerMed.pe, 'x')}); on DCF, CMP is {k === 'dear' ? 'above the bull case' : k === 'cheap' ? 'below the bear case' : k === 'fix' ? 'not comparable to a full range (bear or bull case has no value)' : 'within the bear–bull range'}. </>
+              : <>No peer set yet, so no peer median. </>}
+              <a className="go" href={href('peers')}>{peerMed ? 'Peers & trading comps' : 'Choose peers'}</a></p>
+            {v.multiples && next && <details className="fold"><summary>Historical multiples (own range)</summary>
+              <Multiples v={v} active={active} asOf={asOf} next={next} /></details>}
+          </section>}
 
-      <details className="fold blk" id="how">
-        <summary><span><b>DCF inputs (8)</b>{v && <> · WACC {fmt(v.wacc, 'pct')} · TG {fmt(v.g, 'pct')}{edited ? ' · edited' : ' · defaults'}</>}</span></summary>
-        <p className="why">Common to all three scenarios.
-          {edited && <> <button type="button" className="link" onClick={() => onChange(() => defaults)}>Reset to defaults</button></>}</p>
-        <div className="wacc" role="group" aria-label="WACC and terminal growth inputs">
-          <Field id="v-rf" label="Risk-free rate (Rf)" term={def('rf')} unit="%" value={inputs.rf} onCommit={x => x != null && set('rf')(x)} />
-          <Field id="v-erp" label="Equity risk premium (ERP)" term={def('erp')} unit="%" value={inputs.erp} onCommit={x => x != null && set('erp')(x)} />
-          <Field id="v-beta" label="Beta" term={def('beta')} unit="" value={inputs.beta} onCommit={x => x != null && set('beta')(x)} />
-          <Field id="v-kd" label="Cost of debt (Kd, pre-tax)" term="Blank = base-case interest rate" unit="%" value={inputs.kd} nullable fallback={pct(v?.kd)} onCommit={set('kd')} />
-          <Field id="v-g" label="Terminal growth (TG)" term="FCFF growth in perpetuity after the explicit period" unit="%" value={inputs.g} onCommit={x => x != null && set('g')(x)} />
-          <Field id="v-wacc" label="WACC override" term="Blank = CAPM build-up" unit="%" value={inputs.wacc_override} nullable fallback={pct(buildUp)}
-            onCommit={set('wacc_override')} />
-          <Field id="v-price" label="CMP" term={company.source?.symbol
-            ? `NSE, ${new Date(company.source.price_at ?? company.source.fetched_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}; enter to override`
-            : 'From the export; enter to override'} unit="Rs" value={inputs.price} nullable
-            fallback={market?.price != null ? String(market.price) : 'none'} onCommit={set('price')} />
-          <Field id="v-shares" label="Shares outstanding" term="Crore" unit="cr" value={inputs.shares} nullable
-            fallback={market?.shares != null ? dec2(market.shares).replace(/,/g, '') : 'none'} onCommit={set('shares')} />
+          {valued && tv != null && tv >= 0 && tv <= 1 && <section className="blk" aria-labelledby="from-h">
+            <h2 id="from-h">Explicit period vs terminal value</h2>
+            <p className="small">{tv > 0.6 ? <>Terminal value is {Math.round(tv * 100)}% of EV: fair value is highly sensitive to WACC and terminal growth.</>
+              : <>Terminal value is {Math.round(tv * 100)}% of EV; most value sits in the explicit forecast.</>}</p>
+            <div className="two-bar" role="img" aria-label={`PV of FCFF ${fy(proj!.years[0])}–${fy(proj!.years[n - 1])} ${Math.round((1 - tv) * 100)}%, PV of TV ${Math.round(tv * 100)}%`}>
+              <span style={{ width: `${(1 - tv) * 100}%` }}>PV of FCFF, {n}Y {Math.round((1 - tv) * 100)}%</span>
+              <span>PV of TV {Math.round(tv * 100)}%</span>
+            </div>
+          </section>}
+
+          {v && !v.error && v.shares != null && <details className="fold" id="bridge">
+            <summary><span><b>EV to equity bridge</b> · by scenario, and the base-case build-up</span></summary>
+            <TableWrap label="By scenario: EV to equity value to per share" units="Rs crore; per share in Rs">
+              <table className="deal-table">
+                <thead><tr><th scope="col">Scenario</th><th scope="col">EV</th><th scope="col">Equity value</th><th scope="col">FV/share</th><th scope="col">Upside/(downside)</th></tr></thead>
+                <tbody>{ORDER.map(s => {
+                  const x = v.scenarios[s]
+                  return <tr key={s} className={s === active ? 'is-active' : undefined}><th scope="row">{NAMES[s]}</th><td>{money(x.ev)}</td><td>{money(x.equity)}</td>
+                    <td className="ours">{x.per_share == null ? '–' : rs(x.per_share)}</td><td>{price != null && x.per_share != null && x.per_share > 0 ? signed(x.per_share / price - 1) : '–'}</td></tr>
+                })}</tbody>
+              </table>
+            </TableWrap>
+            {v.scenarios.base.per_share != null && proj && <Bridge v={v} value={v.scenarios.base.per_share} price={price} years={proj.years} />}
+            <p className="small muted">Equity value = EV − borrowings{v.lease ? ' incl. lease liabilities' : ''} Rs {money(v.borrowings)} cr + cash Rs {money(v.cash)} cr +
+              investments Rs {money(v.investments)} cr ({fy(asOf)}){v.nci > 0 && <> − minority interest (NCI share of PAT, {fmt(v.nci, 'pct')}, applied to equity value)</>}. TV: final-year FCFF growing at
+              {' '}{fmt(v.g, 'pct')} in perpetuity. FCFF = EBIT × (1 − t) + D&A − capex − Δ working capital.</p>
+          </details>}
+
+          <ExitCheck deals={projection?.deals} active={doc.active} />
         </div>
-        <label className="vcheck">
-          <input type="checkbox" checked={inputs.mid_year} onChange={e => onChange(p => ({ ...p, mid_year: e.target.checked }))} />
-          Mid-year discounting convention
-        </label>
-        {v && <p className="wacc-sum small">
-          <T k="ke" /> {fmt(v.ke, 'pct')} ({fmt(inputs.rf, 'pct')} + {inputs.beta} × {fmt(inputs.erp, 'pct')}); post-tax Kd {fmt(v.kd_after_tax, 'pct')} at {fmt(v.tax, 'pct')} tax;
-          weights {fmt(v.we, 'pct')} equity ({v.price && v.shares ? 'market value' : 'book value'}), {fmt(1 - v.we, 'pct')} debt.{' '}
-          <b>WACC <span className="num ours">{fmt(v.wacc, 'pct')}</span></b>{inputs.wacc_override != null && <> (override; build-up {fmt(buildUp, 'pct')})</>}.
-        </p>}
-        {v?.error && <p className="val-error" role="alert">{v.error}</p>}
-      </details>
-
-      {v && !v.error && v.shares != null && <details className="fold" id="bridge">
-        <summary><span><b>EV to equity bridge</b> · by scenario, and the base-case build-up</span></summary>
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="By scenario: EV to equity value to per share">
-          <table className="val-table">
-            <thead><tr><th scope="col">Rs cr</th><th scope="col">EV</th><th scope="col">Equity value</th><th scope="col">FV/share (Rs)</th><th scope="col">Upside/(downside)</th></tr></thead>
-            <tbody>{ORDER.map(s => {
-              const x = v.scenarios[s]
-              return <tr key={s} className={s === active ? 'is-active' : undefined}><th scope="row">{NAMES[s]}</th><td>{money(x.ev)}</td><td>{money(x.equity)}</td>
-                <td>{x.per_share == null ? '–' : rs(x.per_share)}</td><td>{price != null && x.per_share != null && x.per_share > 0 ? signed(x.per_share / price - 1) : '–'}</td></tr>
-            })}</tbody>
-          </table>
-        </div>
-        {v.scenarios.base.per_share != null && proj && <Bridge v={v} value={v.scenarios.base.per_share} price={price} years={proj.years} />}
-        <p className="small muted">Equity value = EV − borrowings{v.lease ? ' incl. lease liabilities' : ''} Rs {money(v.borrowings)} cr + cash Rs {money(v.cash)} cr +
-          investments Rs {money(v.investments)} cr ({fy(asOf)}){v.nci > 0 && <> − minority interest (NCI share of PAT, {fmt(v.nci, 'pct')}, applied to equity value)</>}. TV: final-year FCFF growing at
-          {' '}{fmt(v.g, 'pct')} in perpetuity. FCFF = EBIT × (1 − t) + D&A − capex − Δ working capital.</p>
-      </details>}
-
+      </div>
+      {valued && <EffectBar narrow>{NAMES[active]} FV <span className="num ours">Rs {rs(shown!)}</span>{price != null && <> · {gap(price, shown!)} vs CMP <span className="num mkt">Rs {rs(price)}</span></>} · WACC {fmt(v!.wacc, 'pct')} · TG {fmt(v!.g, 'pct')}</EffectBar>}
       <Next lead="Fair value moves with revenue growth and EBITDA margin; edit the drivers in Forecast."><a className="btn" href={href('forecast')}>Forecast</a></Next>
     </>
   )
@@ -278,7 +255,7 @@ export function PricedIn({ parsed, doc, projection }: Props) {
   const implied = sv?.implied_growth ?? null, l3 = last3Of(parsed)
   const P = price != null ? <span className="num mkt">Rs {rs(price)}</span> : null
   const ours = baseCagr(parsed, projection)
-  const answer: ReactNode = !v ? 'Running the DCF…'
+  const answer: ReactNode = !v ? null
     : value == null || value <= 0 ? <NoValue parsed={parsed} projection={projection} />
     : price == null ? <>No CMP, so nothing to solve for.</>
     : implied == null ? <>No flat revenue growth between −30% and +80% reconciles base-case FV to {P}.</>
@@ -286,10 +263,10 @@ export function PricedIn({ parsed, doc, projection }: Props) {
       {l3 != null && <> Last 3 years: {fmt(l3, 'pct')}.</>}{b5 && <> Best 5-year CAGR: {fmt(b5.value, 'pct')} ({fy(b5.from)}–{b5.to.slice(-2)}).</>}</>
   return (
     <>
-      <PageHead label="Analysis · Reverse DCF" title="Reverse DCF"
-        purpose={<>Implied expectations: the driver levels at which base-case fair value equals CMP{P && <> of {P}</>}. Fair value and sensitivity are
-          on <a href={href('valuation')}>Valuation</a>.</>}
-        answer={answer} />
+      <PageHead page="reverse-dcf"
+        purpose={<><T k="implied">Implied expectations</T>: the driver levels at which base-case fair value equals <T k="cmp" />{P && <> of {P}</>}. Fair value and
+          sensitivity: <a href={href('valuation')}>DCF valuation</a>.</>}
+        loading={!v} answer={answer} />
       {v && value != null && value > 0 && <>
         <RulerSection parsed={parsed} doc={doc} projection={projection} />
         {price != null && v.note && <Moves parsed={parsed} doc={doc} v={v} value={value} price={price} />}
@@ -364,81 +341,6 @@ function Moves({ parsed, doc, v, value, price }: { parsed: Parsed; doc: ModelDoc
       <p className="small muted">WACC is inversely related to FV, so its bar runs the other way. Payout, other income and interest don’t enter FCFF, so they
         aren’t shown.</p>
     </section>
-  )
-}
-
-const PAD = 12, ROW = 17, CH = 8.2 // label row height; width of one 12px mono character (7.2) plus the halo
-
-/** One axis: CMP in ink, each scenario's fair value in pencil, labels stacked so they never collide. */
-function Ruler({ v, active }: { v: Valuation; active: Scenario }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [w, setW] = useState(600)
-  useEffect(() => {
-    const ro = new ResizeObserver(([e]) => setW(Math.max(260, e.contentRect.width)))
-    ro.observe(box.current!)
-    return () => ro.disconnect()
-  }, [])
-
-  const marks = [
-    ...(v.price != null ? [{ key: 'price', ink: true, value: v.price, text: `CMP Rs ${rs(v.price)}` }] : []),
-    ...ORDER.flatMap(s => {
-      const x = v.scenarios[s]
-      return x.per_share == null ? [] : [{
-        key: s, ink: false, value: x.per_share,
-        text: `${NAMES[s]} Rs ${rs(x.per_share)}`,
-      }]
-    }),
-  ]
-  if (!marks.length) return null // no price and no scenario value
-  const vals = marks.map(m => m.value)
-  let lo = Math.min(...vals), hi = Math.max(...vals)
-  const pad = (hi - lo || Math.abs(hi) || 1) * 0.12
-  lo -= pad; hi += pad
-  const ticks = niceTicks(lo, hi).filter(t => t >= lo && t <= hi)
-  const x = (val: number) => PAD + ((val - lo) / (hi - lo)) * (w - 2 * PAD)
-
-  // greedy rows: each label takes the first row where it clears the last label's right edge
-  const ends: number[] = []
-  const placed = [...marks].sort((a, b) => a.value - b.value).map(m => {
-    const half = (m.text.length * CH) / 2
-    const cx = Math.max(half, Math.min(w - half, x(m.value)))
-    let row = ends.findIndex(e => cx - half > e + 8)
-    if (row < 0) row = ends.length
-    ends[row] = cx + half
-    return { ...m, cx, row, half }
-  })
-  const base = (m: { row: number }) => 10 + m.row * ROW + 11 // label baseline
-  const cls = (m: { ink: boolean; key: string }) => `${m.ink ? 'mark-ink' : 'mark-pencil'}${m.key === active ? ' is-active' : ''}`
-  const rows = Math.max(1, ends.length)
-  const axis = 10 + rows * ROW + 14
-  const H = axis + 30
-
-  return (
-    <div className="ruler" ref={box}>
-      <svg width={w} height={H} role="img"
-        aria-label={`Fair value per share: ${marks.map(m => m.text).join(', ')}`}>
-        <line className="ruler-axis" x1={PAD} x2={w - PAD} y1={axis} y2={axis} />
-        {ticks.map(t => (
-          <g key={t}>
-            <line className="ruler-tick" x1={x(t)} x2={x(t)} y1={axis} y2={axis + 5} />
-            <text className="ruler-num" x={x(t)} y={axis + 18} textAnchor="middle">{money(t)}</text>
-          </g>
-        ))}
-        {/* leads and dots first, then every label on a sheet-coloured box, so no lead runs through a label */}
-        {placed.map(m => (
-          <g key={m.key} className={cls(m)}>
-            <line className="mark-lead" x1={x(m.value)} x2={x(m.value)} y1={base(m) + 4} y2={axis + (m.ink ? 7 : 0)} />
-            <circle className="mark-dot" cx={x(m.value)} cy={axis} r={m.ink ? 4 : 4.5} />
-          </g>
-        ))}
-        {placed.map(m => (
-          <g key={m.key} className={cls(m)}>
-            <rect className="mark-bg" x={m.cx - m.half} y={base(m) - 11} width={2 * m.half} height={14} />
-            <text className="mark-text" x={m.cx} y={base(m)} textAnchor="middle">{m.text}</text>
-          </g>
-        ))}
-      </svg>
-    </div>
   )
 }
 

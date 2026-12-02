@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Confirm, Menu, Scale, ScaleHead, ScaleKey, Verdict, latestOf, slugOf } from './Shell'
 import { pathOf, placed } from './route'
-import { api, clock, fmt, postJson, properName, rs, gap, verdict, type AutoState, type ModelSummary, type VerdictKind, type WatchList } from './lib'
+import { api, clock, fmt, postJson, properName, rs, gap, signed, verdict, type AutoState, type ModelSummary, type VerdictKind, type WatchList } from './lib'
 import { ago, streamFetch } from './Fetch'
 import { fy, qfy } from './lib'
 import { Q_WORD, quarterWords } from './Tracking'
 import { T } from './Term'
 import { Prices, Spark, WatchSection } from './Watch'
 import AddPage, { type BuildApi, type OnAdd } from './Add'
+import { Notice } from './ui/Notice'
+
+const HOSTED = import.meta.env.VITE_DEMO === '1'
 
 interface Props {
   models: ModelSummary[] | null
@@ -23,7 +26,7 @@ interface Props {
   onReload: () => void // prices were refreshed, or the list failed: list again
 }
 
-const SORTS = { cheap: 'Upside (FV ÷ CMP)', flags: 'Most red flags', changed: 'Recently changed', name: 'A–Z' } as const
+const SORTS = { cheap: 'Base FV upside', flags: 'Most red flags', changed: 'Recently changed', name: 'A–Z' } as const
 type Sort = keyof typeof SORTS
 type Chip = 'all' | VerdictKind | 'results' | 'draft'
 const PREFS = 'financial-model:coverage' // the sort and chip you last chose, this browser only
@@ -32,7 +35,7 @@ function pref<T extends string>(key: 'sort' | 'filter', ok: readonly T[], dflt: 
 }
 const CHIPS: [Chip, (n: number) => string][] = [
   ['cheap', n => `${n} below bear FV`], ['range', n => `${n} within FV range`],
-  ['dear', n => `${n} above bull FV`], ['fix', n => `${n} need${n === 1 ? 's' : ''} a fix`],
+  ['dear', n => `${n} above bull FV`], ['fix', n => `${n} valuation${n === 1 ? '' : 's'} unavailable`],
   ['results', n => `${n} new result${n === 1 ? '' : 's'}`], ['draft', n => `${n} not reviewed`],
 ]
 const kindOf = (m: ModelSummary) => verdict(m.price, m.values).kind
@@ -62,21 +65,25 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
   if (error && !models?.length) return (
     <main id="main" className="page" tabIndex={-1}>
       <h1 id="page-h" tabIndex={-1} className="h1">Coverage</h1>
-      <p className="notice-bar bad" role="alert">Couldn’t load coverage: {error.replace(/\.?$/, '.')} Your saved files are untouched.{' '}
-        <button type="button" className="link" onClick={onReload}>Try again</button></p>
+      <Notice kind="error" action={<button type="button" className="btn" onClick={onReload}>Try again</button>}>
+        Couldn’t load coverage: {error.replace(/\.?$/, '.')} Your saved files are untouched.</Notice>
     </main>
   )
   if (!models!.length) return (
-    <main id="main" className="page" tabIndex={-1}>
-      <p className="label">Get started</p>
+    <main id="main" className="page coverage-page" tabIndex={-1}>
+      <p className="label">Library</p>
       <h1 id="page-h" tabIndex={-1} className="h1">Add your first company</h1>
-      <p className="purpose">Enter a listed company’s name or NSE symbol. The app reads its NSE filings and, in about a minute, builds a
-        three-statement model with <T k="dcf" /> fair value vs <T k="cmp" />, forensic checks and an editable forecast. Analysis, not a recommendation.</p>
+      <p className="purpose">{HOSTED ? 'Upload its annual statements or a financials Excel export' : 'Build it from an NSE symbol, upload an Excel export'}, or
+        open the sample. Every page is then built from it: <T k="dcf" /> fair value against <T k="cmp" />, the forecast, forensic checks and the evidence behind each number.</p>
       <AddPage first models={models} build={build} onAdd={onAdd} onWatch={onWatch} watchMsg={watchMsg} />
+      {!HOSTED && <WatchSection list={watch} models={[]} onChange={setWatch} />}
     </main>
   )
 
   const latest = latestOf(models)
+  const reviewed = latest.filter(m => !!m.reviewed_at).length
+  const newResults = latest.filter(m => !!m.new_results?.length).length
+  const flagged = latest.filter(m => (m.flags ?? 0) > 0).length
   const count = (c: Chip) => latest.filter(m => matches(c, m)).length
   const shown = latest.filter(m => matches(chip, m))
   const ratio = (m: ModelSummary) => (m.price && m.values?.base != null ? m.values.base / m.price : null)
@@ -96,15 +103,22 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
   const n = gone ? versionsOf(gone).length : 0
 
   return (
-    <main id="main" className="page" tabIndex={-1}>
+    <main id="main" className="page coverage-page" tabIndex={-1}>
       <div className="home-head">
         <div>
+          <p className="label">Library</p>
           <h1 id="page-h" tabIndex={-1} className="h1">Coverage</h1>
-          <p className="purpose"><T k="cmp" /> against <T k="dcf" /> fair value (<T k="fv" />, bear–base–bull) for each company modelled, with reverse-DCF implied growth,
-            red flags and latest results. Analysis, not a recommendation.</p>
+          <p className="purpose">Monitor valuation, implied expectations and reporting changes across your coverage universe.</p>
         </div>
-        <a className="primary big" href="/add">+ Add company</a>
+        <a className="primary big" href="/add">Add company</a>
       </div>
+
+      <dl className="coverage-overview" aria-label="Coverage overview">
+        <div><dt>Companies covered</dt><dd className="num">{latest.length}</dd></div>
+        <div><dt>Reviewed models</dt><dd className="num">{reviewed}<span className="small"> / {latest.length}</span></dd></div>
+        <div><dt>New results</dt><dd className="num">{newResults}</dd></div>
+        <div><dt>Companies with flags</dt><dd className="num">{flagged}</dd></div>
+      </dl>
 
       <div className="chips" role="group" aria-label="Filter">
         <button type="button" className="chip-b" aria-pressed={chip === 'all'} onClick={() => setChip('all')}>All {latest.length}</button>
@@ -116,6 +130,8 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
 
       <section className="cov-box" aria-labelledby="library-head">
         <h2 id="library-head" ref={head} tabIndex={-1} className="sr">Companies, {shown.length} shown</h2>
+        <div className="coverage-section-head"><p><b>Company monitor</b><span className="small">{shown.length} of {latest.length} companies</span></p>
+          <span className="small muted">CMP and fair value · Rs/share</span></div>
         <div className="cov-tools">
           <Prices models={latest} watch={watch?.watch ?? []} onDone={onReload} />
           {latest.some(m => m.symbol) && <CheckAll n={latest.filter(m => m.symbol).length} models={latest} onSaved={onChecked} />}
@@ -124,18 +140,18 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
             {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         </div>
         <ScaleKey />
-        <div className="cov-head" aria-hidden="true"><span>Company</span><ScaleHead /><span>CMP vs FV</span><span>Flags · results</span></div>
+        <div className="cov-head" aria-hidden="true"><span>Company / expectations</span><ScaleHead /><span>Valuation</span><span>Risk / reporting</span></div>
         {shown.length === 0
           ? <p className="pad-s">No company matches. <button type="button" className="link" onClick={() => setChip('all')}>Show all {latest.length}</button></p>
           : <ul className="cov">{shown.map(m => <Row key={m.id} m={m} hist={watch?.history[slugOf(m.id)]} versions={versionsOf(m).length} onDelete={() => setGone(m)} />)}</ul>}
-        {delError && <p className="error" role="alert">{delError}</p>}
+        {delError && <Notice kind="error" alert>{delError}</Notice>}
       </section>
 
-      <WatchSection list={watch} models={latest} onChange={setWatch} />
+      {!HOSTED && <WatchSection list={watch} models={latest} onChange={setWatch} />}
       {watchMsg && <p className="small" role="status">{watchMsg}</p>}
       <footer className="foot">
-        <p>Banks and NBFCs use the lender template (residual income, P/B); insurers aren’t supported.
-          Models autosave to the <code>models</code> folder next to the app. Numbers are rule-computed; recalculation never calls AI.</p>
+        <p>Valuation basis: FCFF DCF for non-financials; residual income for banks and NBFCs. Prices reflect their stated check time.
+          Models save locally. Review assumptions and source evidence before relying on the analysis.</p>
       </footer>
       <Confirm open={!!gone} onClose={() => setGone(null)} onYes={() => gone && remove(gone)} yes="Delete"
         title={gone ? `Delete ${gone.company}?` : ''}
@@ -150,7 +166,7 @@ function Row({ m, hist, versions, onDelete }: { m: ModelSummary; hist?: Paramete
   const slug = slugOf(m.id)
   const v = m.values
   const g = gap(m.price, v?.base)
-  const state = `${m.symbol ?? 'Excel export'} · ${m.reviewed_at ? 'reviewed' : 'draft'}`
+  const state = `${m.symbol || 'Uploaded statements'} · ${m.reviewed_at ? 'Reviewed' : 'Review pending'}`
   const signs = m.flags ?? 0
   return (
     <li className="cov-row">
@@ -160,16 +176,17 @@ function Row({ m, hist, versions, onDelete }: { m: ModelSummary; hist?: Paramete
         {v?.base != null && <p className="c-say">{assumes(m)}</p>}
       </div>
       {v?.base == null
-        ? <div className="c-fix"><p className="c-say">No fair value: {m.why === 'final-year free cash flow is negative'
+        ? <div className="c-fix"><p className="c-say">Valuation unavailable: {m.why === 'final-year free cash flow is negative'
             ? 'terminal-year FCFF is negative, so TV is undefined.'
             : `${(m.why ?? 'open it for details').replace(/\.$/, '')}.`}</p>
             {m.why === 'final-year free cash flow is negative' || m.why?.startsWith('equity value is negative')
-              ? <a className="btn" href={pathOf(slug, 'forecast', '', null, 'capex_pct')}>Fix the forecast</a>
+              ? <a className="btn" href={pathOf(slug, 'forecast', '', null, 'capex_pct')}>Review forecast</a>
               : <a className="btn" href={pathOf(slug, 'valuation', '', null, 'how')}>Details</a>}</div>
         : <div className="c-scale"><Scale price={m.price} bear={v.bear} base={v.base} bull={v.bull} /><Spark pts={hist} /></div>}
       <div className="c-vd">
         <Verdict price={m.price} values={v} words={false} />
-        {v?.base != null && <span className="c-num">Base FV <b className="num ours">Rs {rs(v.base)}</b> · CMP <b className="num mkt">{m.price != null ? `Rs ${rs(m.price)}` : 'none'}</b>{g ? ` · ${g}` : ''}</span>}
+        {v?.base != null && <span className="c-num">Base FV <b className="num ours">Rs {rs(v.base)}</b> · {m.price != null ? <>CMP <b className="num mkt">Rs {rs(m.price)}</b></>
+          : <a href={pathOf(slug, 'valuation', '', null, 'v-price')}>Enter CMP</a>}{g ? ` · ${g}` : ''}</span>}
         <PriceNote m={m} />
       </div>
       <div className="c-look">
@@ -204,7 +221,7 @@ function PriceNote({ m }: { m: ModelSummary }) {
   if (!m.price_live) return <span className="small muted">CMP as saved, {ago(m.price_at)}</span>
   const moved = m.price_saved && m.price != null ? m.price / m.price_saved - 1 : null
   return moved != null && Math.abs(moved) >= 0.005
-    ? <span className="small muted">Live CMP, {moved > 0 ? '+' : '−'}{fmt(Math.abs(moved), 'pct')} since the model was saved</span>
+    ? <span className="small muted">Live CMP, {signed(moved, 'pct')} since the model was saved</span>
     : null
 }
 

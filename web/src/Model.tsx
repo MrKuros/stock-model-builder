@@ -61,7 +61,19 @@ const L_PLAIN: Record<string, [string, string]> = {
   oi_pct: ['Fee & other income', '% of average total assets'],
   payout: ['Dividend payout', '% of PAT; equity is raised if CET1 would breach the floor'],
 }
-export const inputName = (k: string, fallback = k) => PLAIN[k]?.[0] ?? fallback
+export const inputName = (k: string, fallback = k, lender = false) => (lender ? L_PLAIN[k]?.[0] : null) ?? PLAIN[k]?.[0] ?? fallback
+/** Driver bounds, as fractions (days for the day counts): what the server accepts (server.LIMITS, LENDER_LIMITS) plus
+ * practical caps. A value outside them makes the statements impossible: the server answers 422 and every page blanks,
+ * so every editor clamps to them (typed values outside are refused with the range). */
+import { BOUNDS, boundPath } from './lib' // the driver bounds live in lib.ts so seed() (bull/bear from base) respects them too
+export { BOUNDS, boundPath }
+// Summary's checklist steps opened, per company and browser (a visit can't be read from the model itself)
+export const visitKey = (page: string) => `seen:${location.pathname.split('/')[2] ?? ''}:${page}`
+export const seen = (key: string) => { try { return localStorage.getItem(key) === '1' } catch { return false } }
+export const markVisit = (page: string) => { try { localStorage.setItem(visitKey(page), '1') } catch { /* private window: the tick won't stick */ } }
+/** " Defaults rest on 2 reported years (1 year-on-year change): treat them as rough." for a short history; '' otherwise. */
+export const shortHistory = (years: number) => years >= 4 ? ''
+  : ` Defaults rest on ${years} reported year${years === 1 ? '' : 's'}${years > 1 ? ` (${years - 1} year-on-year change${years > 2 ? 's' : ''})` : ''}: treat them as rough.`
 const TOP = ['growth', 'ebitda_margin']
 const ALSO = ['capex_pct', 'tax_rate', 'payout', 'dso', 'dpo', 'dio']
 // how default_assumptions() gets each default (model.py); the arithmetic is the reported years shown beside it
@@ -74,6 +86,8 @@ const RULE: Record<string, string> = {
   payout: '3-yr ratio of sums: dividend ÷ PAT, bounded 0–100%',
   mi_pct: '3-yr ratio of sums, bounded −50% to 50%',
 }
+/** The rule texts say "3-yr"; with fewer reported years the defaults use what there is. */
+const windowed = (t: string, years: number) => years >= 4 ? t : t.replace(/3-yr (revenue )?CAGR/g, (_, r = '') => years - 1 === 1 ? `1-yr ${r}growth` : `${years - 1}-yr ${r}CAGR`).replace(/3-yr/g, `${Math.min(3, years)}-yr`)
 const ruleOf = (k: string, lender = false) => (lender ? L_RULE[k] : RULE[k]) ?? '3-yr ratio of sums (each year weighted by its size)'
 // payout, other income, interest and minorities don't move a cash-flow-to-firm value (model.IMPACT)
 const NO_VALUE = new Set(['payout', 'oi_pct', 'int_rate', 'mi_pct', 'debt_change'])
@@ -125,6 +139,7 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
   const [open, setOpen] = useState<string | null>(() => (byKey[anchor] ? anchor : null))
   useEffect(() => { if (byKey[anchor]) setOpen(anchor) }, [anchor]) // eslint-disable-line react-hooks/exhaustive-deps
   const name = shortName(company.name)
+  useEffect(() => markVisit('forecast'), [])
 
   const hist = parsed.hist ?? company.hist
   const nHist = hist.length
@@ -160,9 +175,9 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
   const srcWords = (k: string): ReactNode => {
     const s = srcOf(k), p = propOf(s), kind = kindOf(k)
     if (p) return <Src kind="you">Edited · from {docOf(p)} p. {p.source.page}</Src>
-    if (s === 'manual' || (s !== 'history' && isYou(k))) return <Src kind="you">Edited · default {path(seeded[active][k], kind)}</Src>
-    return <Src kind="rule">Default: {parsed.default_notes?.[k] ?? (k === 'debt_change' ? 'zero' : k === 'growth' ? '3-yr CAGR' : lender && ['adv_assets', 'rwa_density'].includes(k) ? 'last year'
-      : k === 'cet1_min' ? 'regulatory floor + cushion' : k === 'adv_growth' ? '3-yr median' : '3-yr history')}</Src>
+    if (s === 'manual' || (s !== 'history' && isYou(k))) return <Src kind="you">Edited · default {path(seeded[active][k], kind, lender)}</Src>
+    return <Src kind="rule">Default: {parsed.default_notes?.[k] ?? windowed(k === 'debt_change' ? 'zero' : k === 'growth' ? '3-yr CAGR' : lender && ['adv_assets', 'rwa_density'].includes(k) ? 'last year'
+      : k === 'cet1_min' ? 'regulatory floor + cushion' : k === 'adv_growth' ? '3-yr median' : '3-yr history', parsed.years.length)}</Src>
   }
   const impact = v?.note?.impact
   const be = v?.note?.breakevens ?? {}
@@ -182,13 +197,14 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
   const top = lender ? L_TOP : TOP
   const also = (lender ? L_ALSO : ALSO).filter(k => shown(k) && (k !== 'dio' || dioUsed))
   const rest = drivers.map(d => d[0]).filter(k => shown(k) && !top.includes(k) && !also.includes(k))
+  const restEdited = rest.filter(isYou).length
   const ownCount = drivers.map(d => d[0]).filter(k => shown(k) && (srcOf(k) === 'manual' || !!propOf(srcOf(k)) || (srcOf(k) !== 'history' && isYou(k)))).length
 
   const row = (k: string, big = false) => (
     <DriverRow key={k} k={k} big={big} lender={lender} kind={kindOf(k)} open={open === k} onToggle={() => setOpen(o => (o === k ? null : k))}
       value={valueOf(k)} rule={seeded[active][k]} you={!!propOf(srcOf(k)) || srcOf(k) === 'manual' || (srcOf(k) !== 'history' && isYou(k))}
       src={srcWords(k)} history={ratios.map(r => r[k])} years={histYears} effect={perStep(k, impact, kindOf(k), lender)} need={needOf(k)} name={name}
-      burn={burnOf(k)} onChange={p => setA(prev => ({ ...prev, [k]: p }))} onReset={() => resetOne(k)}>
+      burn={burnOf(k)} onChange={p => setA(prev => ({ ...prev, [k]: boundPath(k, p) }))} onReset={() => resetOne(k)}>
       <RuleFold k={k} kind={kindOf(k)} rule={seeded[active][k]} active={active} parsed={parsed} doc={doc} />
       {(k === 'growth' || k === 'ebitda_margin') && <MovedOutCard doc={doc} setDoc={setDoc} year={histYears[nHist - 1]} revenue={hist[nHist - 1].revenue ?? 0}
         netBlock={hist[nHist - 1].net_block ?? 0} borrowings={hist[nHist - 1].borrowings ?? 0} used={sources?.moved_out ?? null} />}
@@ -200,20 +216,21 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
 
   return (
     <>
-      <PageHead label="Model · Forecast" title="Forecast"
-        purpose={lender ? <>Lender forecast drivers: loan growth, <T k="nim" />, <T k="credit_cost" />, <T k="cost_income" /> and a <T k="cet1" /> floor. Defaults are
-          rule-based from {name}’s last three reported years; edits re-run the balance sheet, P&amp;L and residual-income value instantly. Recalculation never calls AI.</>
-          : <>Three-statement forecast drivers. Defaults are rule-based from {name}’s last three reported years; edits re-run the
-          model and DCF instantly. Recalculation never calls AI.</>}
+      <PageHead page="forecast"
+        purpose={lender ? <>Loan growth, <T k="nim" />, <T k="credit_cost" />, <T k="cost_income" /> and a <T k="cet1" /> floor: rule defaults from {name}’s last
+          {' '}{Math.min(3, parsed.years.length)} reported years, and your edits. Every edit re-runs the statements and residual-income value; no AI.</>
+          : <>The drivers of the three-statement forecast: rule defaults from {name}’s last {Math.min(3, parsed.years.length)} reported years, and your edits.
+          Every edit re-runs the statements and the DCF; no AI.</>}
+        status={[ownCount ? { kind: 'edited', text: `${ownCount} edited` } : { kind: 'default', text: 'Defaults' }]}
         answer={v && (v.scenarios[active].per_share ?? 0) > 0
           ? <>{NAMES[active]}-case fair value <span className="num ours">Rs {rs(v.scenarios[active].per_share!)}</span>/share.
-            {ownCount ? <> {ownCount} driver{ownCount === 1 ? '' : 's'} edited; the rest at rule defaults.</> : <> All drivers at rule defaults.</>}</>
+            {ownCount ? <> {ownCount} driver{ownCount === 1 ? '' : 's'} edited; the rest at rule defaults.</> : <> All drivers at rule defaults.</>}{shortHistory(parsed.years.length)}</>
           : <>No fair value with these drivers{v?.scenarios[active].error ? `: ${v.scenarios[active].error.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}` : '.'}</>} />
 
       <div className="f-tool">
         <p>Editing the <b>{NAMES[active]}</b> scenario <span className="small muted">(switch in the top bar)</span></p>
-        {!lender && <button type="button" className="btn" aria-expanded={suggest} aria-controls="draft" onClick={() => setSuggest(s => !s)}>
-          Suggest from documents <span className="ai-tag">AI</span></button>}
+        <button type="button" className="btn" aria-expanded={suggest} aria-controls="draft" onClick={() => setSuggest(s => !s)}>
+          Suggest from documents <span className="ai-tag">AI</span></button>
       </div>
       <p className="status-line" aria-live="polite">
         {proj && offIdx < 0 && <span className="ok">Balance sheet balances in all forecast years</span>}
@@ -225,14 +242,14 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
       {upgrades.length > 0 && (
         <div className="banner" role="status">
           <p>Rule defaults moved after filings or approved notes changed:{' '}
-            {upgrades.map((u, i) => <span key={u.key}>{i > 0 && '; '}{lower(inputName(u.key, u.label))} {fmt(u.from, u.kind)} → <b className="num">{fmt(u.to, u.kind)}</b></span>)}.
+            {upgrades.map((u, i) => <span key={u.key}>{i > 0 && '; '}{lower(inputName(u.key, u.label, lender))} {fmt(u.from, u.kind)} → <b className="num">{fmt(u.to, u.kind)}</b></span>)}.
             Assumptions unchanged.</p>
           <div className="banner-act"><button type="button" className="btn" onClick={onApply}>Use new defaults</button>
             <button type="button" className="link" onClick={onKeep}>Keep mine</button></div>
         </div>
       )}
 
-      {suggest && !lender && <div id="draft"><DraftPanel parsed={parsed} doc={doc} d={draft} ai={ai} href={href('documents', 'add')} /></div>}
+      {suggest && <div id="draft"><DraftPanel parsed={parsed} doc={doc} d={draft} ai={ai} href={href('documents', 'add')} /></div>}
 
       <section className="f-tier" aria-labelledby="t1-h" id="inputs">
         <h2 id="t1-h">Key value drivers</h2>
@@ -245,7 +262,8 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
         <ul className="drows">{also.map(k => row(k))}</ul>
       </section>
       <details className="fold f-more" open={rest.includes(open ?? '') || undefined}>
-        <summary><span><b>{lender ? 'Balance sheet and capital' : 'Balance-sheet and other items'} ({rest.length})</b> · {rest.map(k => inputName(k)).join(', ')}</span></summary>
+        <summary><span><b>{lender ? 'Balance sheet and capital' : 'Balance-sheet and other items'} ({rest.length})</b>
+          {restEdited ? ` · ${restEdited} edited` : ''}</span></summary>
         <ul className="drows">{rest.map(k => row(k))}</ul>
       </details>
       <details className="fold f-more">
@@ -285,6 +303,7 @@ function DriverRow({ k, big, lender, kind, open, onToggle, value, rule, you, src
   const guard = hi && value.start > hi[0] + 1e-9 ? <><b>Above historical high.</b> {name}’s peak {what}: {fmt(hi[0], kind)} ({hi[1]}). The research note will flag it.</>
     : lo && value.start < lo[0] - 1e-9 ? <><b>Below historical low.</b> {name}’s trough {what}: {fmt(lo[0], kind)} ({lo[1]}).</> : null
   const id = `in-${k}`
+  const lim = BOUNDS[k]
   return (
     <li className={`drow${open ? ' open' : ''}${big ? ' big' : ''}`} id={`a-${k}`}>
       <button type="button" className="dr-head" aria-expanded={open} aria-controls={`${id}-ed`} onClick={onToggle}>
@@ -299,17 +318,17 @@ function DriverRow({ k, big, lender, kind, open, onToggle, value, rule, you, src
           {gradual
             ? <span className="dr-grad">
                 <label className="small" htmlFor={id}>{years.length ? 'First forecast year' : 'Start'}</label>
-                <Stepper id={id} label={`${label}, first forecast year`} kind={kind} value={value.start} you={you} onChange={x => onChange({ start: x, end: value.end })} />
+                <Stepper id={id} label={`${label}, first forecast year`} kind={kind} value={value.start} you={you} min={lim?.[0]} max={lim?.[1]} onChange={x => onChange({ start: x, end: value.end })} />
                 <span aria-hidden="true">→</span>
                 <label className="small" htmlFor={`${id}-end`}>Last forecast year</label>
-                <Stepper id={`${id}-end`} label={`${label}, last forecast year`} kind={kind} value={value.end!} you={you} onChange={x => onChange({ start: value.start, end: x })} />
+                <Stepper id={`${id}-end`} label={`${label}, last forecast year`} kind={kind} value={value.end!} you={you} min={lim?.[0]} max={lim?.[1]} onChange={x => onChange({ start: value.start, end: x })} />
               </span>
-            : <Stepper id={id} label={label} kind={kind} value={value.start} you={you} onChange={x => onChange({ start: x, end: null })} />}
+            : <Stepper id={id} label={label} kind={kind} value={value.start} you={you} min={lim?.[0]} max={lim?.[1]} onChange={x => onChange({ start: x, end: null })} />}
           <span className="small">{changed
             ? <><Src kind="you">Edited</Src> Default {path(rule, kind)} · <button type="button" className="link" onClick={onReset}>Reset to {path(rule, kind)}</button></>
             : <>Rule default.</>}</span>
         </div>
-        <Track label={label} kind={kind} value={value.start} rule={rule.start} known={known} need={need} onChange={x => onChange({ start: x, end: value.end })} />
+        <Track label={label} kind={kind} value={value.start} rule={rule.start} known={known} need={need} lim={lim} onChange={x => onChange({ start: x, end: value.end })} />
         {guard && <p className="guard">{guard}</p>}
         {burn != null && <p className="guard"><b>No fair value:</b> terminal-year FCFF is negative. {label} {k === 'capex_pct' ? '≤' : '≥'} {fmt(burn, kind)}
           in the final year turns it positive.{' '}
@@ -325,9 +344,11 @@ function DriverRow({ k, big, lender, kind, open, onToggle, value, rule, you, src
 
 /** The drag track: the historical range band, each reported year as a dot (stacked where they'd overlap), the
  * reverse-DCF break-even as a dashed line, and the knob (a slider: arrow keys, Shift for bigger steps, Home for the rule). */
-function Track({ label, kind, value, rule, known, need, onChange }: {
-  label: string; kind: Kind; value: number; rule: number; known: (readonly [number, string])[]; need: number | null; onChange: (v: number) => void
+function Track({ label, kind, value, rule, known, need, lim, onChange: set }: {
+  label: string; kind: Kind; value: number; rule: number; known: (readonly [number, string])[]; need: number | null; lim?: [number, number]; onChange: (v: number) => void
 }) {
+  // dragging past the end of the track or holding an arrow key stops at the driver's bounds
+  const onChange = (x: number) => set(lim ? Math.min(lim[1], Math.max(lim[0], x)) : x)
   const box = useRef<HTMLDivElement>(null)
   const [dom, setDom] = useState<[number, number] | null>(null) // fixed while dragging, so the scale doesn't move under the pointer
   // ponytail: clip one-off spikes (a demerger year's 400% growth) so they don't flatten the track
@@ -354,6 +375,8 @@ function Track({ label, kind, value, rule, known, need, onChange }: {
     put.push({ p, row })
     return { p, y, x, row: Math.min(row, 3), last: i >= known.length - 3 }
   })
+  // a label near either end of the track is anchored to that end, so it isn't cut off
+  const end = (p: number) => (p > 88 ? ' at-r' : p < 12 ? ' at-l' : '')
   const band = known.length ? [Math.min(...known.map(p => clip(p[0]))), Math.max(...known.map(p => clip(p[0])))] : null
   return (
     <div className="track-w">
@@ -363,15 +386,15 @@ function Track({ label, kind, value, rule, known, need, onChange }: {
         <i className="t-ax" />
         {band && <i className="t-band" style={{ left: `${at(band[0])}%`, width: `${Math.max(0.5, at(band[1]) - at(band[0]))}%` }} />}
         {dots.map(d => <i key={d.y} className={`t-dot${d.last ? ' last' : ''}`} style={{ left: `${d.p}%`, top: `calc(50% - 4px - ${d.row * 9}px)` }} title={`${d.y}: ${fmt(d.x, kind)}`} />)}
-        {need != null && <i className="t-need" style={{ left: `${at(clip(need))}%` }}><span>Implied {fmt(need, kind)}</span></i>}
+        {need != null && <i className={`t-need${end(at(clip(need)))}`} style={{ left: `${at(clip(need))}%` }}><span>Implied {fmt(need, kind)}</span></i>}
         <span className="t-knob" role="slider" tabIndex={0} aria-label={`${label}, drag or use the arrow keys`} style={{ left: `${at(value)}%` }}
-          aria-valuemin={+((l) * (kind === 'pct' ? 100 : 1)).toFixed(1)} aria-valuemax={+((h) * (kind === 'pct' ? 100 : 1)).toFixed(1)}
+          aria-valuemin={+(Math.max(l, lim?.[0] ?? l) * (kind === 'pct' ? 100 : 1)).toFixed(1)} aria-valuemax={+(Math.min(h, lim?.[1] ?? h) * (kind === 'pct' ? 100 : 1)).toFixed(1)}
           aria-valuenow={+(value * (kind === 'pct' ? 100 : 1)).toFixed(1)} aria-valuetext={fmt(value, kind)}
           onKeyDown={e => {
             const s = step * (e.shiftKey ? 10 : 1)
             const m: Record<string, number> = { ArrowUp: value + s, ArrowRight: value + s, ArrowDown: value - s, ArrowLeft: value - s, Home: rule }
             if (e.key in m) { e.preventDefault(); onChange(snap(m[e.key])) }
-          }}><span>{fmt(value, kind)}</span></span>
+          }}><span className={end(at(value))}>{fmt(value, kind)}</span></span>
       </div>
       {known.length > 0 && <p className="small muted t-cap">Range {fy(known[0][1])}–{known[known.length - 1][1].slice(-2)}: {fmt(band![0], kind)} to {fmt(band![1], kind)}.
         Last 3: {known.slice(-3).map(([x, y]) => `${fy(y)} ${fmt(x, kind)}`).join(' · ')}. Drag, type, or ← →.</p>}
@@ -387,7 +410,7 @@ function RuleFold({ k, kind, rule, active, parsed, doc }: { k: string; kind: Kin
   return (
     <details className="sub-fold">
       <summary>Default {path(rule, kind)}: method</summary>
-      <p className="small">{sources?.drivers[k] ?? ruleOf(k, parsed.kind === 'lender')}.</p>
+      <p className="small">{sources?.drivers[k] ?? windowed(ruleOf(k, parsed.kind === 'lender'), parsed.years.length)}.</p>
       {!['debt_change', 'cet1_min', 'adv_assets', 'rwa_density'].includes(k) && <p className="arith num">
         {(k === 'growth' ? histYears.slice(-4) : used).map(y => {
           const i = histYears.indexOf(y)
@@ -409,7 +432,7 @@ function Linked({ k, parsed }: { k: string; parsed: Parsed }) {
   if (!odd && !lit) return null
   return <p className="small linked">{odd ? <>{fy(odd.year)} is an outlier ({odd.note.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}); {k === 'tax_rate' || k === 'mi_pct' ? 'the default leaves it out' : 'the default may include it'}.{' '}
     <a href={href('risks', 'unusual')}>Details</a></>
-    : <>{inputName(k)} flagged: {lit!.fact.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}. <a href={href('risks', 'signs')}>Details</a></>}</p>
+    : <>{inputName(k, k, parsed.kind === 'lender')} flagged: {lit!.fact.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}. <a href={href('risks', 'signs')}>Details</a></>}</p>
 }
 
 /** An AI suggestion waiting for this input: purple until you Use it. */
@@ -422,12 +445,12 @@ function Pending({ k, doc, kind, active, busy, docOf, current, onUse, onKeep }: 
   const v = p.value as Record<Scenario, Path>, bad = failing(p)
   return (
     <div className="ai-sug">
-      <p><Src kind="ai">AI suggests</Src> <b className="num">{path(v[active], kind)}</b> <span className="small muted">({NAMES[active]}) from {docOf(p)} p. {p.source.page}</span></p>
+      <p><Src kind="ai">AI suggests</Src> <b className="num">{path(v[active], kind, doc.company.kind === 'lender')}</b> <span className="small muted">({NAMES[active]}) from {docOf(p)} p. {p.source.page}</span></p>
       {p.source.quote && <blockquote className="prop-quote serif">“{p.source.quote}”</blockquote>}
       <Checks checks={p.checks} />
       <div className="next-act">
-        <button type="button" className="btn" onClick={() => onUse(p)} disabled={bad} aria-disabled={busy}>Use {path(v[active], kind)}</button>
-        <button type="button" className="link" onClick={() => onKeep(p)}>Keep mine ({path(current, kind)})</button>
+        <button type="button" className="btn" onClick={() => onUse(p)} disabled={bad} aria-disabled={busy}>Use {path(v[active], kind, doc.company.kind === 'lender')}</button>
+        <button type="button" className="link" onClick={() => onKeep(p)}>Keep mine ({path(current, kind, doc.company.kind === 'lender')})</button>
       </div>
     </div>
   )

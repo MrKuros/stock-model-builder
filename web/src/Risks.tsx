@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Explain, FlagExplain, useAi } from './Sources'
+import { AiOffNote, Explain, FlagExplain, useAi } from './Sources'
 import type { Upgrade } from './Model'
 import { More, Next, PageHead, Sev } from './Shell'
 import { useHref } from './route'
@@ -9,6 +9,7 @@ import {
   type Row, type Severity,
 } from './lib'
 
+const HOSTED = import.meta.env.VITE_DEMO === '1'
 const ORDER: Severity[] = ['high', 'medium', 'low', 'ok', 'not_checked']
 /** The radar in reading order: worst first, then passed, then what couldn't run. */
 export const bySeverity = (fs: Forensic[]) => [...fs].sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity))
@@ -155,8 +156,8 @@ export default function RisksPage({ parsed, doc, setDoc, upgrades, onApply, onKe
   // the real blocker for the checks that wait on the annual report
   const blocker: { text: ReactNode; act: ReactNode } = !ar
     ? { text: <>No annual report attached.</>, act: <a className="btn" href={href('documents', 'add')}>Attach annual report</a> }
-    : off ? { text: <>{ar.year} annual report attached, but AI reading is off, so it hasn’t been read.</>,
-      act: <><a className="btn" href={href('documents', 'ai')}>Enable AI reading</a> <a className="btn" href={href('documents', 'reading')}>See the report</a></> }
+    : off ? { text: <>{ar.year} annual report attached; it needs AI reading, which {HOSTED ? 'isn’t available on this shared site' : 'is off'}.</>,
+      act: <a className="btn" href={href('documents', 'reading')}>See the report</a> }
     : arNotes.length ? { text: <>{ar.year} annual report read; the notes these checks need weren’t found or aren’t approved yet.</>,
       act: <a className="btn" href={href('documents', 'reading')}>Review what AI read</a> }
     : { text: <>{ar.year} annual report attached, not read yet.</>, act: <a className="btn" href={href('documents', 'reading')}>Read with AI</a> }
@@ -187,13 +188,12 @@ export default function RisksPage({ parsed, doc, setDoc, upgrades, onApply, onKe
 
   return (
     <>
-      <PageHead label="Analysis" title="Risks & forensics"
+      <PageHead page="risks"
         purpose={lender ? <>Fixed lender rules on {short}’s reported numbers: asset quality (<T k="gnpa" />, <T k="pcr" />), credit cost spikes,{' '}
           <T k="nim" /> and the yield–cost-of-funds spread, the <T k="cd_ratio" />, <T k="cet1" /> capital and the earnings mix; related parties
           from the annual report.</>
           : <>Fifteen fixed forensic rules on {short}’s reported financials: cash conversion (<T k="cfo_pat" />), working capital,{' '}
-          <T k="cwip" />, other income vs <T k="pbt" />, leverage, <T k="mscore" />, disclosures. AI can explain a flag from the annual report;
-          it never changes a number.</>}
+          <T k="cwip" />, other income vs <T k="pbt" />, leverage, <T k="mscore" />, disclosures. No rule changes a model number.</>}
         answer={riskWords(parsed.forensic)} />
 
       <nav className="sev-chips" aria-label="Forensic checks by severity">
@@ -202,9 +202,7 @@ export default function RisksPage({ parsed, doc, setDoc, upgrades, onApply, onKe
             <b className="num">{c[s]}</b><span>{SEV_WORD[s]}</span></a>))}
       </nav>
 
-      {off && <p className="notice-in">AI reading is off: {needAr.length ? `${needAr.length} disclosure check${needAr.length > 1 ? 's' : ''} and ` : ''}flag
-        explanations wait for it. The {flags.length - needAr.length} checks on reported numbers still run.{' '}
-        <a href={href('documents', 'ai')}>Enable it</a></p>}
+      <AiOffNote ai={ai}>{needAr.length ? `${needAr.length} disclosure check${needAr.length > 1 ? 's' : ''} and flag explanations wait for it.` : 'Flag explanations wait for it.'}</AiOffNote>
 
       {upgrades.length > 0 && <div className="banner" role="status">
         <p>Rule defaults moved: {upgrades.map((u, i) => <span key={u.key}>{i > 0 && ' · '}{u.label.toLowerCase()} {fmt(u.from, u.kind)} → {fmt(u.to, u.kind)}</span>)}.</p>
@@ -234,7 +232,7 @@ export default function RisksPage({ parsed, doc, setDoc, upgrades, onApply, onKe
         {lender ? <p className="why">A merger year (total assets up over 40%) or a tax rate outside 18–40%. Not counted as red flags.
           Exclude one from the rule defaults.</p>
           : <p className="why">Years far from {short}’s own median (robust z-score on median and MAD). Not counted as red flags. Exclude one
-          from the rule defaults, or have AI explain it from that year’s report.</p>}
+          from the rule defaults{off ? '' : ', or have AI explain it from that year’s report'}.</p>}
         {oneoffYears.length ? <ul className="odd-years">{oneoffYears.map(([year, items]) => {
           const out = doc.excluded_years.includes(year), inRules = used.includes(year)
           return (

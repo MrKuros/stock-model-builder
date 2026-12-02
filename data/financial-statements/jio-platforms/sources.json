@@ -1,0 +1,18 @@
+{
+  "publisher_page": "https://www.jio.com/about/investor-relations/financials/financials-statements/",
+  "downloaded_on": "2026-11-27",
+  "documents": [
+    {
+      "file": "Jio-Platforms-Consolidated-Financial-Statements-FY2025-26.pdf",
+      "source": "https://myjiostatic.cdn.jio.com/cms/assets/iv2/Consolidated%20Financial%20Statement%20-%20FY%202025-26.pdf",
+      "bytes": 1347466,
+      "sha256": "e851fc34a79a58b6285604d1e0991965b417db7f098e1ee346aa13fcab3621cd"
+    },
+    {
+      "file": "Jio-Platforms-Standalone-Financial-Statements-FY2025-26.pdf",
+      "source": "https://myjiostatic.cdn.jio.com/cms/assets/iv2/Jio_Platforms_Limited-2025-26.pdf",
+      "bytes": 437096,
+      "sha256": "0e13ec139c01cccfd845018563691baf2d6225352046592d5cada0e873a4e481"
+    }
+  ]
+}

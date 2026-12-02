@@ -1,0 +1,82 @@
+/** Page metadata, one source of truth: the rail label (= the page's h1), its group (the eyebrow), a one-sentence
+ * purpose (rail tooltip, page index, PageHead's default purpose), finder keywords, and what a lender model does with it.
+ * URLs live in route.ts; nothing here changes a route. */
+import type { Page } from './route'
+
+export const GROUPS = ['Overview', 'Valuation', 'Model', 'Diligence', 'Transactions', 'Monitor & publish', 'Sources'] as const
+export type Group = typeof GROUPS[number]
+
+export interface PageMeta {
+  label: string // rail label = h1
+  group: Group
+  purpose: string // one sentence
+  keywords: string // finder synonyms, space separated
+  /** Banks and NBFCs: 'na' = these pages use EV multiples or EBITDA; the rail dims them ("n/a · lender") and the URL
+   * still opens the page that explains why. 'hide' = leave it out. (Reverse DCF reads "Implied RoE" for lenders.) */
+  lender?: 'hide' | 'na'
+}
+
+export const PAGE_META: Record<Page, PageMeta> = {
+  summary: { label: 'Summary', group: 'Overview', purpose: 'The answer first: CMP against bear, base and bull fair value, then what drives it, what could go wrong and what changed.',
+    keywords: 'overview home answer verdict upside downside key financials' },
+  valuation: { label: 'DCF valuation', group: 'Valuation', purpose: 'Free cash flow to the firm discounted at WACC, with a Gordon-growth terminal value: fair value per share by scenario, sensitivity and the multiples it implies.',
+    keywords: 'dcf wacc fcff terminal growth tv fair value sensitivity multiples exit multiple bridge cost of capital' },
+  'reverse-dcf': { label: 'Reverse DCF', group: 'Valuation', purpose: 'What the market price assumes: the growth, margin and other driver levels at which base-case fair value equals CMP.',
+    keywords: 'implied expectations priced in market implied growth breakeven' },
+  peers: { label: 'Peers & trading comps', group: 'Valuation', purpose: 'Relative valuation against listed peers: trading multiples and the value per share each multiple implies.',
+    keywords: 'comps trading comparables compare relative valuation multiples p/e ev/ebitda peer group' },
+  precedents: { label: 'Precedent transactions', group: 'Valuation', purpose: 'What acquirers paid for comparable businesses, as EV/revenue and EV/EBITDA, applied to this company.',
+    keywords: 'deals transactions m&a multiples control premium acquisitions', lender: 'na' },
+  sotp: { label: 'Sum of the parts', group: 'Valuation', purpose: 'Value business by business: each segment at its own multiple, listed holdings at market less a holding-company discount.',
+    keywords: 'sum of the parts sotp segments holdco discount conglomerate', lender: 'na' },
+  football: { label: 'Football field', group: 'Valuation', purpose: 'Every valuation method’s range per share on one axis against CMP and the 52-week range.',
+    keywords: 'valuation range summary methods 52-week football', lender: 'na' },
+  montecarlo: { label: 'Monte Carlo', group: 'Valuation', purpose: 'Thousands of draws of growth, margin, WACC and terminal growth instead of three scenarios: the distribution of fair value.',
+    keywords: 'simulation distribution probability risk draws percentiles p50', lender: 'na' },
+  forecast: { label: 'Forecast', group: 'Model', purpose: 'The drivers behind the three-statement forecast, with rule defaults from history and your edits, by scenario.',
+    keywords: 'drivers assumptions growth margin capex working capital scenarios inputs model' },
+  statements: { label: 'Statements', group: 'Model', purpose: 'Reported and forecast P&L, balance sheet, cash flow, ratios and quarterly results, line by line.',
+    keywords: 'p&l income statement profit and loss balance sheet cash flow ratios quarterly results' },
+  financials: { label: 'Historical trends', group: 'Model', purpose: 'Reported history before any forecast: growth, margins, returns and cash conversion, with CAGRs and charts.',
+    keywords: 'history trends cagr charts 10-year ratios fundamentals business growth' },
+  risks: { label: 'Risks & forensics', group: 'Diligence', purpose: 'Fixed forensic rules on the reported numbers: red flags by severity, the rule and threshold behind each, and what was not tested.',
+    keywords: 'forensic red flags beneish m-score cfo/pat contingent related party pledge auditor checks' },
+  qoe: { label: 'Quality of earnings', group: 'Diligence', purpose: 'What a buyer’s diligence does to reported numbers: normalised EBITDA, cash conversion, the working-capital peg and debt-like items.',
+    keywords: 'quality of earnings qoe normalised ebitda adjustments nwc peg working capital debt-like', lender: 'na' },
+  quality: { label: 'Credit & scores', group: 'Diligence', purpose: 'How much debt the company carries and can service, how its returns are made, and the Altman Z and Piotroski F screens.',
+    keywords: 'credit altman z piotroski f-score dupont roic leverage coverage interest cover', lender: 'na' },
+  market: { label: 'Market risk', group: 'Diligence', purpose: 'How the share price has behaved: volatility, beta against the Nifty, drawdowns and one-day value at risk.',
+    keywords: 'beta volatility drawdown var value at risk prices returns' },
+  lbo: { label: 'LBO', group: 'Transactions', purpose: 'A leveraged buyout on the base-case forecast: sources and uses, a yearly debt schedule, covenants, and the sponsor’s IRR and MOIC.',
+    keywords: 'leveraged buyout irr moic sponsor debt schedule covenant sources uses private equity pe', lender: 'na' },
+  merger: { label: 'Merger model', group: 'Transactions', purpose: 'An acquisition of another company: the offer, how it is paid for, purchase price allocation, and EPS accretion or dilution.',
+    keywords: 'm&a accretion dilution acquisition eps synergies ppa open offer merger', lender: 'na' },
+  tracking: { label: 'Results tracking', group: 'Monitor & publish', purpose: 'Reported results against this model’s forecast: variance by line and driver, guidance against actuals.',
+    keywords: 'results quarterly guidance variance actuals run-rate changes tracking' },
+  note: { label: 'Research note', group: 'Monitor & publish', purpose: 'An investment thesis, key metrics and risks drafted from computed facts and cited quotations; it changes no model input.',
+    keywords: 'research note thesis report memo write-up' },
+  tearsheet: { label: 'Tear sheet', group: 'Monitor & publish', purpose: 'The company on one printable page: valuation, the football field, credit, the LBO and comps.',
+    keywords: 'one pager print pdf summary tear sheet', lender: 'na' },
+  versions: { label: 'Versions', group: 'Monitor & publish', purpose: 'One saved version of the model per day it changed: open one read-only, or restore it.',
+    keywords: 'history restore saved versions' },
+  documents: { label: 'Documents', group: 'Sources', purpose: 'Filings and documents read for this model, data lineage for every number, and what each missing document would unlock.',
+    keywords: 'annual report filings sources lineage pdf audit trail documents' },
+  ask: { label: 'Ask the filings', group: 'Sources', purpose: 'Questions answered only from the documents attached to this model, with page citations.',
+    keywords: 'ask question search filings citations' },
+}
+
+/** Pages in rail order, grouped (Ask the filings is listed: the rail may still leave it to the floating button). */
+export const PAGE_GROUPS: [Group, Page[]][] = GROUPS.map(g => [g, (Object.keys(PAGE_META) as Page[]).filter(p => PAGE_META[p].group === g)])
+
+/** Go-to targets below page level: statement tabs and key anchors. `sub` is a statement URL part, `anchor` an element id. */
+export const FINDER_EXTRAS: { label: string; page: Page; sub?: string; anchor?: string; keywords: string }[] = [
+  { label: 'P&L', page: 'statements', sub: 'profit-and-loss', keywords: 'profit and loss income statement p&l revenue ebitda pat' },
+  { label: 'Balance sheet', page: 'statements', sub: 'balance-sheet', keywords: 'balance sheet assets liabilities equity debt' },
+  { label: 'Cash flow', page: 'statements', sub: 'cash-flow', keywords: 'cash flow cfo capex fcf' },
+  { label: 'Ratios', page: 'statements', sub: 'ratios', keywords: 'ratios roe roce margins' },
+  { label: 'Quarterly results', page: 'statements', sub: 'quarters', keywords: 'quarterly results quarters' },
+  { label: 'WACC and DCF inputs', page: 'valuation', anchor: 'how', keywords: 'wacc cost of capital beta rf erp terminal growth dcf inputs' },
+  { label: 'Sensitivity', page: 'valuation', anchor: 'sens-wacc', keywords: 'sensitivity grid wacc tg' },
+  { label: 'Debt schedule', page: 'lbo', anchor: 'lbo-sch-h', keywords: 'debt schedule lbo tranches' },
+  { label: 'Accretion / dilution', page: 'merger', anchor: 'mg-eps-h', keywords: 'accretion dilution eps merger' },
+]
