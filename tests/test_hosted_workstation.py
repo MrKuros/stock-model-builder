@@ -343,7 +343,7 @@ def main():
                         text = browser.script('return document.body.innerText')
                         assert 'LLM_CMD' not in text and 'restart the app' not in text, text
                     if page != 'ask':
-                        assert browser.script("return !!document.querySelector('.ask-fab')"), ('Ask the filings button on every company page', page)
+                        wait_for(f'Ask the filings button on {page}', lambda: browser.script("return !!document.querySelector('.ask-fab')"))
                 print(f'OK: all {len(PAGES)} workstation pages render without API alerts')
                 # go-to finds tools by synonym and statement tabs, not only by page label
                 for query, first in (('irr', 'LBO'), ('comps', 'Peers & trading comps'), ('balance sheet', 'Balance sheet'), ('accretion', 'Accretion / dilution')):
