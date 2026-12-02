@@ -4,6 +4,7 @@ import io
 import json
 import tempfile
 import unittest
+import urllib.parse
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -413,6 +414,24 @@ class DemoTests(unittest.TestCase):
             for _ in range(19):  # 20 in ten minutes, the first included; invalid requests never reach the limit
                 self.assertEqual(self.client.post("/api/market/quotes", json={"symbols": ["TCS"]}).status_code, 200)
             self.assertEqual(self.client.post("/api/market/quotes", json={"symbols": ["TCS"]}).status_code, 429)
+
+    def test_ticker_search_finds_short_tickers_and_drops_bse_copies(self):
+        """Yahoo's search misses "M&M" and "L&T": they are tried as NSE tickers (as typed, then without "&"); a BSE
+        listing of a ticker already listed on NSE is left out."""
+        from backend import yahoo
+
+        def fake(path, params):
+            if path.endswith("/search"):
+                q = params["q"]
+                return {"quotes": [] if "&" in q else [{"symbol": s, "longname": "Asian Paints Limited", "quoteType": "EQUITY"} for s in ("ASIANPAINT.NS", "ASIANPAINT.BO", "AKZOINDIA.BO")]}
+            sym = urllib.parse.unquote(path.rsplit("/", 1)[-1])
+            if sym in ("M&M.NS", "LT.NS"):
+                return {"chart": {"result": [{"meta": {"longName": {"M&M.NS": "Mahindra & Mahindra Limited", "LT.NS": "Larsen & Toubro Limited"}[sym]}}]}}
+            raise yahoo.Unavailable("no such ticker")
+        with patch("backend.yahoo._get", side_effect=fake):
+            self.assertEqual([r["symbol"] for r in yahoo.search("m&m")], ["M&M.NS"])
+            self.assertEqual([(r["symbol"], r["name"]) for r in yahoo.search("l&t")], [("LT.NS", "Larsen & Toubro Limited")])
+            self.assertEqual([r["symbol"] for r in yahoo.search("asian")], ["ASIANPAINT.NS", "AKZOINDIA.BO"])
 
     def test_statements_are_a_searchable_source_for_ask(self):
         """The model's own statements come back as one short page per line item, one sentence per year, newest first,

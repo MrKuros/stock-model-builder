@@ -1390,6 +1390,10 @@ def statement_pages(co, filings=(), notes=None):
         for title, lines in STATEMENT_LINES:
             for k, lb in lines:
                 page(title, lb, [h.get(k) for h in hist])
+        m = co.get("market") or {}
+        each = list(m.get("shares_hist") or []) + [None] * len(hist)  # each year's share count, else today's
+        counts = [each[i] or m.get("shares") for i in range(len(hist))]
+        page("Profit and loss", "Earnings per share (EPS)", [h["pat"] / n if n else None for h, n in zip(hist, counts)], lambda v: f"Rs {v:.2f}")
         r = model.ratios(hist)
         ret = [model.returns(h, hist[i - 1] if i else None) for i, h in enumerate(hist)]
         x = lambda v: "n/a" if v is None else f"{v:.2f}x"  # noqa: E731

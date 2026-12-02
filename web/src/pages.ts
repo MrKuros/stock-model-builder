@@ -20,11 +20,11 @@ export const PAGE_META: Record<Page, PageMeta> = {
   summary: { label: 'Summary', group: 'Overview', purpose: 'The answer first: CMP against bear, base and bull fair value, then what drives it, what could go wrong and what changed.',
     keywords: 'overview home answer verdict upside downside key financials' },
   valuation: { label: 'DCF valuation', group: 'Valuation', purpose: 'Free cash flow to the firm discounted at WACC, with a Gordon-growth terminal value: fair value per share by scenario, sensitivity and the multiples it implies.',
-    keywords: 'dcf wacc fcff terminal growth tv fair value sensitivity multiples exit multiple bridge cost of capital' },
+    keywords: 'dcf wacc fcff terminal growth tv fair value sensitivity multiples pe ratio p/e ev/ebitda ttm exit multiple bridge cost of capital' },
   'reverse-dcf': { label: 'Reverse DCF', group: 'Valuation', purpose: 'What the market price assumes: the growth, margin and other driver levels at which base-case fair value equals CMP.',
     keywords: 'implied expectations priced in market implied growth breakeven' },
   peers: { label: 'Peers & trading comps', group: 'Valuation', purpose: 'Relative valuation against listed peers: trading multiples and the value per share each multiple implies.',
-    keywords: 'comps trading comparables compare relative valuation multiples p/e ev/ebitda peer group' },
+    keywords: 'comps trading comparables compare relative valuation multiples pe p/e pb ev/ebitda peer group competitors' },
   precedents: { label: 'Precedent transactions', group: 'Valuation', purpose: 'What acquirers paid for comparable businesses, as EV/revenue and EV/EBITDA, applied to this company.',
     keywords: 'deals transactions m&a multiples control premium acquisitions', lender: 'na' },
   sotp: { label: 'Sum of the parts', group: 'Valuation', purpose: 'Value business by business: each segment at its own multiple, listed holdings at market less a holding-company discount.',
@@ -54,7 +54,7 @@ export const PAGE_META: Record<Page, PageMeta> = {
   tracking: { label: 'Results tracking', group: 'Monitor & publish', purpose: 'Reported results against this model’s forecast: variance by line and driver, guidance against actuals.',
     keywords: 'results quarterly guidance variance actuals run-rate changes tracking' },
   note: { label: 'Research note', group: 'Monitor & publish', purpose: 'An investment thesis, key metrics and risks drafted from computed facts and cited quotations; it changes no model input.',
-    keywords: 'research note thesis report memo write-up' },
+    keywords: 'research note notes thesis report memo write-up analyst notes' },
   tearsheet: { label: 'Tear sheet', group: 'Monitor & publish', purpose: 'The company on one printable page: valuation, the football field, credit, the LBO and comps.',
     keywords: 'one pager print pdf summary tear sheet', lender: 'na' },
   versions: { label: 'Versions', group: 'Monitor & publish', purpose: 'One saved version of the model per day it changed: open one read-only, or restore it.',
@@ -70,7 +70,7 @@ export const PAGE_GROUPS: [Group, Page[]][] = GROUPS.map(g => [g, (Object.keys(P
 
 /** Go-to targets below page level: statement tabs and key anchors. `sub` is a statement URL part, `anchor` an element id. */
 export const FINDER_EXTRAS: { label: string; page: Page; sub?: string; anchor?: string; keywords: string }[] = [
-  { label: 'P&L', page: 'statements', sub: 'profit-and-loss', keywords: 'profit and loss income statement p&l revenue ebitda pat' },
+  { label: 'P&L', page: 'statements', sub: 'profit-and-loss', keywords: 'profit and loss income statement p&l revenue sales ebitda pat net profit eps earnings' },
   { label: 'Balance sheet', page: 'statements', sub: 'balance-sheet', keywords: 'balance sheet assets liabilities equity debt' },
   { label: 'Cash flow', page: 'statements', sub: 'cash-flow', keywords: 'cash flow cfo capex fcf' },
   { label: 'Ratios', page: 'statements', sub: 'ratios', keywords: 'ratios roe roce margins' },

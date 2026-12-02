@@ -63,7 +63,27 @@ def search(q):
     out = [{"symbol": x["symbol"], "name": x.get("longname") or x.get("shortname") or x["symbol"],
             "exchange": "NSE" if x["symbol"].endswith(".NS") else "BSE", "industry": x.get("industry")}
            for x in d.get("quotes") or [] if x.get("quoteType") == "EQUITY" and str(x.get("symbol", "")).endswith((".NS", ".BO"))]
+    if not out:
+        out = _as_ticker(q)
+    nse = {x["symbol"][:-3] for x in out if x["exchange"] == "NSE"}
+    out = [x for x in out if x["exchange"] == "NSE" or x["symbol"][:-3] not in nse]  # the BSE copy of an NSE listing adds nothing
     return sorted(out, key=lambda x: x["exchange"] != "NSE")
+
+
+def _as_ticker(q):
+    """Yahoo's search misses short tickers people type ("M&M", "L&T", "LT"): try the text as an NSE ticker, as typed and
+    without "&", and take the name from its price data."""
+    t = re.sub(r"\s+", "", q.upper())
+    if not re.fullmatch(r"[A-Z0-9&-]{1,20}", t):
+        return []
+    for cand in dict.fromkeys((t, t.replace("&", ""))):
+        try:
+            meta = ((_get(f"/v8/finance/chart/{urllib.parse.quote(cand + '.NS')}", {"range": "5d", "interval": "1d"}).get("chart") or {})
+                    .get("result") or [None])[0]["meta"]
+        except (Unavailable, TypeError, KeyError, IndexError):
+            continue
+        return [{"symbol": cand + ".NS", "name": meta.get("longName") or meta.get("shortName") or cand, "exchange": "NSE", "industry": None}]
+    return []
 
 
 def _chart(sym, rng):
