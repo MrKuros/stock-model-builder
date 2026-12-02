@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Run every check: front-end types and unit tests, the self-checks, and each Python suite (engine, Excel
+# parity, hosted demo, real-browser runs). Each suite logs to $LOGS; a failure prints its log tail. Exit 1 if any fail.
+# Needs: .venv (uv sync), web/node_modules (npm ci), chromium + chromedriver on PATH, soffice for Excel parity.
+set -u
+cd "$(dirname "$0")/.."
+PY=${PY:-.venv/bin/python}
+LOGS=${LOGS:-$(mktemp -d)}
+mkdir -p "$LOGS"
+fail=0
+run() {  # name, command...
+  local name=$1; shift
+  if "$@" > "$LOGS/$name.log" 2>&1; then echo "ok   $name"
+  else echo "FAIL $name"; tail -n 40 "$LOGS/$name.log" | sed 's/^/     /'; fail=1; fi
+}
+run web bash -c 'cd web && npx tsc --noEmit -p . && npm test && npm run build'
+run pdf_ai "$PY" pdf_ai.py
+run yahoo "$PY" yahoo.py
+for t in test_deals test_lbo test_merger test_scores test_sotp test_qoe test_risk test_fund test_montecarlo test_deal_sheets \
+         test_model test_demo test_guidance test_lender_ai test_lender_tracking test_browser test_hosted_workstation \
+         test_pdf_ocr_browser test_import_workflow test_demo_browser; do
+  run "$t" "$PY" -u "$t.py"
+done
+[ $fail = 0 ] && echo "all suites passed"
+exit $fail

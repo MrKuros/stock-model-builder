@@ -1,0 +1,50 @@
+name: tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --frozen --dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+
+      # LibreOffice recalculates the exported workbooks for the Excel parity checks
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-calc
+
+      # the runner ships Chrome and a matching chromedriver; the browser tests look for "chromium"
+      - name: Chromium and chromedriver on PATH
+        run: |
+          sudo ln -sf "$(command -v google-chrome)" /usr/local/bin/chromium
+          echo "$CHROMEWEBDRIVER" >> "$GITHUB_PATH"
+
+      - run: scripts/test_all.sh
+        env:
+          LOGS: ${{ runner.temp }}/logs
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-logs
+          path: ${{ runner.temp }}/logs
