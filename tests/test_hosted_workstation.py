@@ -345,8 +345,8 @@ def main():
                     browser.keys('body', '/')
                     wait_for('go-to box', lambda: browser.script("return !!document.querySelector('dialog[open] .fi-q')"))
                     browser.keys('dialog[open] .fi-q', query)
-                    got = browser.script("return document.querySelector('dialog[open] .fi-list li b')?.textContent")
-                    assert got == first, (query, got)
+                    first_hit = lambda: browser.script("return document.querySelector('dialog[open] .fi-list li b')?.textContent")  # noqa: E731
+                    wait_for(f'go-to {query!r} lists {first!r} first', lambda: first_hit() == first, seconds=5)
                     browser.keys('dialog[open] .fi-q', '')  # Esc
                 print('OK: go-to finds pages by synonym (irr, comps) and sub-pages (balance sheet, accretion)')
 
