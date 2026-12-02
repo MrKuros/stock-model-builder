@@ -544,3 +544,9 @@ main.page:has(.eff-wrap:not(.narrow-only)) { padding-bottom: 150px; }
 .tk-ex { grid-column: 2; font-size: var(--t-micro); color: var(--ink-3); }
 .tk-list li[aria-selected="true"], .tk-list li:hover { background: var(--accent-soft); }
 .tk > input, .tk > input.cell-in.wide { width: 100%; text-align: left; font-family: var(--ui); min-height: var(--control-h); }
+
+/* a newer build is live: offer a reload (update.ts) */
+.update-bar { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 60;
+  display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 16px; max-width: calc(100vw - 32px);
+  background: var(--raise); color: var(--ink); border: 1px solid var(--rule-2); border-radius: var(--r); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); font-size: 14px; }
+.update-bar .primary { min-height: 32px; }
