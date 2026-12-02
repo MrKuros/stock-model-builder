@@ -206,11 +206,14 @@ export interface NotesPlan { topics: Record<string, { title: string; pages: numb
 /** An attached PDF (POST /api/report); its page text stays on the server. Notes, one-offs and flags read only annual
  * reports; transcripts and presentations are read to draft assumptions (4.2). Missing kind = annual (saved before 4.2). */
 export type DocKind = 'annual' | 'transcript' | 'presentation'
+/** A document Ask can cite: an attached one, or the model's own statements (backend statement_pages). */
+export type SourceKind = DocKind | 'statements'
 export interface Report { id: string; file: string; year: string; pages: number; kind?: DocKind; date?: string | null }
 export const DOC_KINDS: Record<DocKind, string> = { annual: 'Annual report', transcript: 'Earnings-call transcript', presentation: 'Investor presentation' }
 /** A document in words: "Q2 FY27 earnings-call transcript" for a call with its date (the quarter ended before it, as
  * sources.call_quarter), else "FY2026 annual report". */
-export function docLabel(r: { year: string; kind?: DocKind; date?: string | null }): string {
+export function docLabel(r: { year: string; kind?: SourceKind; date?: string | null }): string {
+  if (r.kind === 'statements') return `${r.year} financial statements (model)`
   const what = DOC_KINDS[r.kind ?? 'annual'].toLowerCase()
   if (!r.date || !/^\d{4}-\d\d/.test(r.date)) return `${r.year} ${what}`
   const y = +r.date.slice(0, 4), m = +r.date.slice(5, 7)

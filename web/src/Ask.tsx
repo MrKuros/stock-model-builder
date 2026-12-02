@@ -25,6 +25,15 @@ const SUGGESTED: [string, string][] = [
   ['Capital allocation', 'What is the dividend payout policy, and how does management prioritise buybacks, acquisitions and debt?'],
   ['Risks', 'Which risks and headwinds does management call out?'],
 ]
+// with no documents attached, only the statements can answer
+const SUGGESTED_NUMBERS: [string, string][] = [
+  ['Revenue trend', 'How has revenue grown over the reported years?'],
+  ['Margins', 'How has the EBITDA margin moved over the years?'],
+  ['Debt', 'How have borrowings and interest cover changed?'],
+  ['Cash conversion', 'How does cash from operating activities compare with net profit?'],
+  ['Returns', 'What were ROE and ROCE in the latest year?'],
+  ['Latest quarter', 'What were sales and net profit in the latest quarter?'],
+]
 const SUGGESTED_LENDER: [string, string][] = [
   ['Loan growth', 'What loan growth does management guide for, and in which segments?'],
   ['NIM', 'What is the NIM outlook and what drives it (deposit costs, repricing, mix)?'],
@@ -72,18 +81,19 @@ export default function AskPage({ parsed, doc, setDoc, slug }: Props) {
   return (
     <>
       <PageHead label="Data · Ask the filings" title="Ask the filings"
-        purpose={<>Questions answered only from the documents attached to this model, with page citations. Rules check that every quote is on its
-          page and every number is printed there. Answers never change the model.</>}
-        answer={!doc.reports.length ? <>No documents attached yet, so there is nothing to ask.</>
-          : <>{doc.reports.length} document{doc.reports.length > 1 ? 's' : ''}, {pages.toLocaleString('en-IN')} pages searchable
+        purpose={<>Questions answered from this model’s financial statements and the documents attached to it, with page citations. Rules check that
+          every quote is on its page and every number is printed there. Answers never change the model.</>}
+        answer={<>The financial statements{doc.reports.length ? <> and {doc.reports.length} document{doc.reports.length > 1 ? 's' : ''} ({pages.toLocaleString('en-IN')} pages)</> : ''} searchable
             {ai && !ai.available && !ai.ask ? ' (AI off: keyword search only)' : ''}.{list.length ? ` ${ok} of ${list.length} question${list.length > 1 ? 's' : ''} answered.` : ''}</>} />
-      {!doc.reports.length && <section className="blk first" aria-labelledby="ask-att-h">
-        <h2 id="ask-att-h">Attach a document</h2>
-        <AttachReport years={parsed.years} ai={ai} onReports={f => setDoc(d => ({ ...d, reports: f(d.reports) }))} />
-      </section>}
-      {doc.reports.length > 0 && <section className="blk first" aria-labelledby="ask-h">
+      <section className="blk first" aria-labelledby="ask-h">
         <h2 id="ask-h" className="sr">Ask a question</h2>
         <AskBox parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} answers={answers} onOpen={setOpen} suggest />
+      </section>
+      {!doc.reports.length && <section className="blk" aria-labelledby="ask-att-h">
+        <h2 id="ask-att-h">Add the annual report</h2>
+        <p className="small muted">The statements answer questions about the numbers. The annual report, a call transcript or an investor presentation adds
+          policy, segments, guidance and management’s explanations.</p>
+        <AttachReport years={parsed.years} ai={ai} onReports={f => setDoc(d => ({ ...d, reports: f(d.reports) }))} />
       </section>}
       {list.length > 0 && <section className="blk" id="asked" tabIndex={-1} aria-labelledby="asked-h">
         <h2 id="asked-h">Asked before <span className="small dim">({list.length})</span></h2>
@@ -136,11 +146,11 @@ export function AskBox({ parsed, doc, setDoc, slug, answers, onOpen, suggest }: 
       window.setTimeout(() => box.current?.focus({ preventScroll: true })) // the button that had focus was swapped for the progress line
     }
   }
-  const sugg = isLender(parsed) ? SUGGESTED_LENDER : SUGGESTED
+  const sugg = !doc.reports.length && !isLender(parsed) ? SUGGESTED_NUMBERS : isLender(parsed) ? SUGGESTED_LENDER : SUGGESTED
   return (
     <div className="ask">
       <form className="ask-form" onSubmit={e => { e.preventDefault(); run(!on) }}>
-        <label htmlFor={`${id}-q`} className="ask-l">Your question, answered from {doc.reports.length === 1 ? `the ${docName(doc.reports[0])}` : `${doc.reports.length} documents`}</label>
+        <label htmlFor={`${id}-q`} className="ask-l">Your question, answered from the financial statements{doc.reports.length === 1 ? ` and the ${docName(doc.reports[0])}` : doc.reports.length ? ` and ${doc.reports.length} documents` : ''}</label>
         <div className="ask-row">
           <input id={`${id}-q`} ref={box} type="text" value={q} maxLength={400} onChange={e => setQ(e.target.value)} autoComplete="off"
             placeholder={isLender(parsed) ? 'e.g. What is the credit cost guidance?' : 'e.g. What capex is planned for next year?'} />
@@ -303,15 +313,12 @@ export function AskDock({ parsed, doc, setDoc, slug }: Props) {
           <h2 id={`${id}-h`}>Ask the filings</h2>
           <button type="button" className="tbtn ask-x" onClick={close} aria-label="Close Ask the filings">Close</button>
         </div>
-        {doc.reports.length ? <>
-          <p className="small muted">Answers come only from {doc.reports.length === 1 ? 'the attached document' : `the ${doc.reports.length} attached documents`}, with page citations checked by rules. Answers never change the model.</p>
-          <AskBox parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} answers={answers} onOpen={setCite} suggest />
-          {n > 0 && <p className="small"><a href={href('ask', 'asked')} onClick={() => setOpen(false)}>All {n} question{n === 1 ? '' : 's'} asked</a></p>}
-        </> : <>
-          <p className="small">No documents yet. Attach the annual report, a call transcript or an investor presentation and ask about it straight away.
-            A company imported from a PDF has that PDF here already.</p>
+        <p className="small muted">Answers come only from the financial statements{doc.reports.length ? ` and ${doc.reports.length === 1 ? 'the attached document' : `the ${doc.reports.length} attached documents`}` : ''}, with page citations checked by rules. Answers never change the model.</p>
+        <AskBox parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} answers={answers} onOpen={setCite} suggest />
+        {n > 0 && <p className="small"><a href={href('ask', 'asked')} onClick={() => setOpen(false)}>All {n} question{n === 1 ? '' : 's'} asked</a></p>}
+        {!doc.reports.length && <details className="fold ask-add"><summary>Add the annual report for policy, segments and guidance</summary>
           <AttachReport years={parsed.years} ai={ai} onReports={f => setDoc(d => ({ ...d, reports: f(d.reports) }))} />
-        </>}
+        </details>}
       </section>
       <PageText cite={cite} onClose={() => setCite(null)} />
     </>

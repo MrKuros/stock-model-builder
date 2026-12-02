@@ -48,10 +48,19 @@ def wait_for(description, check, seconds=25):
     raise AssertionError(f"Timed out waiting for {description}" + (f": {last}" if last else ""))
 
 
+_GIVEN = set()
+
+
 def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+    """A free local port, never one already handed out: two picks made before either is bound (the app's and
+    chromedriver's) can otherwise get the same port from the OS."""
+    while True:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        if port not in _GIVEN:
+            _GIVEN.add(port)
+            return port
 
 
 class Browser:

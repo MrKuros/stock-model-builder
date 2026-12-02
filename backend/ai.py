@@ -236,6 +236,16 @@ def on_page(quote, texts):
     return bool(q) and any(pat.search(norm(t)) for t in texts)
 
 
+MIN_ASK_QUOTE_WORDS = 3  # a table row ("Trade receivables 395.38") is a quote; numbers are still checked separately
+
+
+def on_page_parts(quote, texts):
+    """on_page(), where "..." in the quote skips words (a table row's note number and other year): every part between
+    them must be on the page."""
+    parts = [x for x in re.split(r"\s*(?:\.\.\.|…)\s*", quote or "") if x.strip()]
+    return bool(parts) and all(on_page(x, texts) for x in parts)
+
+
 def sentences(s):
     # ponytail: a full stop followed by a capital starts a sentence; "Ltd. The" counts two, fine for a limit
     return len(re.findall(r"[.!?](?=\s+[A-Z(\"']|\s*$)", s.strip())) or 1
@@ -762,7 +772,8 @@ def numbers_check(summary, given, quote=None):
 
 # ---------- drafting assumptions (4.2): rules pick the pages, the LLM proposes every driver, rules check each ----------
 
-KINDS = {"annual": "annual report", "transcript": "earnings-call transcript", "presentation": "investor presentation"}
+KINDS = {"annual": "annual report", "transcript": "earnings-call transcript", "presentation": "investor presentation",
+         "statements": "financial statements in the model"}
 # words that point at management's view of the years ahead (word, weight); a page needs a word of weight >= 2
 ASSUME_WORDS = (("guidance", 3), ("outlook", 3), ("order book", 3), ("going forward", 3), ("next year", 2),
                 ("capacity", 2), ("capex", 2), ("capital expenditure", 2), ("expansion", 2), ("margin", 2),
@@ -1324,7 +1335,9 @@ def peer_checks(reply, own, cands, segments=None):
 
 # ---------- asking the filings (6.4): rules find the pages (BM25), the LLM answers only from them, rules check ----------
 
-ASK_PAGES = 6  # ponytail: the 6 best pages, 8k characters each (~12k tokens); a question needing more is asked narrower
+ASK_PAGES = 6  # pages listed as search hits
+ASK_AI_PAGES, ASK_CHARS = 4, 12_000  # what one answer reads: the 4 best pages, 12k characters in all (~3.5k tokens, within
+# a free Groq tier's 8k tokens a minute); each page cut to the run of lines that holds most of the question's terms
 ASK_LEN = 900  # characters in an answer: four sentences or so
 BM25_K1, BM25_B = 1.5, 0.75
 _ASK_STOP = _STOP | set("how why the and for are was were has had does did its our you your any all can could should "
@@ -1333,7 +1346,8 @@ _ASK_STOP = _STOP | set("how why the and for are was were has had does did its o
 
 # ponytail: a hand-kept list of analyst synonyms, applied to the question only; not stemming or embeddings
 SYNONYMS = {"headcount": ("employee",), "workforce": ("employee",), "staff": ("employee",), "attrition": ("turnover",),
-            "tcv": ("deal", "order"), "capex": ("expenditure",), "guidance": ("outlook",)}
+            "tcv": ("deal", "order"), "capex": ("expenditure",), "guidance": ("outlook",), "sale": ("revenue",),
+            "topline": ("revenue",), "debt": ("borrowing",), "earning": ("profit",), "pat": ("profit",)}
 
 
 def question_terms(question):
@@ -1378,6 +1392,31 @@ def search_pages(docs, question, k=ASK_PAGES):
     return sorted(scored, key=lambda x: (-x[0], x[1], x[2]))[:k]
 
 
+def window(text, question, share):
+    """The part of a page worth sending: spaces collapsed, then (when still longer than `share` characters) the run of
+    whole lines that holds most of the question's terms. Quotes from it are on the full page too."""
+    text = re.sub(r"[ \t]+", " ", text)
+    if len(text) <= share:
+        return text
+    q = set(question_terms(question))
+    lines = text.splitlines(keepends=True)
+    hits = [len(q & set(terms(x))) for x in lines]
+    best, at, i, size, score = -1, 0, 0, 0, 0
+    for j, x in enumerate(lines):
+        size, score = size + len(x), score + hits[j]
+        while size > share and i < j:
+            size, score, i = size - len(lines[i]), score - hits[i], i + 1
+        if score > best:
+            best, at = score, i
+    out, size = [], 0
+    for x in lines[at:]:
+        if size + len(x) > share:
+            break
+        out.append(x)
+        size += len(x)
+    return "".join(out) or text[:share]
+
+
 def snippet(text, question, width=260):
     """The line of a page holding most of the question's terms, with its neighbours, cut to `width` characters."""
     q = set(question_terms(question))
@@ -1402,8 +1441,8 @@ def ask_prompt(name, question, pages, drivers=(), why=None):
             f"Pages from its filings (only these were read):\n{text}\n\n"
             "Answer from these pages only, in a sell-side analyst's register: at most four sentences, under 140 words, "
             "the direct answer first. Write every figure exactly as it is printed on a page you cite (same number, same "
-            "unit); don't convert or compute. Cite every page you rely on, each with a quote of 5 to 60 words copied "
-            "character for character from that page. If the pages don't answer the question, set \"answer\" to null "
+            "unit); don't convert or compute. Cite every page you rely on, each with a quote of 3 to 60 words copied "
+            "character for character from that page (from a table, the row's label and figures as printed; '...' may skip columns between them). If the pages don't answer the question, set \"answer\" to null "
             "and \"citations\" to []. Set \"complete\" to false when the pages answer only part of the question (say "
             "which part they don't), else true. Don't say whether to buy or sell." + drv + "\n"
             'Answer as a JSON object: {"answer": "...", "complete": true, "citations": [{"doc": "D1", "page": 12, '
@@ -1440,8 +1479,8 @@ def ask_checks(reply, docs, sent):
     answer, cites = (reply.get("answer") or "").strip(), reply.get("citations") or []
     bad_page = [f"{c['doc']} p.{c['page']}" for c in cites if c["page"] not in sent.get(c["doc"], [])]
     off = [f"{c['doc']} p.{c['page']}" for c in cites if c["page"] in sent.get(c["doc"], [])
-           and not on_page(c["quote"], docs[c["doc"]][c["page"] - 1])]
-    short = [f"{c['doc']} p.{c['page']}" for c in cites if len(norm(c["quote"]).split()) < MIN_QUOTE_WORDS]
+           and not on_page_parts(c["quote"], docs[c["doc"]][c["page"] - 1])]
+    short = [f"{c['doc']} p.{c['page']}" for c in cites if len(norm(c["quote"]).split()) < MIN_ASK_QUOTE_WORDS]
     cited = " ".join(t for c in cites if c["page"] in sent.get(c["doc"], []) for t in docs[c["doc"]][c["page"] - 1])
     bad = unmatched(answer, cited)
     w = wording_check(answer)
@@ -1452,7 +1491,7 @@ def ask_checks(reply, docs, sent):
         {"name": "Quotes are on the pages", "pass": not off and not short,
          "detail": "Every quote occurs on its page." if not off and not short
          else f"The quote for {', '.join(off[:3])} doesn't occur on that page." if off
-         else f"The quote for {', '.join(short[:3])} is under {MIN_QUOTE_WORDS} words."},
+         else f"The quote for {', '.join(short[:3])} is under {MIN_ASK_QUOTE_WORDS} words."},
         {"name": "Numbers on cited pages", "pass": not bad,
          "detail": "Every number in the answer is printed on a cited page." if not bad
          else f"{', '.join(bad[:4])} {'is' if len(bad) == 1 else 'are'} not printed on any cited page."},

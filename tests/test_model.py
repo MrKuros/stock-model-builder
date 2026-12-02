@@ -2503,7 +2503,10 @@ def ask_check(server, root, data):
         body = {"company": data["company"], "n": 5, "reports": [rep], "slug": "test-co", "question": "What capex is planned next year?"}
         post = lambda **k: client.post("/api/ask", json=dict(body, **k))  # noqa: E731
         listed = lambda: client.get("/api/answers/test-co").json()["answers"]  # noqa: E731
-        assert [post(**k).status_code for k in ({"reports": []}, {"slug": "../x"}, {"question": "?"})] == [422] * 3, [post(**k).text[:200] for k in ({"reports": []}, {"slug": "../x"}, {"question": "?"})]
+        assert [post(**k).status_code for k in ({"slug": "../x"}, {"question": "?"})] == [422] * 2, [post(**k).text[:200] for k in ({"slug": "../x"}, {"question": "?"})]
+        # no documents attached: the model's own statements still answer (one page per line item)
+        bare = post(reports=[]).json()
+        assert bare["hits"] and all(h["file"] == server.STATEMENTS_FILE for h in bare["hits"]), bare
         r = post().json()
         assert r["answer"] is None and "LLM_CMD" in r["message"] and r["hits"][0]["page"] == 3, r
         assert "Rs 450 crore" in r["hits"][0]["snippet"] and listed() == [], "keyword search only, nothing saved"

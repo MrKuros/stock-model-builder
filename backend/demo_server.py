@@ -568,6 +568,7 @@ def monte_carlo(req: server.MonteCarloRequest):
 
 
 app.post("/api/risk/parse")(server.risk_parse)
+app.post("/api/ask/statements")(server.ask_statements)
 app.post("/api/market/fetch")(server.market_fetch)
 app.post("/api/market/search")(server.market_search)
 

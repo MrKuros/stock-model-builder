@@ -239,7 +239,7 @@ class Report(BaseModel):
     file: str
     year: str
     pages: int
-    kind: Literal["annual", "transcript", "presentation"] = "annual"
+    kind: Literal["annual", "transcript", "presentation", "statements"] = "annual"  # statements: the model's own (statement_pages)
     model_config = ConfigDict(extra="allow")  # keep unknown keys from older saves instead of dropping them on save
 
 
@@ -1303,8 +1303,10 @@ def answer_pages(name, question, docs, picks, hits, drivers=()):
     """The model answers from the picked pages only; rules check every quote and number, with one retry fed what
     failed (a retry the service refuses keeps the first answer and its failed checks). docs {label: (Report, pages)},
     pages[n - 1] page n's texts; picks [(score, label, page)]. (entry without a proposal, reply, sent, ok)."""
+    picks = picks[:ai.ASK_AI_PAGES]
+    share = ai.ASK_CHARS // max(1, len(picks))
     sent = {lb: sorted(n for _, b, n in picks if b == lb) for lb in docs}
-    pages = [(lb, doc_title(docs[lb][0]), n, docs[lb][1][n - 1][0]) for _, lb, n in picks]
+    pages = [(lb, doc_title(docs[lb][0]), n, ai.window(docs[lb][1][n - 1][0], question, share)) for _, lb, n in picks]
     page_of = {lb: pages_ for lb, (_, pages_) in docs.items()}
     why, checks, rounds, reply = None, [], 0, None
     for rounds in (1, 2):
@@ -1341,17 +1343,110 @@ def answer_pages(name, question, docs, picks, hits, drivers=()):
     return entry, reply, sent, ok
 
 
+# ---------- the model's own statements as a document Ask the filings can read ----------
+
+STATEMENT_LINES = (
+    ("Profit and loss", (("revenue", "Revenue"), ("cogs", "Cost of goods sold"), ("ebitda", "EBITDA"), ("other_income", "Other income"),
+                         ("dep", "Depreciation"), ("interest", "Interest"), ("pbt", "Profit before tax"), ("tax", "Tax"),
+                         ("pat", "Net profit"), ("dividend", "Dividend"))),
+    ("Balance sheet", (("share_cap", "Share capital"), ("reserves", "Reserves"), ("borrowings", "Borrowings"), ("lease", "Lease liabilities"),
+                       ("payables", "Trade payables"), ("other_liab", "Other liabilities"), ("total_liab", "Total liabilities"),
+                       ("net_block", "Net block"), ("cwip", "Capital work in progress"), ("investments", "Investments"),
+                       ("receivables", "Receivables"), ("inventory", "Inventory"), ("other_ca", "Other assets"), ("cash", "Cash and bank"),
+                       ("total_assets", "Total assets"))),
+    ("Cash flow", (("cfo", "Cash from operating activities"), ("cfi", "Cash from investing activities"),
+                   ("cff", "Cash from financing activities"), ("capex", "Capital expenditure"))),
+)
+STATEMENTS_FILE = "Financial statements in the model"
+
+
+def _num(v):
+    return "n/a" if v is None else model._inr(v, 0 if abs(v) >= 100 or float(v).is_integer() else 2)
+
+
+def _pct(v):
+    return "n/a" if v is None else f"{v * 100:.1f}%"
+
+
+def statement_pages(co, filings=(), notes=None):
+    """The company's reported statements as plain-text pages, one line item a page (revenue, borrowings, ROE, a quarter's
+    sales...) with one short sentence per year, newest first. Search then picks just the items asked about, each fits
+    whole in what is sent, and any quote the AI copies is a line of its page."""
+    bank = co.get("kind") == "lender"
+    hist = co["hist"] if bank else upgraded(co, filings, notes)["hist"]
+    ys = model.labels(co["dates"])
+    name, pages = co["name"], []
+
+    def page(section, label, vals, f=_num, when=None):
+        lines = [f"{label} was {f(v)} in {y}." for y, v in reversed(list(zip(when or ys, vals))) if v is not None]
+        if lines:
+            unit = "" if f is not _num else ", Rs crore"
+            pages.append("\n".join([f"{section}: {label}. {name}{unit}."] + lines))
+
+    if bank:  # lender lines differ by template: every numeric line under its own key
+        for k in [k for k in hist[-1] if isinstance(hist[-1][k], (int, float)) and not isinstance(hist[-1][k], bool)]:
+            page("Statements", k.replace("_", " ").capitalize(), [h.get(k) for h in hist])
+    else:
+        for title, lines in STATEMENT_LINES:
+            for k, lb in lines:
+                page(title, lb, [h.get(k) for h in hist])
+        r = model.ratios(hist)
+        ret = [model.returns(h, hist[i - 1] if i else None) for i, h in enumerate(hist)]
+        x = lambda v: "n/a" if v is None else f"{v:.2f}x"  # noqa: E731
+        for lb, vals, f in (("Revenue growth", [v["growth"] for v in r], _pct), ("EBITDA margin", [v["ebitda_margin"] for v in r], _pct),
+                            ("Net profit margin", [model._div(h["pat"], h["revenue"]) for h in hist], _pct),
+                            ("Tax rate", [v["tax_rate"] for v in r], _pct), ("Dividend payout", [v["payout"] for v in r], _pct),
+                            ("Receivable days", [v["dso"] for v in r], lambda v: f"{v:.0f} days"),
+                            ("Inventory days", [v["dio"] for v in r], lambda v: f"{v:.0f} days"),
+                            ("Return on equity (ROE)", [v["roe"] for v in ret], _pct),
+                            ("Return on capital employed (ROCE)", [v["roce"] for v in ret], _pct),
+                            ("Net debt / EBITDA", [v["nd_ebitda"] for v in ret], x), ("Interest cover", [v["int_cover"] for v in ret], x)):
+            page("Ratios", lb, vals, f)
+    q = co.get("quarters")
+    if q and q.get("dates"):
+        qs = [f"the quarter ended {d:%b %Y}" if hasattr(d, "strftime") else f"the quarter ended {str(d)[:7]}" for d in q["dates"]]
+        names = {v: k for k, v in model.QUARTERS.items()}
+        for k, vals in q["rows"].items():
+            page("Quarterly results", names.get(k, k), vals, when=qs)
+    return pages
+
+
+def statements_report(co, filings=(), notes=None):
+    """statement_pages() as a Report: its id is a hash of the text, so the same statements are one document."""
+    pages = statement_pages(co, filings, notes)
+    rid = hashlib.sha1("\n\f".join(pages).encode()).hexdigest()[:12]
+    return Report(id=rid, file=STATEMENTS_FILE, year=model.labels(co["dates"])[-1], pages=len(pages), kind="statements"), pages
+
+
+class StatementsRequest(BaseModel):
+    company: Company
+    filings: list[Filing] = []
+    notes: dict = {}
+
+
+def ask_statements(req: StatementsRequest):
+    """The hosted site's browser keeps its own documents; it asks for the statements' pages here and searches them
+    with its PDFs."""
+    r, pages = statements_report(req.company.model_dump(), [f.model_dump() for f in req.filings], req.notes)
+    return {"report": r.model_dump(), "pages": pages}
+
+
+app.post("/api/ask/statements")(ask_statements)
+
+
 @app.post("/api/ask")
 def ask(req: AskRequest):
     """Rules pick the pages that best match the question (ai.search_pages over every attached document); with LLM_CMD
     the model answers from those pages only, and rules check every quote and number (one retry with what failed).
     The answer is saved under the company (models/_answers) and never changes a number; a guided driver figure comes
     back as a proposal for the Forecast review. Without LLM_CMD, or search_only: the matching pages only."""
-    if not req.reports:
-        raise HTTPException(422, "No documents attached yet. Attach an annual report, call transcript or presentation on Documents.")
     question = " ".join(req.question.split())
     docs, gone = {}, []
-    for i, r in enumerate(req.reports):
+    # the model's own statements are always a source, saved like an attached report so citations open their page
+    st, st_pages = statements_report(req.company.model_dump(), [f.model_dump() for f in req.filings], req.notes)
+    (MODELS / REPORTS).mkdir(parents=True, exist_ok=True)
+    _write(MODELS / REPORTS / f"{st.id}.json", json.dumps({"file": st.file, "pages": [[t, t] for t in st_pages]}).encode())
+    for i, r in enumerate([*req.reports, st]):
         try:
             docs[f"D{i + 1}"] = (r, report_pages(r))
         except HTTPException:  # its text isn't on this machine any more: ask the rest

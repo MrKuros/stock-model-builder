@@ -101,27 +101,60 @@ def compact(text, limit=MAX_PAGE_CHARS):
     return re.sub(r"[ \t]+", " ", text).strip()[:limit]
 
 
+FALLBACK = os.environ.get("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b")  # tried when the main model is rate-limited
+RETRY_WAIT = 15  # seconds: wait this long at most for the free tier to free up, inside one request
+
+
+def _retry_after(e):
+    """Seconds the service asks to wait before retrying (Retry-After), or None."""
+    for h in ("retry-after", "x-ratelimit-reset-tokens"):  # "7", or Groq's "34.44s" / "1m2s"
+        m = re.fullmatch(r"(?:(\d+)m)?([\d.]+)s?", str(getattr(e, "headers", {}).get(h) or "").strip())
+        if m:
+            return int(m.group(1) or 0) * 60 + float(m.group(2))
+    return None
+
+
 def chat(messages, key=None, model=None, max_tokens=3000, json_mode=False,
          too_long="This request is too long for the AI service. Ask a narrower question."):
     """One Groq chat completion; the reply's text. RuntimeError with a message for the user."""
     key = key or os.environ.get("GROQ_API_KEY")
     if not key:
         raise RuntimeError("AI is not configured on this site.")
-    payload = {"model": model or MODEL, "temperature": 0, "max_completion_tokens": max_tokens,
-               "reasoning_effort": "low", "messages": messages}
-    if json_mode:
-        payload["response_format"] = {"type": "json_object"}
-    req = urllib.request.Request(API, json.dumps(payload).encode(), {"Authorization": f"Bearer {key}",
-                                 "Content-Type": "application/json", "User-Agent": "stock-model-builder"})
-    try:
+    def request(m):
+        payload = {"model": m, "temperature": 0, "max_completion_tokens": max_tokens, "reasoning_effort": "low", "messages": messages}
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        return urllib.request.Request(API, json.dumps(payload).encode(), {"Authorization": f"Bearer {key}",
+                                      "Content-Type": "application/json", "User-Agent": "stock-model-builder"})
+
+    def call(m):
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-                reply = json.load(r)
+            with urllib.request.urlopen(request(m), timeout=TIMEOUT) as r:
+                return json.load(r)
         except urllib.error.HTTPError as e:
             if e.code not in (400, 500, 502, 503):  # 400: the model's JSON failed the service's own check; retry once
                 raise
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-                reply = json.load(r)
+            with urllib.request.urlopen(request(m), timeout=TIMEOUT) as r:
+                return json.load(r)
+
+    first = model or MODEL
+    try:
+        try:
+            reply = call(first)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or not FALLBACK or FALLBACK == first:
+                raise
+            # the free tier limits each model separately: the smaller model first, then one wait the service names
+            try:
+                reply = call(FALLBACK)
+            except urllib.error.HTTPError as e2:
+                if e2.code != 429:
+                    raise
+                wait = _retry_after(e2) or _retry_after(e)
+                if wait is None or wait > RETRY_WAIT:
+                    raise
+                time.sleep(wait)
+                reply = call(first)
     except urllib.error.HTTPError as e:
         if e.code == 429:
             raise RuntimeError("The AI service is busy (free-tier limit). Wait a minute and try again.") from None

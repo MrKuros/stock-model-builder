@@ -216,11 +216,35 @@ async function upload(form: FormData, progress?: (message: string) => void, sign
   return response({ id, file: existing.file, year, kind, pages: existing.pages.length, ocrPages: existing.ocrPages ?? [], lowConfidencePages: existing.lowConfidencePages ?? [], unreadablePages: existing.unreadablePages ?? [], skippedScanPages: existing.skippedScanPages ?? [] })
 }
 
-const terms = (text: string) => [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].filter(t => t.length > 2 && !['the', 'and', 'does', 'what', 'which', 'from', 'with', 'have', 'that', 'this', 'are', 'for'].includes(t))
-type Body = { reports?: Report[]; question?: string; search_only?: boolean; slug?: string; company?: { name?: string } }
+// the local app's search rules (backend/ai.py terms, question_terms): stop words out, a plural's s dropped, analyst synonyms
+const STOP = new Set(('that this with from their them they have been will would which what when while there than into over under about more less also only just ' +
+  'such some most much very each other ours year years how why the and for are was were has had does did its our you your any all can could should ' +
+  "company management what's give tell said says").split(' '))
+const SYNONYMS: Record<string, string[]> = { headcount: ['employee'], workforce: ['employee'], staff: ['employee'], attrition: ['turnover'], tcv: ['deal', 'order'],
+  capex: ['expenditure'], guidance: ['outlook'], sale: ['revenue'], topline: ['revenue'], debt: ['borrowing'], earning: ['profit'], pat: ['profit'] }
+const pageWords = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+(?:[&-][\p{L}\p{N}]+)*/gu) ?? [])
+  .filter(w => !STOP.has(w) && (w.length >= 3 || /^\d+$/.test(w))).map(w => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
+const terms = (text: string) => { const t = [...new Set(pageWords(text))]; return [...new Set([...t, ...t.flatMap(w => SYNONYMS[w] ?? [])])] }
+type Body = { reports?: Report[]; question?: string; search_only?: boolean; slug?: string; company?: { name?: string }; filings?: unknown[]; notes?: Record<string, unknown> }
 // ponytail: the page text one AI answer reads (demo_server.ASK_CHARS), split evenly over the best pages and centred
 // on the first matching word; a question needing more of a page is asked narrower.
-const ASK_CHARS = 12_000
+const ASK_CHARS = 12_000, ASK_AI_PAGES = 4 // backend/ai.py ASK_CHARS, ASK_AI_PAGES
+/** backend/ai.py window(): spaces collapsed, then the run of whole lines holding most of the question's terms. */
+function window(raw: string, q: string[], share: number) {
+  const text = raw.replace(/[ \t]+/g, ' ')
+  if (text.length <= share) return text
+  const want = new Set(q), lines = text.split(/(?<=\n)/)
+  const hits = lines.map(l => pageWords(l).filter(w => want.has(w)).length)
+  let best = -1, at = 0, i = 0, size = 0, score = 0
+  lines.forEach((l, j) => {
+    size += l.length; score += hits[j]
+    while (size > share && i < j) { size -= lines[i].length; score -= hits[i]; i++ }
+    if (score > best) { best = score; at = i }
+  })
+  let out = ''
+  for (const l of lines.slice(at)) { if (out.length + l.length > share) break; out += l }
+  return out || text.slice(0, share)
+}
 async function search(body: Body, fallbackFetch?: typeof fetch, signal?: AbortSignal | null) {
   const words = terms(body.question ?? '')
   if (!words.length) return response({ hits: [], answer: null, missing: [], message: 'Enter a few specific words to search, such as capex, guidance or operating margin.' })
@@ -228,7 +252,19 @@ async function search(body: Body, fallbackFetch?: typeof fetch, signal?: AbortSi
   for (const report of body.reports ?? []) {
     const stored = await read<StoredReport>('reports', report.id)
     if (!stored) { missing.push(report.file); continue }
-    stored.pages.forEach((text, i) => all.push({ report, text, page: i + 1, tokens: text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [] }))
+    stored.pages.forEach((text, i) => all.push({ report, text, page: i + 1, tokens: pageWords(text) }))
+  }
+  // the model's own statements are always a source: the API writes them as pages, kept here like an attached PDF's
+  if (fallbackFetch && body.company) {
+    try {
+      const r = await fallbackFetch('/api/ask/statements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+        body: JSON.stringify({ company: body.company, filings: body.filings ?? [], notes: body.notes ?? {} }) })
+      if (r.ok) {
+        const st = await r.json() as { report: Report; pages: string[] }
+        await put('reports', { id: st.report.id, file: st.report.file, pages: st.pages, layoutVersion: LAYOUT_VERSION } satisfies StoredReport)
+        st.pages.forEach((text, i) => all.push({ report: st.report, text, page: i + 1, tokens: pageWords(text) }))
+      }
+    } catch (error) { if ((error as Error).name === 'AbortError') throw error } // documents alone still answer
   }
   const average = all.reduce((n, p) => n + p.tokens.length, 0) / (all.length || 1)
   const frequencies = words.map(word => all.filter(p => p.tokens.includes(word)).length)
@@ -251,12 +287,9 @@ async function search(body: Body, fallbackFetch?: typeof fetch, signal?: AbortSi
   if (body.search_only || !fallbackFetch || !body.slug) return response({ hits, answer: null, missing, message: pagesOnly })
   // AI answer: the best pages' text goes to the stateless API, which answers from it only and checks every quote
   // and number by rules; the answer is kept in this browser like the page text.
-  const share = Math.floor(ASK_CHARS / ranked.length)
-  const pages = ranked.map(({ p, first }) => {
-    const from = Math.max(0, Math.min(first - Math.floor(share / 4), p.text.length - share))
-    return { report: p.report.id, page: p.page, text: p.text.slice(from, from + share) }
-  })
-  const reports = [...new Map(ranked.map(({ p }) => [p.report.id, p.report])).values()]
+  const best = ranked.slice(0, ASK_AI_PAGES), share = Math.floor(ASK_CHARS / best.length)
+  const pages = best.map(({ p }) => ({ report: p.report.id, page: p.page, text: window(p.text, words, share) }))
+  const reports = [...new Map(best.map(({ p }) => [p.report.id, p.report])).values()]
   let why = 'the AI service did not respond.'
   try {
     const result = await fallbackFetch('/api/ask/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,

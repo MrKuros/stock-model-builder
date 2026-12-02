@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 with patch.dict("os.environ", {"DEMO_ORIGINS": "https://friend.example"}):
     from backend import demo_server
+from backend import ai
 from backend import model
 from backend import server
 from tests.test_model import bank_company, fake_export, fake_xbrl
@@ -412,6 +413,27 @@ class DemoTests(unittest.TestCase):
             for _ in range(19):  # 20 in ten minutes, the first included; invalid requests never reach the limit
                 self.assertEqual(self.client.post("/api/market/quotes", json={"symbols": ["TCS"]}).status_code, 200)
             self.assertEqual(self.client.post("/api/market/quotes", json={"symbols": ["TCS"]}).status_code, 429)
+
+    def test_statements_are_a_searchable_source_for_ask(self):
+        """The model's own statements come back as one short page per line item, one sentence per year, newest first,
+        so search finds the item asked about and a quote is a line of its page; quotes may skip table columns."""
+        body = request_for(self.client.get("/api/sample").json())
+        r = self.client.post("/api/ask/statements", json={"company": body["company"]})
+        self.assertEqual(r.status_code, 200, r.text[:300])
+        got = r.json()
+        self.assertRegex(got["report"]["id"], r"^[0-9a-f]{12}$")
+        self.assertEqual(got["report"]["pages"], len(got["pages"]))
+        revenue = next(t for t in got["pages"] if t.startswith("Profit and loss: Revenue."))
+        self.assertEqual(revenue.splitlines()[1], "Revenue was 2,773 in FY2025.")
+        self.assertTrue(any(t.startswith("Ratios: Return on equity (ROE).") for t in got["pages"]))
+        self.assertTrue(any(t.startswith("Quarterly results: Net profit.") for t in got["pages"]))
+        pages = [(t, t) for t in got["pages"]]
+        best = [n for _, _, n in ai.search_pages([("D1", pages)], "What were sales and net profit in the latest quarter?")][:2]
+        self.assertEqual({got["pages"][n - 1].split(".")[0] for n in best}, {"Quarterly results: Sales", "Quarterly results: Net profit"})
+        self.assertTrue(ai.on_page_parts("Trade receivables ... 395.38", ["Trade receivables 12 395.38 400.21"]))
+        self.assertFalse(ai.on_page_parts("Trade receivables ... 999.99", ["Trade receivables 12 395.38 400.21"]))
+        text = "\n".join([f"Filler line {i} about nothing in particular." for i in range(400)] + ["Borrowings were 340.73 crore."])
+        self.assertIn("Borrowings were 340.73", ai.window(text, "What are the borrowings?", 2000))
 
     def test_ask_answer_runs_the_local_rule_checks_on_sent_pages(self):
         report = {"id": "a1b2c3d4e5f6", "file": "AR.pdf", "year": "FY2025", "pages": 40, "kind": "annual"}

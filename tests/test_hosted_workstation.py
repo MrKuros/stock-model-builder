@@ -119,7 +119,7 @@ def check_notebook_and_documents(browser, url, slug, report, public=False):
         wait_for('AI answer with a citation in the panel', lambda: browser.script(
             "const c = document.querySelector('.ask-dock .ask-card'); return !!c && c.textContent.includes('Answered from the filings') && c.textContent.includes('rule checks passed') && !!c.querySelector('.ask-cites button.link')"), seconds=30)
         browser.click('.ask-dock .ask-cites button.link')
-        wait_for('cited page opens from browser storage, quote marked', lambda: browser.script('return document.querySelector("dialog[open] pre.page-text mark")?.innerText.includes("revenue growth")'))
+        wait_for('cited page opens from browser storage, quote marked', lambda: browser.script('return !!document.querySelector("dialog[open] pre.page-text mark")?.innerText.toLowerCase().includes("revenue growth")'))
         browser.click('dialog[open] .sheet-h button')
         wait_for('answer kept in this browser', lambda: api(browser, f'/api/answers/{slug}').get('body', {}).get('answers', [{}])[0].get('status') == 'answered')
     browser.navigate(f'{url}/c/{slug}/ask')
@@ -127,7 +127,8 @@ def check_notebook_and_documents(browser, url, slug, report, public=False):
     browser.keys('.ask-form input[type=text]', 'revenue growth')
     browser.script("[...document.querySelectorAll('.ask-form button')].find(b => ['Search pages', 'Keyword search only'].includes(b.textContent.trim())).click()")
     wait_for('original PDF source hit', lambda: browser.script('return document.querySelector(".ask-hits")?.innerText.includes("revenue growth")'))
-    browser.click('.ask-hits button.link')
+    # the model's statements rank beside the PDF; open the PDF's own hit
+    browser.script("[...document.querySelectorAll('.ask-hits li')].find(li => !li.innerText.includes('financial statements')).querySelector('button.link').click()")
     wait_for('PDF original page text', lambda: browser.script('return document.querySelector("pre.page-text")?.innerText.includes("capex expansion")'))
     browser.click('dialog[open] .sheet-h button')
     print('OK: manual notebook save/reload; browser PDF worker → extraction → durable reference → keyword search → AI answer (offline service) with a checked citation → original page')
