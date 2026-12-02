@@ -142,6 +142,12 @@ class Workbooks(unittest.TestCase):
         self.assertEqual(len(co["hist"]), 10)
         self.assertIsNotNone(co.get("quarters"))
 
+    def test_the_company_is_named_by_a_title_cell(self):
+        wb = openpyxl.Workbook()
+        sheet(wb.active, "Statement of Profit and Loss of Test Industries Ltd (Rs crore)", YEARS_AE, PL)
+        sheet(wb.create_sheet("Balance Sheet"), "Balance Sheet", YEARS_AE, BS)
+        self.assertEqual(read(wb, name="test-model-v3")["name"], "Test Industries Ltd")
+
     def test_a_missing_usual_line_is_said(self):
         wb = openpyxl.Workbook()
         sheet(wb.active, "Income Statement", YEARS_AE, PL)

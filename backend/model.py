@@ -191,6 +191,7 @@ def parse_export(file, name=None):
         return co
     name = next((r[1] for r in ws.iter_rows(max_row=5, values_only=True)
                  if isinstance(r[0], str) and r[0].strip().upper() == "COMPANY NAME"), None) or name or "Company"
+    name = " ".join(str(name).split())
     s = _sections(ws)
     pl, bs = _by_date(s.get("pl"), PL, "PROFIT & LOSS"), _by_date(s.get("bs"), BS, "BALANCE SHEET")
     cf = _by_date(s.get("cf"), CF, "CASH FLOW", blank=None) if s.get("cf") else {}
