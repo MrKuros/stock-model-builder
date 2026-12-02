@@ -565,7 +565,8 @@ class ModelRequest(BaseModel):
         ex = {s: model.expand(sc[s], n) for s in model.SCENARIOS}
         v = (lender.valuation(out, co["hist"], self.valuation.model_dump(), co["market"], inputs=ex, note=True)
              if self.lender else
-             model.valuation(out, co["hist"], self.valuation.model_dump(), ex["base"], co["market"], inputs=ex, note=True))
+             model.valuation(out, co["hist"], self.valuation.model_dump(), ex["base"], co["market"], inputs=ex, note=True,
+                             ttm_now=model.ttm_after(co)))
         try:  # extreme but finite inputs (shares 1e-320, rates 1e308) can overflow; JSON can't carry inf/NaN
             json.dumps(v, allow_nan=False)
         except ValueError:
@@ -2102,6 +2103,31 @@ def market_search(req: MarketSearchRequest):
         return {"results": [], "error": str(e)}
 
 
+QUOTES_MAX = 50  # one coverage page's tickers in one call
+
+
+class QuotesRequest(BaseModel):
+    symbols: list[Annotated[str, Field(pattern=r"^[A-Z0-9&-]{1,20}(\.(NS|BO))?$")]] = Field(min_length=1, max_length=QUOTES_MAX)
+
+
+def _yahoo_quote(raw):
+    try:
+        q = yahoo.quote(yahoo.symbol(raw))
+        return {"symbol": raw, "price": q["price"], "as_of": q["as_of"], "error": None}
+    except Exception as e:  # noqa: BLE001  one odd answer never fails the batch
+        why = str(e) if isinstance(e, yahoo.Unavailable) else "Yahoo's answer for this ticker couldn't be read."
+        return {"symbol": raw, "price": None, "as_of": None, "error": why}
+
+
+def market_quotes(req: QuotesRequest):
+    """The last price of each ticker from Yahoo Finance (yahoo.quote), for the coverage list's CMPs. A ticker Yahoo
+    can't price carries its own error; the rest still come back. `at` is when this check ran."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as pool:
+        rows = list(pool.map(_yahoo_quote, dict.fromkeys(req.symbols)))
+    return {"quotes": rows, "at": datetime.now().astimezone().isoformat(timespec="seconds")}
+
+
 class TickerPeersRequest(BaseModel):
     symbols: list[str] = Field(min_length=1, max_length=12)
 
@@ -2210,6 +2236,7 @@ app.post("/api/montecarlo")(monte_carlo)
 app.post("/api/risk/parse")(risk_parse)
 app.post("/api/market/fetch")(market_fetch)
 app.post("/api/market/search")(market_search)
+app.post("/api/market/quotes")(market_quotes)
 app.post("/api/peers/yahoo")(peers_yahoo)
 app.post("/api/peers/similar")(peers_similar)
 app.post("/api/risk/portfolio")(risk_portfolio)

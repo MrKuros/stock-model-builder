@@ -272,6 +272,13 @@ def ttm(q, back=0):
                                          for k, v in q["rows"].items()}}
 
 
+def ttm_after(co):
+    """ttm() of the company's quarters when it ends after the last reported year end, else None (it would only
+    repeat that year). What valuation()'s "ttm" multiples use."""
+    t = ttm(co.get("quarters"))
+    return t if t and t["end"] > co["dates"][-1] else None
+
+
 def _pos(v):
     """A positive finite number, else None (formulas without a cached value come back as None)."""
     try:
@@ -1944,14 +1951,15 @@ def _no_equity(ev, equity, rows=(), last=None):
     return out
 
 
-def valuation(projs, hist, val, base, market, inputs=None, note=False):
+def valuation(projs, hist, val, base, market, inputs=None, note=False, ttm_now=None):
     """DCF (free cash flow to firm) of each scenario, discounted from the last reported year end.
     projs: {scenario: project() rows}; val: VALUATION-shaped inputs; base: the base scenario's per-year inputs
     (expand()), for the default cost of debt and the WACC tax rate; market: the company's market data.
     inputs: {scenario: expand()} adds "grid_gm" per scenario (re-runs project() 25 times each) and
     "implied_growth" (reverse DCF, about 50 more runs each), for the scenarios it names. note=True (with inputs
     for base) adds "note": the base case's drivers_impact, breakevens and growth_scale (about 130 more runs). "multiples": P/E, EV/EBITDA and P/B at each reported
-    year end; per scenario at today's price and at its value per share (see _multiples()).
+    year end; per scenario at today's price and at its value per share (see _multiples()). ttm_now: a ttm() result
+    (ttm_after()) adds "ttm": P/E, EV/EBITDA, EV/Sales at today's price on the last four quarters (_ttm_multiples()).
     Mirrors the Valuation sheet in to_excel()."""
     v, last = {**VALUATION, **(val or {})}, hist[-1]
     b = base_row(last)  # the bridge and the weights without a business that left (move_out); history multiples stay as reported
@@ -2029,6 +2037,7 @@ def valuation(projs, hist, val, base, market, inputs=None, note=False):
             "error": error, "warnings": warnings, "nci": nci,
             "borrowings": d, "lease": last.get("lease") or 0.0, "cash": last["cash"], "investments": last["investments"],
             "multiples": _hist_multiples(hist, market, shares, nci),
+            "ttm": _ttm_multiples(price * shares if price and shares else None, last, ttm_now, nci),
             "steps": {"wacc": GRID_WACC, "g": GRID_G, "growth": GRID_GROWTH, "margin": GRID_MARGIN,
                       "implied": IMPLIED_RANGE}, "scenarios": out}
 
@@ -2052,6 +2061,24 @@ def _multiples(mcap, ev_net, r, nci=0.0):
     return {"pe": mcap / r["pat"] if r["pat"] > 0 else None,
             "ev_ebitda": ev / r["ebitda"] if ev is not None and ev > 0 and r["ebitda"] > 0 else None,
             "pb": mcap / book if book > 0 else None}
+
+
+def _ttm_multiples(mcap, last, t, nci):
+    """P/E, EV/EBITDA, EV/Sales of market cap `mcap` on the trailing twelve months t (ttm()), as NSE and Screener
+    quote them; None without t. Net profit is the quarters' attributable profit (the same line as the annual pat);
+    EBITDA = profit before tax + interest + depreciation - other income, the annual rule; EV grosses up for
+    minorities (nci) like _multiples(), with net debt at the last reported balance sheet. All as reported: a business
+    moved out of the last year (move_out) is still in the quarters, so the bridge is the reported one, not
+    base_row()'s, and "moved_out" says so. NM (None) as in _multiples()."""
+    if not t:
+        return None
+    x = t["values"]
+    parts = [x.get(k) for k in ("pbt", "interest", "depreciation", "other_income")]
+    ebitda = None if None in parts else parts[0] + parts[1] + parts[2] - parts[3]
+    m = _sales_and_ntm(mcap, _debt(last) - last["cash"] - last["investments"], last,
+                       {"pat": x.get("net_profit"), "ebitda": ebitda, "revenue": x.get("sales")}, nci)
+    return {"end": t["end"].date().isoformat(), "pe": m["ntm_pe"], "ev_ebitda": m["ntm_ev_ebitda"],
+            "ev_sales": m["ntm_ev_sales"], "moved_out": last.get("revenue_out") is not None}
 
 
 def _hist_multiples(hist, market, shares, nci=0.0):
@@ -2523,7 +2550,7 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
     def head(title):
         nonlocal r
         r += 2
-        for j in range(max(n, nh, 7) + 1):
+        for j in range(max(n, nh, 8) + 1):
             vs.cell(r, 1 + j).fill = head_fill
         vs.cell(r, 1, title).font = Font(bold=True)
 
@@ -2666,6 +2693,9 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
         book = f'{x("share_cap")}+{x("reserves")}'
         num, den = {"pe": (cap, x("pat")), "ev_ebitda": (f"({cap}/(1-{ref['nci']})+{net})", x("ebitda")),
                     "pb": (cap, book)}[k]
+        return frac(cap, num, den)
+
+    def frac(cap, num, den):
         return f'=IFERROR(IF(AND(ISNUMBER({cap}),{cap}>0,{den}>0,{num}>0),{num}/({den}),""),"")'
 
     for key, label, fmt, f in (
@@ -2690,11 +2720,20 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
     nxt, last_y = years[0], hl[-1]
     head("MULTIPLES CROSS-CHECK: HISTORY vs TODAY'S PRICE vs DCF VALUE (scenario in Model!B3)")
     ex_out = " ex moved-out business" if "ebitda" in less else ""
+    t = val.get("ttm")  # valuation()'s TTM multiples: today's price on the Quarters sheet's TTM column, as reported
     heads = ("History median", "History low", "History high", f"Price, {last_y}{ex_out}", f"Price, {nxt}",
-             f"Value, {last_y}{ex_out}", f"Value, {nxt}")
+             f"Value, {last_y}{ex_out}", f"Value, {nxt}",
+             *([f"Price, TTM {datetime.fromisoformat(t['end']):%b %Y}" + (" as reported" if t["moved_out"] else "")]
+               if t else []))
     for i, h in enumerate(heads):
         vs.cell(r, 2 + i, h).font = Font(bold=True)
     net = f"{ref['borrowings']}-{ref['cash']}-{ref['investments']}"
+    if t:
+        tc = get_column_letter(2 + len(co["quarters"]["dates"]))
+        q_ttm = lambda k: f"Quarters!${tc}${Q_TOP + 1 + [key for _, key in Q_LAYOUT].index(k)}"  # noqa: E731
+        ebitda_q = f"({q_ttm('pbt')}+{q_ttm('interest')}+{q_ttm('depreciation')}-{q_ttm('other_income')})"
+        net_r = "+".join(model_at(k, nh - 1) for k in ("borrowings", "lease")) + "".join(
+            f"-{model_at(k, nh - 1)}" for k in ("cash", "investments"))  # the reported balance sheet, as the quarters
     cap_p = f'IF(AND(ISNUMBER({ref["price"]}),ISNUMBER({ref["shares"]})),{ref["price"]}*{ref["shares"]},"")'
     cap_v = f'IFERROR({ref["per_share"]}*{ref["shares"]},"")'
     for k, label in MULTIPLE_LABELS:
@@ -2703,6 +2742,9 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
         vs.cell(r, 1, label.split(" (")[0])
         cells = [f'=IF(COUNT({span_h})=0,"",{fn}({span_h}))' for fn in ("MEDIAN", "MIN", "MAX")]
         cells += [mult(cap, net, k, j, True) for cap in (cap_p, cap_v) for j in (nh - 1, nh)]
+        if t:  # P/B has no TTM: book equity is a year-end figure
+            cells.append({"pe": frac(cap_p, cap_p, q_ttm("net_profit")),
+                          "ev_ebitda": frac(cap_p, f"({cap_p}/(1-{ref['nci']})+{net_r})", ebitda_q)}.get(k))
         for i, x in enumerate(cells):
             vs.cell(r, 2 + i, x).number_format = xf
 
@@ -2715,6 +2757,7 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
 Q_LAYOUT = [("Sales", "sales"), ("Expenses", "expenses"), ("Operating profit (EBITDA)", "op_profit"),
             ("Operating margin", "opm"), ("Other income", "other_income"), ("Depreciation", "depreciation"),
             ("Interest", "interest"), ("Profit before tax", "pbt"), ("Tax", "tax"), ("Net profit", "net_profit")]
+Q_TOP = 3  # the Quarters sheet's header row; Q_LAYOUT's rows follow it (the Valuation sheet's TTM multiples use them)
 
 
 def _quarters_sheet(wb, q, formats):
@@ -2724,7 +2767,7 @@ def _quarters_sheet(wb, q, formats):
     qs["A1"] = ("Quarterly results as reported, Rs crore (Excel export). Operating profit = profit before tax + "
                 "interest + depreciation - other income. TTM = sum of the last four quarters.")
     qs["A1"].font = Font(italic=True, color="808080")
-    top, nq, t = 3, len(q["dates"]), ttm(q)
+    top, nq, t = Q_TOP, len(q["dates"]), ttm(q)
     heads = [f"{d:%b %Y}" for d in q["dates"]] + ([f"TTM {t['end']:%b %Y}"] if t else [])
     qs.cell(top, 1, "Rs crore").font = Font(bold=True)
     for j, h in enumerate(heads):
@@ -3160,7 +3203,7 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None, d
     ws.freeze_panes = ws.cell(top + 1, 2)
     ex = {s: expand(scenarios[s], n) for s in SCENARIOS}
     projs = {s: project(co["hist"], ex[s], n) for s in SCENARIOS}
-    v = valuation(projs, co["hist"], val, ex["base"], co.get("market"), inputs=ex)
+    v = valuation(projs, co["hist"], val, ex["base"], co.get("market"), inputs=ex, ttm_now=ttm_after(co))
     # the bridge's base year: less the moved-out business's assets and debt, and its EBITDA for the last-year multiples
     _valuation_sheet(wb, co, n, v, src, lambda k, j: f"{get_column_letter(2 + j)}{rows[k]}", headers[nh:],
                      formats, head_fill, {**adj("Model!"), **({"ebitda": f"Model!${base_col}${out_row + 1}"} if moved else {})})

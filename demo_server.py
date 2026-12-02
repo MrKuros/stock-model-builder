@@ -570,6 +570,15 @@ def monte_carlo(req: server.MonteCarloRequest):
 app.post("/api/risk/parse")(server.risk_parse)
 app.post("/api/market/fetch")(server.market_fetch)
 app.post("/api/market/search")(server.market_search)
+
+
+@app.post("/api/market/quotes")
+def market_quotes(req: server.QuotesRequest, request: Request):
+    if not pdf_ai.allow("quotes:" + _client(request), limit=int(os.environ.get("QUOTES_LIMIT", "20"))):
+        raise HTTPException(429, "Too many price refreshes from this connection. Wait a few minutes and try again.")
+    return server.market_quotes(req)
+
+
 app.post("/api/peers/yahoo")(server.peers_yahoo)
 app.post("/api/merger/target/yahoo")(server.merger_target_yahoo)
 app.post("/api/peers/similar")(server.peers_similar)

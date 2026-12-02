@@ -166,7 +166,7 @@ function Row({ m, hist, versions, onDelete }: { m: ModelSummary; hist?: Paramete
   const slug = slugOf(m.id)
   const v = m.values
   const g = gap(m.price, v?.base)
-  const state = `${m.symbol || 'Uploaded statements'} · ${m.reviewed_at ? 'Reviewed' : 'Review pending'}`
+  const state = `${m.symbol || m.ticker || 'Uploaded statements'} · ${m.reviewed_at ? 'Reviewed' : 'Review pending'}`
   const signs = m.flags ?? 0
   return (
     <li className="cov-row">
@@ -217,7 +217,7 @@ function assumes(m: ModelSummary): ReactNode {
 
 /** Where CMP came from when it isn't the one saved in the model. */
 function PriceNote({ m }: { m: ModelSummary }) {
-  if (!m.symbol) return null
+  if (!m.symbol && !m.ticker) return null
   if (!m.price_live) return <span className="small muted">CMP as saved, {ago(m.price_at)}</span>
   const moved = m.price_saved && m.price != null ? m.price / m.price_saved - 1 : null
   return moved != null && Math.abs(moved) >= 0.005

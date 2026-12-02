@@ -385,6 +385,34 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(self.client.post("/api/import/extract", json=body).status_code, 429)
         self.assertEqual(self.client.post("/api/import/extract", json={"pages": [{"page": 1, "text": "x"}] * 7}).status_code, 422)
 
+    def test_market_quotes_batch_validates_caps_and_keeps_per_symbol_errors(self):
+        import yahoo
+
+        def quote(sym):
+            if sym == "GONE.NS":
+                raise yahoo.Unavailable("Yahoo doesn't know that ticker.")
+            if sym == "ODD.NS":
+                raise KeyError("meta")
+            return {"symbol": sym, "name": sym, "price": 123.5, "as_of": "2026-12-01"}
+        with patch("yahoo.quote", side_effect=quote) as q, patch.dict("pdf_ai._calls", clear=True):
+            r = self.client.post("/api/market/quotes", json={"symbols": ["TCS.NS", "GONE", "ODD", "500325.BO", "TCS.NS"]})
+            self.assertEqual(r.status_code, 200, r.text)
+            d = r.json()
+            self.assertEqual([x["symbol"] for x in d["quotes"]], ["TCS.NS", "GONE", "ODD", "500325.BO"], "deduplicated, in order, as sent")
+            self.assertEqual(d["quotes"][0], {"symbol": "TCS.NS", "price": 123.5, "as_of": "2026-12-01", "error": None})
+            self.assertEqual(d["quotes"][1]["price"], None)
+            self.assertIn("doesn't know", d["quotes"][1]["error"])
+            self.assertIn("couldn't be read", d["quotes"][2]["error"])
+            self.assertEqual(d["quotes"][3]["price"], 123.5)
+            self.assertIn("T", d["at"])
+            self.assertEqual(sorted(c.args[0] for c in q.call_args_list), ["500325.BO", "GONE.NS", "ODD.NS", "TCS.NS"])
+            for bad in ({"symbols": []}, {"symbols": ["tcs.ns"]}, {"symbols": ["^NSEI"]}, {"symbols": ["TCS.NYSE"]},
+                        {"symbols": ["A/B"]}, {"symbols": [f"S{i}" for i in range(server.QUOTES_MAX + 1)]}, {}):
+                self.assertEqual(self.client.post("/api/market/quotes", json=bad).status_code, 422, bad)
+            for _ in range(19):  # 20 in ten minutes, the first included; invalid requests never reach the limit
+                self.assertEqual(self.client.post("/api/market/quotes", json={"symbols": ["TCS"]}).status_code, 200)
+            self.assertEqual(self.client.post("/api/market/quotes", json={"symbols": ["TCS"]}).status_code, 429)
+
     def test_ask_answer_runs_the_local_rule_checks_on_sent_pages(self):
         report = {"id": "a1b2c3d4e5f6", "file": "AR.pdf", "year": "FY2025", "pages": 40, "kind": "annual"}
         text = "Outlook\nManagement guides revenue growth of 15% for the coming year, led by new capacity.\n"

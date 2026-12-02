@@ -116,6 +116,9 @@ export interface Valuation {
   lease?: number; cash: number; investments: number; scenarios: Record<Scenario, ScenarioValue>
   /** Each reported year end's multiples (year-end price), with their median, low and high. Missing on an old server. */
   multiples?: { hist: Record<Multiple, (number | null)[]>; median: Multiples; min: Multiples; max: Multiples }
+  /** At CMP on the last four quarters ending `end` (model._ttm_multiples), as reported; null without a TTM after the
+   * last reported year. moved_out: the last year leaves a business out, the TTM still has it. Missing on an old server. */
+  ttm?: { end: string; pe: number | null; ev_ebitda: number | null; ev_sales: number | null; moved_out: boolean } | null
   /** The research note's numbers for the base case (model.valuation note=True); null with a WACC error. */
   note?: NoteNumbers | null
   /** Missing on a server not yet restarted after an update; the panel then hides the grids. */
@@ -364,6 +367,7 @@ export interface ModelSummary {
   price?: number | null; values?: Record<Scenario, number | null>; implied?: number | null; growth?: number
   why?: string | null; flags?: number; reviewed_at?: string | null
   symbol?: string | null // NSE symbol when it was added by ticker
+  ticker?: string | null // hosted demo: the Yahoo ticker Refresh prices quotes (the market feed's, or the listing's)
   new_results?: string[] | null // 5.3: years reported since you last marked it reviewed
   // 5.4: price is today's NSE price from the cache when there is one (values recomputed at it), price_saved the model's own
   price_saved?: number | null; price_at?: string | null; price_live?: boolean; results_to?: string

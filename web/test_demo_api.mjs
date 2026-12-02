@@ -12,7 +12,7 @@ try {
   writeFileSync(join(out, 'demo-api.js'), ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)
   writeFileSync(join(out, 'demo-documents.js'), 'exports.handleDemoDocumentRequest = async () => null; exports.removeDemoReports = async () => {}\n')
   const records = new Map(), calls = []
-  let quota = false
+  let quota = false, quoteDown = false
   globalThis.localStorage = { getItem: k => records.get(k) ?? null, setItem: (k, v) => { if (quota) throw new DOMException('Full', 'QuotaExceededError'); records.set(k, v) } }
   globalThis.location = { origin: 'https://analysis.example', href: 'https://analysis.example/' }
   globalThis.document = { addEventListener() {} }
@@ -26,7 +26,12 @@ try {
     if (path === '/api/project') {
       const body = input instanceof Request ? await input.clone().json() : JSON.parse(init.body)
       if (body.company.name === 'Broken assumptions') return Response.json({ detail: 'Extreme inputs' }, { status: 422 })
-      return Response.json(projection)
+      return Response.json({ ...projection, valuation: { ...projection.valuation, price: body.valuation?.price ?? 10 } })
+    }
+    if (path === '/api/market/quotes') {
+      if (quoteDown) return Response.json({ detail: 'Too many price refreshes' }, { status: 429 })
+      const body = input instanceof Request ? await input.clone().json() : JSON.parse(init.body)
+      return Response.json({ quotes: body.symbols.map(s => s === 'TICK.NS' ? { symbol: s, price: 12.5, as_of: '2026-12-01', error: null } : { symbol: s, price: null, as_of: null, error: 'Yahoo doesn’t know that ticker.' }), at: '2026-12-02T10:00:00+05:30' })
     }
     if (path === '/api/company') { const body = input instanceof Request ? await input.clone().json() : JSON.parse(init.body); return Response.json({ ...parsed, company: body.company }) }
     if (path === '/api/parse') return Response.json(parsed)
@@ -101,8 +106,31 @@ try {
   assert.equal((await fetch(`/api/models/${failedSaved.id}`)).status, 200, 'Invalid forecast must still open for assumption repair')
   const repeatUpload = await (await fetch('/api/parse', { method: 'POST', body: new FormData() })).json()
   assert.deepEqual(repeatUpload.restated.carry.notes, doc.notes, 'Re-import must carry saved evidence')
+  // Refresh prices: a ticker model's coverage row reprices at the stored quote; the saved model and its versions don't change.
+  const tick = await (await fetch('/api/models', json({ ...doc, company: { ...company, name: 'Ticker Ltd' }, valuation: { price: 10 }, deals: { market: { symbol: 'TICK.NS' } } }))).json()
+  const row = async () => (await (await fetch('/api/models')).json()).find(m => m.id === tick.id)
+  const before = await row()
+  assert.equal(before.ticker, 'TICK.NS'); assert.equal(before.price_live, false); assert.equal(before.price, 10)
+  assert.equal((await row()).ticker, 'TICK.NS')
+  assert.equal(list[0].ticker, null, 'An upload has no ticker to quote')
+  const saved = JSON.stringify(JSON.parse([...records.values()][0]).models)
+  quoteDown = true
+  assert.equal((await fetch('/api/market/quotes', json({ symbols: ['TICK.NS'] }))).status, 429, 'A refused refresh passes through')
+  quoteDown = false
+  assert.equal((await row()).price_live, false, 'and stores nothing')
+  quota = true
+  assert.equal((await fetch('/api/market/quotes', json({ symbols: ['TICK.NS'] }))).status, 507, 'Unstorable prices say so')
+  quota = false
+  const quotes = await (await fetch('/api/market/quotes', json({ symbols: ['TICK.NS', 'GONE.NS'] }))).json()
+  assert.deepEqual(quotes.quotes.map(q => q.price), [12.5, null])
+  const live = await row()
+  assert.equal(live.price, 12.5, 'Coverage values the company at the refreshed price')
+  assert.equal(live.price_live, true); assert.equal(live.price_saved, 10); assert.equal(live.price_at, '2026-12-02T10:00:00+05:30')
+  assert.equal(JSON.stringify(JSON.parse([...records.values()][0]).models), saved, 'No model is saved or versioned for a price')
+  assert.equal((await (await fetch(`/api/models/${tick.id}`)).json()).doc.valuation.price, 10, 'Opening the model reads its saved CMP')
+  assert.equal(JSON.parse([...records.values()][0]).prices['GONE.NS'], undefined, 'A failed ticker stores nothing')
   const key = [...records.keys()][0]; records.set(key, '{broken')
   assert.equal((await fetch('/api/models')).status, 409)
   assert.equal(records.get(key), '{broken', 'Never silently reset corrupt browser data')
-  console.log('OK: isolated browser library, versions, cached coverage, Request bodies, quota safety, portfolio mathematics, atomic CSV and unavailable-service errors')
+  console.log('OK: isolated browser library, versions, cached coverage, Request bodies, quota safety, portfolio mathematics, atomic CSV, unavailable-service errors and refreshed coverage prices')
 } finally { rmSync(out, { recursive: true, force: true }) }

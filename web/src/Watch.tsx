@@ -1,21 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, clock, rs, type ModelSummary, type Watched, type WatchList } from './lib'
+import { api, clock, postJson, rs, type ModelSummary, type Watched, type WatchList } from './lib'
 import { ago, streamFetch } from './Fetch'
 import { Menu } from './Shell'
 import { EmptyState } from './ui/EmptyState'
 
 const FRESH = 15 * 60_000 // a price this recent isn't asked for again (the server's cache says the same)
+const DEMO = import.meta.env.VITE_DEMO === '1'
+type Quotes = { quotes: { symbol: string; price: number | null; error: string | null }[]; at: string }
 
 /** The coverage page's price line: when NSE's prices were checked, Refresh, progress with Stop, and what happens when
  * NSE can't be reached (the last prices kept stay on screen). Opening the page refreshes prices older than 15 minutes
- * by itself; nothing here changes a saved model or calls the AI. */
+ * by itself; nothing here changes a saved model or calls the AI. The hosted demo has no exchange connection: it asks
+ * Yahoo Finance for the tickers of models that have one, and the browser keeps those prices for this list only. */
 export function Prices({ models, watch, onDone }: { models: ModelSummary[]; watch: Pick<Watched, 'at'>[]; onDone: () => void }) {
   const [state, setState] = useState<'idle' | 'running' | 'done' | 'stopped' | 'offline'>('idle')
   const [step, setStep] = useState<string | null>(null)
   const [missed, setMissed] = useState<string[]>([])
   const [checked, setChecked] = useState(0)
   const ctl = useRef<AbortController | null>(null)
-  const times = [...models.filter(m => m.symbol).map(m => m.price_live ? m.price_at : null), ...watch.map(w => w.at)]
+  const tickers = [...new Set(models.map(m => m.ticker).filter((t): t is string => !!t))]
+  const times = DEMO ? models.filter(m => m.ticker).map(m => m.price_live ? m.price_at : null)
+    : [...models.filter(m => m.symbol).map(m => m.price_live ? m.price_at : null), ...watch.map(w => w.at)]
+  const src = DEMO ? 'Yahoo' : 'NSE'
   const oldest = times.filter((t): t is string => !!t).sort()[0] ?? null
   const stale = times.some(t => t == null || Date.now() - new Date(t).getTime() > FRESH)
   const run = () => {
@@ -23,6 +29,16 @@ export function Prices({ models, watch, onDone }: { models: ModelSummary[]; watc
     ctl.current?.abort()
     ctl.current = c
     setState('running'); setStep(null); setMissed([])
+    if (DEMO) {
+      // ponytail: the endpoint takes 50 tickers; past that the rest keep their saved CMP until batched
+      api<Quotes>('/api/market/quotes', postJson({ symbols: tickers.slice(0, 50) }, c.signal))
+        .then(r => {
+          const miss = r.quotes.filter(q => q.price == null).map(q => q.symbol)
+          setMissed(miss); setChecked(r.quotes.length - miss.length); setState(miss.length ? 'offline' : 'done'); onDone()
+        })
+        .catch(e => { if ((e as Error).name !== 'AbortError') { setStep((e as Error).message); setState('offline') } })
+      return
+    }
     const miss: string[] = []
     let stopped = false, n = 0
     streamFetch<{ step?: string; failed?: { symbol: string; text: string }; error?: string; done?: true; stopped?: boolean; checked?: number }>({}, c.signal, e => {
@@ -34,15 +50,16 @@ export function Prices({ models, watch, onDone }: { models: ModelSummary[]; watc
       .then(() => { setChecked(n); setState(stopped ? 'offline' : 'done'); onDone() })
       .catch(e => { if ((e as Error).name !== 'AbortError') { setStep((e as Error).message); setState('offline') } })
   }
-  useEffect(() => { if (times.length && stale && import.meta.env.VITE_DEMO !== '1') run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // once per visit, as soon as the list has a priced company (it can first arrive without, while it reloads)
+  const tried = useRef(false)
+  useEffect(() => { if (!tried.current && times.length && stale) { tried.current = true; run() } }, [times.length, stale]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => ctl.current?.abort(), [])
-  // The hosted demo has no exchange connection: prices are the CMPs entered in each model.
-  if (!times.length || import.meta.env.VITE_DEMO === '1') return null
+  if (!times.length) return null
   const running = state === 'running'
   return (
     <div className="prices" aria-busy={running}>
       <span className="small">{oldest
-        ? <>NSE prices as of <b className="num">{clock(oldest)}</b> ({ago(oldest)})</>
+        ? <>{src} prices as of <b className="num">{clock(oldest)}</b> ({ago(oldest)})</>
         : 'Prices not checked yet'}</span>
       {running
         ? <><span className="small muted" role="status">{step ?? 'Fetching prices…'}</span>
@@ -52,8 +69,12 @@ export function Prices({ models, watch, onDone }: { models: ModelSummary[]; watc
         ? `Updated ${checked} price${checked > 1 ? 's' : ''}.`
         : `Prices under 15 minutes old; NSE not polled again${oldest ? `. Try after ${clock(new Date(new Date(oldest).getTime() + FRESH).toISOString())}` : ''}.`}</span>}
       {state === 'stopped' && <span className="small muted" role="status">Stopped. Prices fetched so far are shown; the rest are the last cached.</span>}
-      {state === 'offline' && <span className="small warn" role="status">Couldn’t reach NSE{missed.length ? ` for ${missed.join(', ')}` : ''}.
-        Showing last cached prices{oldest ? `, from ${clock(oldest)}` : ''}. Try again in a minute.</span>}
+      {state === 'offline' && (DEMO
+        ? <span className="small warn" role="status">{missed.length ? `No Yahoo price for ${missed.join(', ')}${checked ? `; updated the other ${checked}` : ''}.` : step}
+          {' '}Rows without a new price show the last one kept, or the CMP saved in the model.</span>
+        : <span className="small warn" role="status">Couldn’t reach NSE{missed.length ? ` for ${missed.join(', ')}` : ''}.
+        Showing last cached prices{oldest ? `, from ${clock(oldest)}` : ''}. Try again in a minute.</span>)}
+      {DEMO && <span className="small muted">Updates this list only; an open model keeps its saved CMP until you fetch prices on its Market risk page.</span>}
     </div>
   )
 }

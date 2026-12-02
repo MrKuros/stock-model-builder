@@ -73,6 +73,8 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
   const cells = grids ? [...sa!.grid.flat(), ...sa!.grid_gm.flat()].filter((x): x is number => x != null) : []
   const peerMed = doc.peers?.approved_at ? proj?.peers?.median ?? null : null
   const m = sa?.multiples
+  const ttm = v?.ttm ?? null
+  const ttmTo = ttm && `TTM to ${new Date(ttm.end).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })}`
   const tv = sa?.tv_share
   const warnings = (v as (Valuation & { warnings?: string[] }) | null)?.warnings ?? []
   const valued = v && !v.error && shown != null && v.shares != null
@@ -151,17 +153,21 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
 
           {valued && m && <section className="blk" id="yardsticks" aria-labelledby="yard-h">
             <h2 id="yard-h">Multiples</h2>
-            <TableWrap title="Implied multiples" units={`last reported year ${fy(asOf)} · x`}>
+            <TableWrap title="Implied multiples" units={ttm ? "x" : `last reported year ${fy(asOf)} · x`}>
               <table className="deal-table">
-                <thead><tr><th scope="col">Multiple</th><th scope="col">At CMP</th><th scope="col" className="ours">At {NAMES[active].toLowerCase()} FV</th><th scope="col">Peer median</th></tr></thead>
+                <thead><tr><th scope="col">Multiple</th><th scope="col">At CMP{ttm && <>, {fy(asOf)}</>}</th>{ttm && <th scope="col">At CMP, {ttmTo}</th>}<th scope="col" className="ours">At {NAMES[active].toLowerCase()} FV</th><th scope="col">Peer median</th></tr></thead>
                 <tbody>{MULTS.map(([key]) => (
-                  <tr key={key}><th scope="row"><T k={key} /></th><td className="mkt">{xm(m.price_last[key], price != null)}</td><td className="ours">{xm(m.value_last[key])}</td>
+                  <tr key={key}><th scope="row"><T k={key} /></th><td className="mkt">{xm(m.price_last[key], price != null)}</td>
+                    {ttm && <td className="mkt">{key === 'pb' ? '–' : xm(ttm[key], price != null)}</td>}<td className="ours">{xm(m.value_last[key])}</td>
                     <td>{peerMed ? xm(peerMed[key], false) : '–'}</td></tr>))}</tbody>
               </table>
             </TableWrap>
             <p className="small">{peerMed && m.price_last.pe != null && peerMed.pe != null
               ? <>{name} trades at a {m.price_last.pe < peerMed.pe ? 'discount' : 'premium'} to the peer median on P/E ({fmt(m.price_last.pe, 'x')} vs {fmt(peerMed.pe, 'x')}); on DCF, CMP is {k === 'dear' ? 'above the bull case' : k === 'cheap' ? 'below the bear case' : k === 'fix' ? 'not comparable to a full range (bear or bull case has no value)' : 'within the bear–bull range'}. </>
               : <>No peer set yet, so no peer median. </>}
+              {ttm && <>{ttmTo}: the last four reported quarters' net profit and EBITDA, with net debt at the {fy(asOf)} balance sheet
+                {ttm.moved_out && <>, as reported: it still includes the business the {fy(asOf)} columns leave out</>}
+                {ttm.ev_sales != null && <>; EV/Sales {fmt(ttm.ev_sales, 'x')}</>}. </>}
               <a className="go" href={href('peers')}>{peerMed ? 'Peers & trading comps' : 'Choose peers'}</a></p>
             {v.multiples && next && <details className="fold"><summary>Historical multiples (own range)</summary>
               <Multiples v={v} active={active} asOf={asOf} next={next} /></details>}

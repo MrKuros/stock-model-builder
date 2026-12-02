@@ -116,6 +116,13 @@ class Parity(unittest.TestCase):
         for i, b in enumerate(("price_last", "price_next", "value_last", "value_next")):
             want = v["scenarios"][model.SCENARIOS[wb["Model"]["B3"].value - 1]]["multiples"][b]["ev_ebitda"]
             self.assertAlmostEqual(vs.cell(rows["EV/EBITDA"], 5 + i).value, want, places=9, msg=b)
+        # TTM at today's price stays as reported (the quarters still hold the business moved out), so it says so
+        t = v["ttm"]
+        self.assertTrue(t["moved_out"] and t["pe"] and t["ev_ebitda"], t)
+        self.assertEqual(vs.cell(rows["P/E"] - 1, 9).value, "Price, TTM Dec 2025 as reported")
+        for label, k in (("P/E", "pe"), ("EV/EBITDA", "ev_ebitda")):
+            self.assertAlmostEqual(vs.cell(rows[label], 9).value, t[k], places=9, msg=label)
+        self.assertIn(vs.cell(rows["P/B"], 9).value, (None, ""))
 
     def test_blank_parts_left_out(self):
         """An "Add a part" row never filled in doesn't reach the sheet; with nothing filled there is no sheet."""

@@ -8,6 +8,7 @@ import { T } from './Term'
 import { useHref } from './route'
 import { dealsOf } from './Deals'
 import { MarketFeed } from './MarketFeed'
+import { PriceChart } from './ui/PriceChart'
 import { api, fmt, postJson, type ModelDoc, type Parsed, type PriceSeries, type Projection } from './lib'
 
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
@@ -75,6 +76,11 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
             <p className="kpi"><span className="label">Worst fall</span><b className="sm">{pc(ok.max_drawdown)}</b><span className="small">{ok.drawdown_from} to {ok.drawdown_to}</span></p>
             <p className="kpi"><span className="label">1-day <T k="var" />, 95%</span><b className="sm">{pc(ok.var95)}</b><span className="small">historical</span></p>
           </div>
+          <section className="blk" aria-labelledby="rk-p-h">
+            <h2 id="rk-p-h">Share price against fair value</h2>
+            <PriceChart prices={d.prices} marks={v ? [{ name: 'Bear', at: v.scenarios.bear.per_share }, { name: 'Base', at: v.scenarios.base.per_share, base: true },
+              { name: 'Bull', at: v.scenarios.bull.per_share }] : []} />
+          </section>
           <section className="blk" aria-labelledby="rk-s-h">
             <h2 id="rk-s-h">Return and risk</h2>
             <TableWrap className="narrow" label="Return and risk" units={`${ok.from} to ${ok.to}, ${ok.days} days`}>

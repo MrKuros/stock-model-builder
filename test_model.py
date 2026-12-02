@@ -325,7 +325,9 @@ def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
         assert ws["B3"].value == i + 1 and ws["C3"].value == s.title(), (ws["B3"].value, ws["C3"].value)
         for j, c in enumerate(projs[s]):  # incl. the per-year driver cells picked by CHOOSE
             _same(ws, rows, 2 + len(co["hist"]) + j, {**c, **{k: v[j] for k, v in ex[s].items()}}, (s, j))
-        _same_valuation(ws.parent["Valuation"], model.valuation(projs, co["hist"], None, ex["base"], co["market"], ex), s)
+        vt = model.valuation(projs, co["hist"], None, ex["base"], co["market"], ex, ttm_now=model.ttm_after(co))
+        assert vt["ttm"] and vt["ttm"]["pe"], vt["ttm"]  # the TTM column is checked below
+        _same_valuation(ws.parent["Valuation"], vt, s)
         _same_quarters(ws.parent["Quarters"], co["quarters"])
     # a company built from filings exports the same live formulas; with peers, a Peers sheet of values beside them
     peer_t = model.peer_table(dict(peer_t["own"], metrics=model.peer_metrics(filed["hist"], 1650.0, 5.0)), peer_t["peers"])
@@ -428,6 +430,22 @@ def quarters_check(tmp, co):
     assert model.ttm(q, 7) is None, "fewer than four quarters left: no TTM"
     gap = {"dates": q["dates"][:6] + q["dates"][7:], "rows": {k: v[:6] + v[7:] for k, v in r.items()}}
     assert model.ttm(gap) is None and model.ttm(gap, 3) is not None, "a missing quarter breaks the run of four"
+    # TTM multiples at today's price: P/E on the quarters' net profit, EV/EBITDA on the annual EBITDA rule, EV/Sales
+    last, e, cap = co["hist"][-1], t["values"], 1600.0 * 5
+    ev = cap / 0.9 + model._debt(last) - last["cash"] - last["investments"]
+    m = model._ttm_multiples(cap, last, model.ttm_after(co), 0.1)
+    assert m["end"] == "2025-12-31" and not m["moved_out"], m
+    assert abs(m["pe"] - cap / e["net_profit"]) < 1e-9 and abs(m["ev_sales"] - ev / e["sales"]) < 1e-9, m
+    assert abs(m["ev_ebitda"] - ev / (e["pbt"] + e["interest"] + e["depreciation"] - e["other_income"])) < 1e-9, m
+    assert model._ttm_multiples(cap, {**last, "revenue_out": 1.0}, t, 0.0)["moved_out"]
+    # none: quarters not consecutive, or ending on the last year end (it would repeat that year)
+    assert model.ttm_after({**co, "quarters": gap}) is None and model._ttm_multiples(cap, last, None, 0.0) is None
+    assert model.ttm_after({**co, "quarters": {"dates": q["dates"][:7], "rows": {k: v[:7] for k, v in r.items()}}}) is None
+    # NM: a loss (profit and EBITDA <= 0) or no market cap
+    loss = {**t, "values": {**e, "net_profit": -1.0, "pbt": e["other_income"] - e["interest"] - e["depreciation"] - 1}}
+    m = model._ttm_multiples(cap, last, loss, 0.0)
+    assert m["pe"] is None and m["ev_ebitda"] is None and m["ev_sales"] is not None, m
+    assert set(model._ttm_multiples(None, last, t, 0.0).values()) == {"2025-12-31", None, False}
     # the four quarters up to the last year end add up to about its annual Sales (the synthetic file is built so)
     assert abs(sum(r["sales"][3:7]) / co["hist"][-1]["revenue"] - 1) < 0.01
     # quarterly tracking: 9M FY2026 (Jun-Dec 2025) against the base case's FY2026E, seasonal by last year's same quarters
@@ -2938,6 +2956,8 @@ def _same_valuation(vs, v, s):
         want = [mu["median"][k], mu["min"][k], mu["max"][k],
                 *(sv["multiples"][b][k] for b in ("price_last", "price_next", "value_last", "value_next"))]
         cells += [(at[label.split(" (")[0]], 2 + i, x) for i, x in enumerate(want)]
+        if v.get("ttm"):  # today's price on the Quarters sheet's TTM column; P/B has none
+            cells.append((at[label.split(" (")[0]], 9, v["ttm"].get(k)))
     note = vs.cell(at["Equity (market cap; book equity if no price)"], 3).value  # valuation()'s warnings, live
     assert bool(note) == bool(v["warnings"]) and (not note or "debt only" in note), (note, v["warnings"])
     for r, c, want in cells:

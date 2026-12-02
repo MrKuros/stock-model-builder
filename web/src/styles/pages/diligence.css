@@ -128,3 +128,24 @@ ul.passed li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseli
 .feed > .field-hint, .feed > .small { margin: 0; }
 /* Piotroski F-score: each test prints its own ✓ / ✗ (B6) */
 .fscore { list-style: none; padding-left: 0; }
+
+/* Market risk: share price chart */
+.pchart-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 8px; }
+.pchart-top .chips { margin: 0; }
+.pchart-top .key2 { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.pchart-top .key2 i { display: inline-block; width: 14px; height: 0; vertical-align: middle; margin-right: 6px; border-top: 2px solid; }
+.pchart-top .k-px { border-color: var(--market); }
+.pchart-top .k-nifty { border-color: var(--ink-3); border-top-style: dashed; }
+.pchart-top .k-fv { border-color: var(--ours); }
+.pchart-box { width: 100%; overflow: hidden; }
+.pchart svg { display: block; touch-action: pan-y; }
+.pchart .grid { stroke: var(--rule); }
+.pchart .tx { font: 500 var(--fs-11) var(--num); fill: var(--ink-3); }
+.pchart .px { fill: none; stroke: var(--market); stroke-width: 1.6; stroke-linejoin: round; }
+.pchart .nifty { fill: none; stroke: var(--ink-3); stroke-width: 1.1; stroke-dasharray: 4 3; }
+.pchart .fv line { stroke: var(--ours); stroke-width: 1; stroke-dasharray: 5 4; }
+.pchart .fv.base line { stroke-width: 1.6; stroke-dasharray: none; }
+.pchart .fv-t { font: 600 var(--fs-11) var(--num); fill: var(--ours); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
+.pchart .hov line { stroke: var(--ink-2); stroke-width: 1; }
+.pchart .hov circle { fill: var(--market); stroke: var(--panel); stroke-width: 2; }
+.pchart-read { margin: 4px 0 0; min-height: 1.4em; }

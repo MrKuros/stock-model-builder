@@ -6,9 +6,12 @@ import { handleDemoDocumentRequest, removeDemoReports } from './demo-documents'
 const KEY = 'stock-model-builder:browser-library:v1'
 const MODEL_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*\/\d{4}-\d{2}-\d{2}(?:-\d{4})?$/
 const SYMBOL = /^[A-Z0-9&-]{1,20}$/
+const TICKER = /^[A-Z0-9&-]{1,20}(\.(NS|BO))?$/
 const SCENARIOS = ['base', 'bear', 'bull'] as const
 const OFFLINE = 'Live exchange access is not configured on this shared site. Upload an Excel financials export instead. Your uploaded models and calculations still work.'
-type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[] }
+type Live = { price: number; at: string }
+// prices: the last Yahoo quote per ticker from Refresh prices on Coverage; it reprices the list, never a saved model
+type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[]; prices?: Record<string, Live> }
 type Detail = { parsed: Parsed; projection: Projection; summary: Summary }
 type Summary = ModelSummary & { lender: boolean; multiples: Multiples }
 const cache = new Map<string, { raw: string; result: Promise<Detail> }>()
@@ -69,6 +72,13 @@ function latest(store = read()) {
   }
   return [...found.values()]
 }
+/** The Yahoo ticker a model's prices come from (Market risk's feed, else an exchange listing), as MarketFeed reads it. */
+export function tickerOf(doc: ModelDoc): string | null {
+  const s = doc.deals?.market?.symbol ?? doc.company.source
+  const t = typeof s === 'string' ? s : !s || s.exchange === 'Uploaded statements' || !s.symbol ? null
+    : s.exchange === 'BSE' ? `${s.bse_code ?? s.symbol}.BO` : `${s.symbol}.NS`
+  return t && TICKER.test(t) ? t : null
+}
 /** Actual exchange symbols where known; otherwise local upload identifiers, never purported NSE identifiers. */
 export function browserCompanies(): { id: string; name: string; symbol: string }[] {
   return latest().map(([id, doc]) => ({ id, name: doc.company.name, symbol: localSymbol(id, doc) }))
@@ -82,8 +92,12 @@ async function checked<T>(fetcher: typeof fetch, path: string, body: unknown, si
   }
   return result.json() as Promise<T>
 }
-async function detail(id: string, doc: ModelDoc, fetcher: typeof fetch): Promise<Detail> {
-  const raw = JSON.stringify(doc)
+async function detail(id: string, saved: ModelDoc, fetcher: typeof fetch, prices?: Store['prices']): Promise<Detail> {
+  // A refreshed quote replaces the CMP for the coverage row only (the feed writes its fetched price as the CMP, so a
+  // ticker model's saved CMP is that fetch's price); opening the model still reads its saved CMP.
+  const ticker = tickerOf(saved), quote = ticker ? prices?.[ticker] : undefined, live = typeof quote?.price === 'number' ? quote : undefined
+  const doc = live ? { ...saved, valuation: { ...saved.valuation, price: live.price } } : saved
+  const raw = JSON.stringify([doc, live?.at]) // the quote's time too: a refresh at an unchanged price still marks the row live
   const kept = cache.get(id)
   if (kept?.raw === raw) return kept.result
   const result = (async () => {
@@ -105,8 +119,8 @@ async function detail(id: string, doc: ModelDoc, fetcher: typeof fetch): Promise
       price: value.price, values, implied: lender ? lv.implied_roe : value.scenarios.base.implied_growth,
       growth, flags: (parsed.forensic ?? []).filter(f => ['high', 'medium', 'low'].includes(f.severity)).length,
       reviewed_at: doc.reviewed_at, symbol: doc.company.source?.symbol || null,
-      price_saved: doc.company.market?.price ?? null, price_at: doc.company.source?.price_at ?? doc.saved_at,
-      price_live: false, sector: null, results_to: doc.company.dates.at(-1)?.slice(0, 10),
+      price_saved: saved.valuation?.price ?? doc.company.market?.price ?? null, price_at: live?.at ?? doc.company.source?.price_at ?? doc.saved_at,
+      price_live: !!live, ticker, sector: null, results_to: doc.company.dates.at(-1)?.slice(0, 10),
       new_results: record && (!doc.reviewed_at || doc.reviewed_at < record.recorded_at) ? record.new_years : null,
       quarter: q ? { year: q.year, quarter: q.quarter, period: q.period, status: q.status, ...Object.fromEntries(q.lines.map(x => [x.key, x.gap])) } as ModelSummary['quarter'] : null,
       ...(lender ? { implied_kind: 'roe' as const } : {}), lender,
@@ -120,17 +134,17 @@ async function detail(id: string, doc: ModelDoc, fetcher: typeof fetch): Promise
   return result
 }
 async function summaries(fetcher: typeof fetch): Promise<Summary[]> {
-  const entries = Object.entries(read().models).sort(([, a], [, b]) => (b.saved_at ?? '').localeCompare(a.saved_at ?? ''))
+  const store = read(), entries = Object.entries(store.models).sort(([, a], [, b]) => (b.saved_at ?? '').localeCompare(a.saved_at ?? ''))
   const rows: Summary[] = []
   // Avoid a large browser library creating a burst of hundreds of function calls.
   for (let i = 0; i < entries.length; i += 3) rows.push(...await Promise.all(entries.slice(i, i + 3).map(async ([id, doc]) => {
-    try { return (await detail(id, doc, fetcher)).summary }
+    try { return (await detail(id, doc, fetcher, store.prices)).summary }
     catch (error) {
       // Keep a failed model visible and recoverable; never let one bad assumption hide the library.
       return { id, company: doc.company?.name ?? 'Saved company', active: doc.active ?? 'base', n: doc.n, saved_at: doc.saved_at,
         year: doc.company?.dates?.at(-1) ? fiscal(doc.company.dates.at(-1)!) : '', revenue: null,
         price: doc.valuation?.price ?? doc.company?.market?.price ?? null, values: { base: null, bear: null, bull: null },
-        flags: 0, reviewed_at: doc.reviewed_at, symbol: doc.company?.source?.symbol || null, price_live: false,
+        flags: 0, reviewed_at: doc.reviewed_at, symbol: doc.company?.source?.symbol || null, price_live: false, ticker: doc.company ? tickerOf(doc) : null,
         lender: doc.company?.kind === 'lender', multiples: { pe: null, ev_ebitda: null, pb: null },
         why: `Calculation unavailable: ${(error as Error).message}` } as Summary
     }
@@ -262,6 +276,17 @@ export function installDemoApi() {
         return response({ ...parsed, ...enriched, restated: { id, saved_at: doc.saved_at, changes, carry } })
       }
       if (path === '/api/models' && method === 'GET') return response(await summaries(original))
+      if (path === '/api/market/quotes' && method === 'POST') {
+        const result = await original(req)
+        if (!result.ok) return result
+        const quotes = await result.json() as { quotes: { symbol: string; price: number | null }[]; at: string }
+        const data = read(), prices = { ...data.prices }
+        for (const q of quotes.quotes) if (q.price != null && q.price > 0) prices[q.symbol] = { price: q.price, at: quotes.at }
+        // ponytail: tickers of deleted models stay in prices; a few bytes each, prune if the library ever churns
+        try { write({ ...data, prices }) }
+        catch { throw new ApiError('Prices were fetched, but this browser could not store them (site storage is full or disabled).', 507) }
+        return response(quotes)
+      }
       if (path === '/api/models' && method === 'POST') {
         const doc = await body() as ModelDoc; validateDoc(doc)
         const data = read(), saved_at = new Date().toISOString(), day = saved_at.slice(0, 10)

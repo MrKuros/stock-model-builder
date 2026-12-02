@@ -232,6 +232,9 @@ def check_deals(browser, url, slug, public=False):
     browser.click_text('Use these prices')
     last = (day - timedelta(days=1)).strftime('%Y-%m-%d')  # the pasted prices' last day: not the fetched ones' result
     wait_for('market risk', lambda: browser.script("return new RegExp('to ' + arguments[0] + ': volatility .* a year, beta 1\\\\.\\\\d').test(document.querySelector('.p-head')?.innerText || '')", last))
+    # the price chart: the pasted closes, the rebased Nifty and the fair values, a period switch when there is more than a year
+    chart = wait_for('price chart', lambda: browser.script("const s = document.querySelector('.pchart svg[role=img]'); return s && s.querySelector('path.px') && s.querySelector('path.nifty') ? s.getAttribute('aria-label') : null"))
+    assert chart.startswith('Share price ') and ' Base Rs ' in chart and 'Nifty' in chart, chart
     browser.script("[...document.querySelectorAll('button')].find(b => /^Use beta/.test(b.textContent)).click()")
     wait_for('beta used in the WACC', lambda: 1.1 < ((current(browser, slug) or {}).get('valuation') or {}).get('beta', 1.0) < 1.5)
     open_page(browser, url, slug, 'montecarlo')
@@ -439,6 +442,11 @@ def main():
                     assert any(r['symbol'].startswith('UPLOAD-') for r in rows), rows
                     wait_for('ticker peer in the table', lambda: browser.script("return document.querySelector('#peers table')?.innerText.includes('Peerone Ltd')"))
                 check_deals(browser, url, slug, public=bool(public))
+                # Coverage refreshes the fed ticker's price from Yahoo by itself (never quoted yet, so stale)
+                browser.navigate(url + '/')
+                wait_for('Yahoo price refresh on Coverage', lambda: browser.script("return /Yahoo prices as of/.test(document.querySelector('.prices')?.innerText || '')"), seconds=40)
+                cov = next(r for r in api(browser, '/api/models')['body'] if r['id'].startswith(slug + '/'))
+                assert cov['ticker'].endswith('.NS') and cov['price_live'] and cov['price'] > 0, cov
                 holdings = api(browser, '/api/portfolio', {'holdings': [{'symbol': slug.upper()[:20], 'qty': 10, 'cost': 100}]})
                 assert holdings['status'] == 200, holdings
                 assert holdings['body']['total']['value'] is not None, holdings
