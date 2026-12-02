@@ -172,6 +172,7 @@ def check_deals(browser, url, slug, public=False):
     saved = wait_for('deals saved', lambda: ((current(browser, slug) or {}).get('deals') or {}).get('precedents'))
     assert [round(d['stake'], 2) if d['stake'] else d['stake'] for d in saved] == [0.51, 1.0] and saved[0]['premium'] == 0.25, saved
     open_page(browser, url, slug, 'football')
+    wait_for('market feed box', lambda: browser.script("return !!document.querySelector('#feed-sym')"))
     # prices, CMP and the 52-week range from the market feed (a fake Yahoo offline; the real one in public mode)
     browser.script("const i = document.querySelector('#feed-sym'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, arguments[0]); i.dispatchEvent(new Event('input', {bubbles: true}))", 'RELIANCE.NS' if public else 'TESTIND.NS')
     browser.click_text('Fetch prices')

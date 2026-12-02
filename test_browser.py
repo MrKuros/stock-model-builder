@@ -66,7 +66,8 @@ class Browser:
         req = urllib.request.Request(self.base + path, data=body, method=method,
                                      headers={"Content-Type": "application/json"})
         try:
-            with self.http.open(req, timeout=10) as response:
+            # a new session launches Chrome, slow on a cold CI runner; any other command answers in well under 10 s
+            with self.http.open(req, timeout=90 if path == "/session" else 10) as response:
                 value = json.load(response)["value"]
         except urllib.error.HTTPError as exc:
             raise RuntimeError(f"WebDriver {method} {path}: {exc.read().decode()}") from exc
