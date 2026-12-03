@@ -181,7 +181,7 @@ def main():
             try:
                 if not public:
                     code = ('import sys; from pathlib import Path; from backend import server,demo_server; import uvicorn; '
-                            'server.MODELS=Path(sys.argv[2]); '
+                            'server.MODELS=Path(sys.argv[2]); from backend import feeds; feeds._get=lambda *a: ([], None); '
                             "demo_server.app.mount('/',server.AppPages(directory=sys.argv[1],html=True),name='web'); "
                             "uvicorn.run(demo_server.app,host='127.0.0.1',port=int(sys.argv[3]))")
                     processes.append(subprocess.Popen([sys.executable, '-u', '-c', code, str(static), str(private), str(app_port)],

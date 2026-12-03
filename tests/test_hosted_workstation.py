@@ -312,7 +312,7 @@ def main():
                     # site never reads NSE's site data: SITE_API False, as demo_server sets it)
                     code = ("import sys; from pathlib import Path; from backend import server, demo_server, yahoo, sources; import uvicorn; from tests import test_hosted_workstation as t; "
                             "server.MODELS=Path(sys.argv[2]); yahoo._get=t.fake_yahoo; from backend import pdf_ai; pdf_ai.chat=t.fake_groq; "
-                            "sources.SITE_API=False; server._bhav_delivery=lambda *a, **k: None; "
+                            "sources.SITE_API=False; server._bhav_delivery=lambda *a, **k: None; from backend import feeds; feeds._get=lambda *a: ([], None); "
                             "demo_server.app.mount('/',server.AppPages(directory=sys.argv[1],html=True),name='web'); "
                             "uvicorn.run(demo_server.app,host='127.0.0.1',port=int(sys.argv[3]))")
                     processes.append(subprocess.Popen([sys.executable, '-u', '-c', code, str(static), str(private), str(app_port)],

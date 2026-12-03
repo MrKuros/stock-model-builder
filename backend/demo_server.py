@@ -35,6 +35,7 @@ from backend import sources
 server.MODELS = Path(os.environ.get("DEMO_DATA_DIR") or Path(tempfile.gettempdir()) / "stock-model-demo")
 # the public site reads published exchange files and feeds only, never an exchange website's data interface
 sources.SITE_API = False
+server.CACHE_HOME = Path(tempfile.gettempdir()) / "stock-model-cache"  # published files' cache, apart from any library
 
 MAX_UPLOAD = 4 * 1024 * 1024  # fits Vercel's standard request limit with multipart overhead
 MAX_BODY = MAX_UPLOAD + 128 * 1024

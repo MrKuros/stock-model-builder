@@ -2489,6 +2489,9 @@ def _bse_pick(got, years, quarters):
             pick[x["kind"]].append(x)
     return pick["annual"][:years], pick["quarter"][:quarters], "consolidated" if cons else "standalone"
 _clients, _clients_lock = {}, threading.Lock()
+# where the exchange and regulator clients keep their cache: the library folder locally; the hosted site sets its own
+# temporary folder (demo_server), so a visitor's request never writes where a library would live
+CACHE_HOME = None
 
 
 def nse(root=None):
@@ -2496,7 +2499,7 @@ def nse(root=None):
     root = root or MODELS
     with _clients_lock:  # two first requests at once must not make two clients (and twice the request rate)
         if root not in _clients:
-            _clients[root] = sources.Client(root / CACHE / "nse")
+            _clients[root] = sources.Client((CACHE_HOME or root) / CACHE / "nse")
         return _clients[root]
 
 
@@ -2506,7 +2509,7 @@ def bse(root=None):
     with _clients_lock:
         key = (root, "bse")
         if key not in _clients:
-            _clients[key] = sources.Client(root / CACHE / "bse", sources.BSE_HOSTS, sources.BSE_HOME, name="BSE",
+            _clients[key] = sources.Client((CACHE_HOME or root) / CACHE / "bse", sources.BSE_HOSTS, sources.BSE_HOME, name="BSE",
                                            api=sources.BSE_HEADERS)
         return _clients[key]
 
@@ -2517,7 +2520,7 @@ def regulators(root=None):
     with _clients_lock:
         key = (root, "regulators")
         if key not in _clients:
-            _clients[key] = sources.Client(root / CACHE / "regulators", feeds.REG_HOSTS, None, name="SEBI and RBI",
+            _clients[key] = sources.Client((CACHE_HOME or root) / CACHE / "regulators", feeds.REG_HOSTS, None, name="SEBI and RBI",
                                            api={"Accept": "application/rss+xml, application/xml, text/xml, */*"})
         return _clients[key]
 
