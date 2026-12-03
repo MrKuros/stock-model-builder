@@ -46,6 +46,24 @@ class NotFound(Offline):
     """The site answered 404: no such page or symbol. Trying again won't change it."""
 
 
+class NotPublished(Offline):
+    """The hosted site reads only what the exchanges publish for download or syndication (files, RSS / XML feeds),
+    never their websites' own data interfaces: their terms of use rule out automated collection. The message says so
+    and where to look instead."""
+
+
+# Where the app may read the exchanges' websites' data interfaces (NSE's /api/, BSE's api host). True for the local
+# app, run by its user for themself; the hosted site sets it False (backend/demo_server.py), so it reads only published
+# files and feeds, fetched when a visitor asks, shown with a link to the filing, never stored in bulk.
+SITE_API = True
+
+
+def site_api(url):
+    """Is this URL an exchange website's own data interface (not a published file or feed)?"""
+    u = urllib.parse.urlsplit(url or "")
+    return (u.hostname or "").startswith("www.nseindia.") and u.path.startswith("/api/") or (u.hostname or "") == "api.bseindia.com"
+
+
 def symbol(s):
     """An NSE symbol, strictly (A-Z, 0-9, & and -, at most 20), or ValueError: nothing else ever reaches a URL."""
     s = (s or "").strip().upper()
@@ -94,6 +112,9 @@ class Client:
         goes online. Only what passes `check` is ever written to the cache."""
         if not allowed(url, self.hosts):
             raise Offline(f"Not fetched: {urllib.parse.urlsplit(url or '').hostname or url!r} isn't one of the sites this app reads.")
+        if not SITE_API and site_api(url):
+            raise NotPublished("The online app reads only what the exchanges publish as files and feeds; this comes "
+                               "from their website itself. Open the company on nseindia.com for it, or use the app on your computer.")
         p = self.path(url)
         age = time.time() - p.stat().st_mtime if p.is_file() else None
         if age is not None and (cached or max_age is None or age < max_age):

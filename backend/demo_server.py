@@ -28,10 +28,13 @@ from backend import lender
 from backend import model
 from backend import pdf_ai
 from backend import server
+from backend import sources
 
 # The hosted service has no personal library: exchange caches (public filings) and any file the shared
 # engine writes go to a scratch folder, never the repository's models/ folder.
 server.MODELS = Path(os.environ.get("DEMO_DATA_DIR") or Path(tempfile.gettempdir()) / "stock-model-demo")
+# the public site reads published exchange files and feeds only, never an exchange website's data interface
+sources.SITE_API = False
 
 MAX_UPLOAD = 4 * 1024 * 1024  # fits Vercel's standard request limit with multipart overhead
 MAX_BODY = MAX_UPLOAD + 128 * 1024

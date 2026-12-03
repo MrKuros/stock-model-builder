@@ -310,6 +310,19 @@ class DemoTests(unittest.TestCase):
         stale = {**request_for(parsed), "company": {**parsed["company"], "analyst": {"dates": ["2022-03-31T00:00:00"], "lines": [{"revenue": 1}]}}}
         self.assertIn("now reported", self.client.post("/api/project", json=stale).json()["analyst"]["error"])
 
+    def test_the_hosted_site_reads_published_files_only(self):
+        """An exchange website's own data interface is refused on the hosted site before any request; published
+        files and feeds are not."""
+        from backend import sources
+        self.assertFalse(sources.SITE_API)
+        c = sources.Client(Path(tempfile.mkdtemp()))
+        with patch.object(c, "fetch", side_effect=AssertionError("no request may be made")):
+            with self.assertRaises(sources.NotPublished):
+                c.get(sources.NSE + "/api/corporate-announcements?index=equities&symbol=TCS")
+        self.assertTrue(sources.site_api("https://www.nseindia.com/api/quote-equity?symbol=TCS"))
+        self.assertFalse(sources.site_api("https://nsearchives.nseindia.in/content/RSS/Online_announcements.xml"))
+        self.assertFalse(sources.site_api("https://nsearchives.nseindia.in/content/equities/bulk.csv"))
+
     def test_sparse_sheet_dimensions_and_invalid_model_inputs(self):
         source = io.BytesIO()
         fake_export(source)
