@@ -2494,12 +2494,20 @@ _clients, _clients_lock = {}, threading.Lock()
 CACHE_HOME = None
 
 
+def _cache(root, name):
+    """A client's cache folder: under the library locally; on the hosted site under CACHE_HOME, one folder per library
+    root (so two libraries never share a cache), never inside the library itself."""
+    if CACHE_HOME is None:
+        return root / CACHE / name
+    return CACHE_HOME / hashlib.sha1(str(root).encode()).hexdigest()[:12] / name
+
+
 def nse(root=None):
     """One polite client per library folder (one request a second, shared by every request)."""
     root = root or MODELS
     with _clients_lock:  # two first requests at once must not make two clients (and twice the request rate)
         if root not in _clients:
-            _clients[root] = sources.Client((CACHE_HOME or root) / CACHE / "nse")
+            _clients[root] = sources.Client(_cache(root, "nse"))
         return _clients[root]
 
 
@@ -2509,7 +2517,7 @@ def bse(root=None):
     with _clients_lock:
         key = (root, "bse")
         if key not in _clients:
-            _clients[key] = sources.Client((CACHE_HOME or root) / CACHE / "bse", sources.BSE_HOSTS, sources.BSE_HOME, name="BSE",
+            _clients[key] = sources.Client(_cache(root, "bse"), sources.BSE_HOSTS, sources.BSE_HOME, name="BSE",
                                            api=sources.BSE_HEADERS)
         return _clients[key]
 
@@ -2520,7 +2528,7 @@ def regulators(root=None):
     with _clients_lock:
         key = (root, "regulators")
         if key not in _clients:
-            _clients[key] = sources.Client((CACHE_HOME or root) / CACHE / "regulators", feeds.REG_HOSTS, None, name="SEBI and RBI",
+            _clients[key] = sources.Client(_cache(root, "regulators"), feeds.REG_HOSTS, None, name="SEBI and RBI",
                                            api={"Accept": "application/rss+xml, application/xml, text/xml, */*"})
         return _clients[key]
 

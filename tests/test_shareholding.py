@@ -142,7 +142,17 @@ class Rules(unittest.TestCase):
         self.assertEqual((gone["pct"], gone["previous"], gone["change"]), (None, 1.06, None), "named before, below 1% now")
 
 
+def local_mode(test):
+    """The local app: NSE's site may be read and caches sit under the library, whatever an imported hosted server set."""
+    for p in (patch.object(sources, "SITE_API", True), patch.object(server, "CACHE_HOME", None)):
+        p.start()
+        test.addCleanup(p.stop)
+
+
 class Filings(unittest.TestCase):
+    def setUp(self):
+        local_mode(self)
+
     def test_list(self):
         with tempfile.TemporaryDirectory() as t:
             rows = sh.filings(kept(Path(t)), "TCS")
@@ -182,6 +192,7 @@ class Filings(unittest.TestCase):
 
 class Endpoints(unittest.TestCase):
     def setUp(self):
+        local_mode(self)
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
         self.patches = [patch.object(server, "MODELS", root), patch.object(sources.Client, "fetch", side_effect=REFUSED),
