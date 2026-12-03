@@ -1,0 +1,9 @@
+/* Indices (Indices.tsx): the list by group, one index over time, and a company against its index on Price & market risk. */
+.indices .ix-jump, .indices > .chips { margin: 14px 0; }
+.ix-jump { display: flex; flex-wrap: wrap; gap: 6px; }
+.ix-jump a { text-decoration: none; }
+.ix-jump .cnt { color: var(--ink-3); margin-left: 4px; }
+.ix-explain { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; max-width: 80ch; }
+.ix-back { margin: 0; }
+.ix-table tbody th { min-width: 130px; white-space: normal; }
+.indices .blk { scroll-margin-top: 12px; }

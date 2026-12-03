@@ -62,6 +62,7 @@ const ICON: Record<string, ReactNode> = {
   add: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" stroke="currentColor" strokeWidth="1.8" /></svg>,
   portfolio: <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M8 2.2V8h5.8" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>,
   funds: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M5 10V8m3 2V6m3 4V7" stroke="currentColor" strokeWidth="1.6" /></svg>,
+  indices: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 13.5h13M2.5 11l3.5-4 3 2.5L13.5 4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>,
   screens: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h13l-5 6v5l-3 1.5v-6.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>,
   scorecard: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M3 13.5V9h2.5v4.5M6.75 13.5V4h2.5v9.5M10.5 13.5V7H13v6.5" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="8" cy="2" r="1" fill="currentColor" /></svg>,
   'reverse-dcf': <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 4H6a3 3 0 0 0 0 6h7M10 1l3 3-3 3M3 12h10" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>,
@@ -250,10 +251,10 @@ const KeysFoot = () => (
   <div className="row"><ThemeButton /><button type="button" className="tbtn" onClick={openKeys} aria-label="Keyboard keys">Keys <kbd>?</kbd></button></div>
 )
 
-type Top = 'home' | 'add' | 'portfolio' | 'screens' | 'funds'
+type Top = 'home' | 'add' | 'portfolio' | 'screens' | 'funds' | 'indices'
 /** Coverage, Watchlist (local only: the shared site can't watch a ticker), Portfolio, Screens, Fund holdings, Add company. */
 const LIBRARY: [Top | 'watching', string, string][] = [['home', 'Coverage', '/'], ['watching', 'Watchlist', '/#watching'],
-  ['portfolio', 'Portfolio', '/portfolio'], ['screens', 'Screens', '/screens'], ['funds', 'Fund holdings', '/funds'], ['add', 'Add company', '/add']]
+  ['portfolio', 'Portfolio', '/portfolio'], ['screens', 'Screens', '/screens'], ['funds', 'Fund holdings', '/funds'], ['indices', 'Indices', '/indices'], ['add', 'Add company', '/add']]
 const library = (count: number | null, watching: number | null) => LIBRARY.filter(([k]) => !(HOSTED && k === 'watching'))
   .map(([k, label, href]) => ({ k, label, href, n: k === 'home' ? count : k === 'watching' ? watching : null }))
 
@@ -296,7 +297,7 @@ export function BottomBar({ here }: { here: Here | Top }) {
   const [all, setAll] = useState(false)
   if (typeof here === 'string') return (
     <nav className="bnav" aria-label="Library">
-      {library(null, null).filter(it => it.k !== 'funds').map(it => <a key={it.k} href={it.href} aria-current={here === it.k ? 'page' : undefined}>
+      {library(null, null).filter(it => it.k !== 'funds' && it.k !== 'indices').map(it => <a key={it.k} href={it.href} aria-current={here === it.k ? 'page' : undefined}>
         {ICON[it.k === 'home' ? 'companies' : it.k]}{it.k === 'add' ? 'Add' : it.label}</a>)}
     </nav>
   )
@@ -354,7 +355,7 @@ export function Finder({ mode, onClose, models, here }: {
     side: <><Verdict price={m.price} values={m.values} words={false} /><Scale price={m.price} bear={m.values?.bear} base={m.values?.base} bull={m.values?.bull} size="mini" /></>,
   }))
   const lib: Item[] = library(null, null).filter(l => l.k !== 'add').map(l => ({ key: `l-${l.k}`, label: l.label, path: 'Library',
-    find: `${l.label} library ${l.k === 'home' ? 'companies list all' : l.k === 'portfolio' ? 'holdings fund returns' : l.k === 'funds' ? 'mutual fund schemes mf holdings amc portfolio disclosure' : l.k === 'screens' ? 'screen screener filter query compounders turnaround net cash cagr' : 'watch tickers'}`, href: l.href }))
+    find: `${l.label} library ${l.k === 'home' ? 'companies list all' : l.k === 'portfolio' ? 'holdings fund returns' : l.k === 'funds' ? 'mutual fund schemes mf holdings amc portfolio disclosure' : l.k === 'screens' ? 'screen screener filter query compounders turnaround net cash cagr' : l.k === 'indices' ? 'index nifty sensex sectoral market valuation pe pb dividend yield' : 'watch tickers'}`, href: l.href }))
   const toks = q.toLowerCase().split(/\s+/).filter(Boolean)
   // words naming the company ("tcs dcf") pick it, the rest pick the page; a company's name alone lists companies only
   const coWords = (co ? `${co.short} ${co.name}` : '').toLowerCase().split(/[^a-z0-9&]+/).filter(Boolean)

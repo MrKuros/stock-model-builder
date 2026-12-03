@@ -12,6 +12,7 @@ import { PriceChart } from './ui/PriceChart'
 import { niceTicks } from './Chart'
 import { useWidth } from './Ruler'
 import { api, fmt, money, postJson, rs, type Band, type Bands, type Delivery, type ModelDoc, type Multiple, type Parsed, type PriceSeries, type Projection, type Technicals } from './lib'
+import { IndexCompare } from './Indices'
 
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
 const pc = (v: number | null | undefined) => fmt(v, 'pct')
@@ -19,15 +20,15 @@ const n2 = (v: number | null | undefined) => (v == null ? '–' : v.toFixed(2))
 const xx = (v: number | null | undefined) => fmt(v, 'x')
 const pp = (v: number | null | undefined) => (v == null ? '–' : `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)} pp`)
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const when = (d: string) => `${+d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`
-const nth = (p: number) => {
+export const when = (d: string) => `${+d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`
+export const nth = (p: number) => {
   const n = Math.round(p * 100)
   return `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'}`
 }
 
 // one answer per key for the session: leaving the page and coming back doesn't ask Yahoo or NSE again (errors are retried)
 const memo = new Map<string, Promise<{ error: string | null }>>()
-function useCached<T extends { error: string | null }>(key: string | null, load: () => Promise<T>): T | null {
+export function useCached<T extends { error: string | null }>(key: string | null, load: () => Promise<T>): T | null {
   const [got, setGot] = useState<{ key: string; v: T } | null>(null)
   useEffect(() => {
     if (!key) return
@@ -116,6 +117,7 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
           <PriceSections b={b} dl={dl} nseSym={nseSym} />
           {projection?.technicals && <TechSection t={projection.technicals} />}
           <BandsSection b={b} lender={parsed.kind === 'lender'} />
+          {b && !b.error && <IndexCompare b={b} doc={doc} />}
           <section className="blk" aria-labelledby="rk-s-h">
             <h2 id="rk-s-h">Return and risk</h2>
             <TableWrap className="narrow" label="Return and risk" units={`${ok.from} to ${ok.to}, ${ok.days} days`}>
@@ -298,11 +300,12 @@ function BandsSection({ b, lender }: { b: Bands | null; lender: boolean }) {
   </section>
 }
 
-interface Line { key: string; cls: string; values: (number | null)[]; main?: boolean; tag?: string }
+export interface Line { key: string; cls: string; values: (number | null)[]; main?: boolean; tag?: string }
 const CH = 240, CL = 8, CR = 52, CT = 14, CB = 22
 
-/** Weekly lines on shared dates, an optional shaded band, a tag at each tagged line's right end, and a hover readout. */
-function LineChart({ dates, lines, band, fmtY, label }: { dates: string[]; lines: Line[]; band?: [number, number]; fmtY: (v: number) => string; label: string }) {
+/** Weekly (or month-end) lines on shared dates, an optional shaded band, a tag at each tagged line's right end, and a hover readout. */
+export function LineChart({ dates, lines, band, fmtY, label, step = 'week' }: { dates: string[]; lines: Line[]; band?: [number, number]; fmtY: (v: number) => string; label: string; step?: 'week' | 'month' }) {
+  const per = step === 'week' ? { every: 'weekly', one: 'Week to', hover: 'a week’s' } : { every: 'month ends', one: 'Month end', hover: 'a month’s' }
   const [box, w] = useWidth<HTMLDivElement>(640)
   const [hover, setHover] = useState<number | null>(null)
   const n = dates.length
@@ -318,7 +321,7 @@ function LineChart({ dates, lines, band, fmtY, label }: { dates: string[]; lines
   const now = last(main.values)
   return <div className="pchart bchart">
     <div ref={box} className="pchart-box">
-      <svg width={w} height={CH} role="img" aria-label={`${label}, weekly ${when(dates[0])} to ${when(dates[n - 1])}: now ${now ? fmtY(now[1]) : '–'}`}
+      <svg width={w} height={CH} role="img" aria-label={`${label}, ${per.every} ${when(dates[0])} to ${when(dates[n - 1])}: now ${now ? fmtY(now[1]) : '–'}`}
         onPointerMove={e => { const r = e.currentTarget.getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - CL) / (w - CL - CR)) * (n - 1)); setHover(i >= 0 && i < n ? i : null) }}
         onPointerLeave={() => setHover(null)}>
         {band && <rect className="sd-band" x={CL} width={w - CL - CR} y={y(band[1])} height={Math.max(0, y(band[0]) - y(band[1]))} />}
@@ -331,8 +334,8 @@ function LineChart({ dates, lines, band, fmtY, label }: { dates: string[]; lines
       </svg>
     </div>
     <p className="small muted pchart-read" aria-hidden="true">{hover != null
-      ? <>Week to {when(dates[hover])}: {lines.filter(l => l.values[hover] != null).map((l, j) =>
+      ? <>{per.one} {when(dates[hover])}: {lines.filter(l => l.values[hover] != null).map((l, j) =>
           <span key={l.key}>{j ? ' · ' : ''}{l.tag ? `${l.tag} ` : ''}<b className="num">{fmtY(l.values[hover]!)}</b></span>)}</>
-      : <>{when(dates[0])} to {when(dates[n - 1])}, weekly. Hover for a week’s values.</>}</p>
+      : <>{when(dates[0])} to {when(dates[n - 1])}, {per.every}. Hover for {per.hover} values.</>}</p>
   </div>
 }
