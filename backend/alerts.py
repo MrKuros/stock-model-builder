@@ -18,6 +18,7 @@ Words used:
 - Golden cross: the 50-day average price moves above the 200-day average. Death cross: it moves below.
 - Bulk deal: one client trading over 0.5% of a company's shares in a day. Block deal: a large trade in a separate window.
 - Pledge: promoters' shares given to a lender as security for a loan.
+- Ex-date: the first day a share trades without its dividend (or bonus); buy before it to get it.
 """
 import math
 import re
@@ -50,6 +51,7 @@ KINDS = {
     "results": ("change", False, "tracking"), "red_flag": ("change", False, "risks"),
     "promoter_down": ("change", False, "ownership"), "pledge_up": ("change", False, "ownership"),
     "filing": ("event", False, "events"), "rating": ("event", False, "events"), "deal": ("event", False, "/#today-h"),
+    "ex_date": ("event", True, "dividends"),
 }
 RATING_BAD = re.compile(r"downgrad|lowered|negative|watch with negative|\bRWN\b|credit watch|rating watch", re.I)
 
@@ -188,6 +190,14 @@ def _events(a, f):
             return None
         return [(f"{x.get('date')}{x.get('text')}", str(x.get("date") or ""), f"{n}'s credit rating: {x.get('text')}.", x.get("url") or None)
                 for x in got if x.get("kind") in ("downgrade", "negative outlook", "watch", "filing") and x.get("text")]
+    if k == "ex_date":  # level: days ahead. Coverage's calendar and the Dividends page send what's coming
+        got = _list(f.get("exdates"))
+        if got is None or L is None:
+            return None
+        return [(f"ex{x.get('ex_date')}{x.get('what')}", str(x.get("ex_date")),
+                 f"{n} goes ex on {_day(x.get('ex_date'))}: {x.get('what') or 'a corporate action'}. "
+                 "Shares bought on or after that day don't get it.", None)
+                for x in got if isinstance(x.get("ex_date"), str) and _num(x.get("days")) is not None and 0 <= x["days"] <= L]
     if k == "deal":
         got = _list(f.get("deals"))
         if got is None:

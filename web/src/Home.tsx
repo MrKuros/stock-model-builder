@@ -1,4 +1,5 @@
 import { TodayPanel } from './Today'
+import { CalendarPanel } from './Calendar'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Confirm, Menu, Scale, ScaleHead, ScaleKey, Verdict, latestOf, slugOf } from './Shell'
 import { pathOf, placed } from './route'
@@ -152,6 +153,8 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
       <AlertsSection models={latest} watch={watch?.watch ?? []} />
 
       <TodayPanel models={latest} />
+
+      <CalendarPanel models={latest} />
 
       {!HOSTED && <WatchSection list={watch} models={latest} onChange={setWatch} />}
       {watchMsg && <p className="small" role="status">{watchMsg}</p>}

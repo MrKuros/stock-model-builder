@@ -29,11 +29,12 @@ const KINDS = [
   ['rating', 'Credit rating downgraded, or a negative outlook', '', 'model'], ['red_flag', 'A new red flag', '', 'model'],
   ['promoter_down', 'Promoter stake falls (shareholding filing)', '', 'model'], ['pledge_up', 'Promoters pledge more shares', '', 'model'],
   ['deal', 'A bulk or block deal in the company', '', 'model'],
+  ['ex_date', 'An ex-date (dividend, bonus, split) is this many days away or less', 'days', 'model'],
 ] as const
 const CATEGORIES: [string, string][] = [['any', 'Any filing'], ['results', 'Financial results'], ['board', 'Board meetings'],
   ['dividend', 'Dividends and corporate actions'], ['rating', 'Credit ratings'], ['merger', 'Acquisitions, mergers and sales'],
   ['people', 'Management and auditor changes'], ['insider', 'Insider and promoter trades']]
-const LEVEL: Partial<Record<Kind, number>> = { upside_above: 20, day_move: 5, rsi_above: 70, rsi_below: 30 } // a sensible first number
+const LEVEL: Partial<Record<Kind, number>> = { upside_above: 20, day_move: 5, rsi_above: 70, rsi_below: 30, ex_date: 7 } // a sensible first number
 const NOTIFY = 'financial-model:alert-notify' // browser notifications: 'on' after you allowed them here
 
 // ---------- the list, shared by the bell, Coverage and every Add alert button ----------
@@ -91,7 +92,7 @@ function evidence(a: Alert): { href: string; out: boolean } {
 }
 const what = (a: Alert) => {
   const k = KINDS.find(x => x[0] === a.kind)
-  const n = a.level == null ? '' : k?.[2] === 'Rs' ? ` Rs ${rs(a.level)}` : k?.[2] === '%' ? ` ${a.level}%` : ` ${a.level}`
+  const n = a.level == null ? '' : k?.[2] === 'Rs' ? ` Rs ${rs(a.level)}` : k?.[2] === '%' ? ` ${a.level}%` : k?.[2] === 'days' ? ` (${a.level} days)` : ` ${a.level}`
   const extra = a.kind === 'filing' ? `: ${CATEGORIES.find(c => c[0] === (a.category ?? 'any'))?.[1].toLowerCase()}` : a.scenario ? ` (${a.scenario})` : ''
   return `${k?.[1] ?? a.kind}${n}${extra}`
 }
@@ -158,7 +159,7 @@ function AlertForm({ target, targets, onDone }: { target?: Target; targets: Targ
       <div className="field"><label className="field-l" htmlFor={`${id}-k`}>Tell me when</label>
         <select id={`${id}-k`} className="sel" value={kind} onChange={e => setKind(e.target.value as Kind)}>
           {kinds.map(k => <option key={k[0]} value={k[0]}>{k[1]}</option>)}</select></div>
-      {unit && <div className="field"><label className="field-l" htmlFor={`${id}-n`}>{unit === 'Rs' ? 'Price, Rs a share' : unit === '%' ? 'Percent' : 'RSI, 0 to 100'}</label>
+      {unit && <div className="field"><label className="field-l" htmlFor={`${id}-n`}>{unit === 'Rs' ? 'Price, Rs a share' : unit === '%' ? 'Percent' : unit === 'days' ? 'Days before the ex-date' : 'RSI, 0 to 100'}</label>
         <span className="field-box"><input id={`${id}-n`} className="field-in" value={text} inputMode="decimal" autoComplete="off" aria-invalid={bad || undefined}
           aria-describedby={`${id}-h`} onChange={e => setText(e.target.value)} /><span className="field-u" aria-hidden="true">{unit === 'RSI' ? '' : unit}</span></span></div>}
       {(kind === 'fv_above' || kind === 'fv_below') && <div className="field"><label className="field-l" htmlFor={`${id}-s`}>Fair value</label>
