@@ -61,7 +61,7 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
   }
 
   return (
-    <main id="main" className="page compare" tabIndex={-1}>
+    <main id="main" className="page cmp-page" tabIndex={-1}>
       <PageHead label="Library" title="Compare companies"
         purpose={<>Put two to five companies from your library side by side: valuation, growth, returns, balance sheet and risk, with the better value on each row
           marked. Rules only, from each company’s saved model; analysis, not a recommendation.</>}

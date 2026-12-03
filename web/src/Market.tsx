@@ -58,7 +58,7 @@ export default function Market({ models }: { models: ModelSummary[] | null }) {
     ...ok.near_high ? [['high', 'Near 52-week high', ok.near_high.rows, `Closed at, above or within ${fmt(ok.near, 'pct')} of the highest price of the past year. Most traded first.`, ok.near_high.count] as [string, string, Row[], string, number]] : [],
     ...ok.near_low ? [['low', 'Near 52-week low', ok.near_low.rows, `Closed at, below or within ${fmt(ok.near, 'pct')} of the lowest price of the past year. Most traded first.`, ok.near_low.count] as [string, string, Row[], string, number]] : [],
   ] : []
-  return <main id="main" className="page mkt" tabIndex={-1}>
+  return <main id="main" className="page mkt-day" tabIndex={-1}>
     <PageHead label="Library" title="Market today"
       purpose={<>Every share on NSE’s main board on the last trading day: what rose and fell most, what traded most, where buyers took delivery, and what is near its 52-week high or low.
         Shares in your library link to their model.</>}

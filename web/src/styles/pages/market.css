@@ -1,4 +1,4 @@
 /* Market today (Market.tsx): the day's lists, sharing the Indices page's jump chips and explanations. */
-.mkt .ix-jump { margin: 14px 0; }
-.mkt .ix-jump .cnt { margin-left: 6px; }
-.mkt .blk { scroll-margin-top: 12px; }
+.mkt-day .ix-jump { margin: 14px 0; }
+.mkt-day .ix-jump .cnt { margin-left: 6px; }
+.mkt-day .blk { scroll-margin-top: 12px; }
