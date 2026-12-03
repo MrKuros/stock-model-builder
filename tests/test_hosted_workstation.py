@@ -337,7 +337,12 @@ def main():
                     'goog:loggingPrefs': {'browser': 'ALL'}}}})
                 browser.session = session['sessionId']
                 browser.command('POST', '/timeouts', {'pageLoad': 30000, 'script': 20000})
+                # "Add to library" on Market today: the company's NSE and BSE pages to download its files from
+                browser.navigate(url + '/add?symbol=M%26M')
+                wait_for('hosted add guide for a symbol', lambda: browser.script(
+                    "return document.body.innerText.includes('Adding M&M') && [...document.querySelectorAll('.notice a')].some(a => a.href.endsWith('corporate-filings-annual-reports?symbol=M%26M'))"))
                 browser.navigate(url + '/add#upload')
+                assert not browser.script("return document.body.innerText.includes('Adding ')"), 'no guide without a symbol'
                 browser.keys('#upload input[type=file]', str(source))
                 finish_company_import(browser)
                 wait_for('full uploaded summary', lambda: browser.script(

@@ -285,7 +285,10 @@ function Duplicate({ d, onCancel, onPick }: { d: Dup; onCancel: () => void; onPi
 type AddProps = { models: ModelSummary[] | null; build: BuildApi; onAdd: OnAdd; onWatch: (s: string) => void; watchMsg: ReactNode; first?: boolean }
 export default function AddPage(p: AddProps) {
   const ipo = p.first ? null : ipoTarget() // /add?ipo=<SEBI document page>: "Model this IPO" from the IPOs page
-  return HOSTED || ipo ? <CompanyImport key={ipo?.url} onAdd={p.onAdd} models={p.models} first={p.first} ipo={ipo ?? undefined} /> : <LocalAdd {...p} />
+  // /add?symbol=TCS ("Add to library" on Market today): the hosted site can't read NSE's website, so it shows where that company's files are
+  const listed = HOSTED && !p.first ? new URLSearchParams(location.search).get('symbol')?.toUpperCase() : undefined
+  return HOSTED || ipo ? <CompanyImport key={ipo?.url} onAdd={p.onAdd} models={p.models} first={p.first} ipo={ipo ?? undefined}
+    symbol={listed && SYMBOL.test(listed) ? listed : undefined} /> : <LocalAdd {...p} />
 }
 
 function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) {

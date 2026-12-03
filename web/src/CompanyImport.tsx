@@ -63,7 +63,28 @@ const sameName = (a: string, b: string) => a.toLowerCase().replace(/\b(?:limited
 
 /** Add company from statements: PDFs or Excel exports, read and checked before the company is created. With `ipo`
  * (from the IPOs page), the IPO's offer document: the local app reads it from SEBI; the hosted site asks for the PDF. */
-export default function CompanyImport({ onAdd, models, first, ipo }: { onAdd: OnAdd; models: ModelSummary[] | null; first?: boolean; ipo?: IpoTarget }) {
+const NSE = 'https://www.nseindia.in/companies-listing'
+/** A listed company on the hosted site (Add to library from Market today): this site can't download from NSE's website,
+ * so it says which of the company's own files to download there or on BSE, and where each goes. Links only. */
+function ListedGuide({ symbol }: { symbol: string }) {
+  const q = encodeURIComponent(symbol)
+  const out = (href: string, text: string) => <a href={href} target="_blank" rel="noopener noreferrer">{text}</a>
+  return <Notice title={`Adding ${symbol}`}>
+    <p>This online version can’t download from NSE’s website for you. Download {symbol}’s own files there (or on BSE), then add them here:</p>
+    <ul>
+      <li><b>Annual report PDF</b>, best for a full model: each one has the last two years. NSE: {out(`${NSE}/corporate-filings-annual-reports?symbol=${q}`, 'annual reports')}.
+        BSE: {out('https://www.bseindia.com/corporates/HistoricalAnnualreport.aspx', 'annual reports')} (search for the company).</li>
+      <li><b>Full-year results PDF</b>, the audited results filed in April or May: NSE: {out(`${NSE}/corporate-filings-financial-results?symbol=${q}`, 'financial results')}.
+        BSE: {out('https://www.bseindia.com/corporates/Comp_Resultsnew.aspx', 'results')}.</li>
+      <li><b>An Excel export</b> of ten years of financials, if you have one.</li>
+    </ul>
+    <p>After the company opens: the same NSE results page has an XBRL file for each filing (the machine-readable copy of the results).
+      Add those on its Documents page to fill in more lines, and its {out(`${NSE}/corporate-filings-shareholding-pattern?symbol=${q}`, 'shareholding XBRL files')} on Ownership.
+      The app on your own computer builds {symbol} straight from NSE’s filings in about a minute.</p>
+  </Notice>
+}
+
+export default function CompanyImport({ onAdd, models, first, ipo, symbol }: { onAdd: OnAdd; models: ModelSummary[] | null; first?: boolean; ipo?: IpoTarget; symbol?: string }) {
   const [files, setFiles] = useState<InputFile[]>([])
   const [sourceId, setSourceId] = useState('')
   const [name, setName] = useState('')
@@ -332,6 +353,7 @@ export default function CompanyImport({ onAdd, models, first, ipo }: { onAdd: On
     <section id="upload" className="import-upload" aria-labelledby="import-h">
       <h2 id="import-h">Upload statements</h2>
       <ol className="import-progress" aria-label="Import progress"><li className={!source ? 'current' : 'complete'}>Add files</li><li className={source ? 'current' : ''}>Check import</li><li>Open company</li></ol>
+      {symbol && !ipo && <ListedGuide symbol={symbol} />}
       {ipo && <Notice title={`Modelling an IPO${ipo.name ? `: ${ipo.name}` : ''}`}>{HOSTED
         ? <>Open <a href={ipo.url} target="_blank" rel="noopener noreferrer">SEBI’s page for its offer document</a> (a new window), download the PDF, and add it here. We find the restated financial statements in it and read them; nothing is sent anywhere.</>
         : <>The offer document is read straight from <a href={ipo.url} target="_blank" rel="noopener noreferrer">SEBI’s page</a>: we find its restated financial statements and read them. You can also add the PDF yourself.</>}</Notice>}
