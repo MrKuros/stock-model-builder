@@ -3533,17 +3533,22 @@ def _ledger(opening, txns, rows, root):
     return out
 
 
-def _kept_actions(root, sym, today, days=60):
-    """NSE's corporate actions for a symbol as the Events page last fetched them (in the last `days`), never online."""
+def _kept(root, url_of, sym, today, days=60):
+    """An NSE list for a symbol as a page last fetched it (asked in the last `days`), never online; None when none is
+    kept. url_of: events.actions_url or events.meetings_url."""
     if not getattr(sources, "SITE_API", True):
-        return []
+        return None
     for k in range(days):
         try:
-            d, _ = nse(root).json(events.actions_url(sym, today - timedelta(days=k)), cached=True)
+            return nse(root).json(url_of(sym, today - timedelta(days=k)), cached=True)[0]
         except sources.Offline:
             continue
-        return events.actions(d, today)
-    return []
+    return None
+
+
+def _kept_actions(root, sym, today, days=60):
+    """NSE's corporate actions for a symbol as the Events or Dividends page last fetched them, never online."""
+    return events.actions(_kept(root, events.actions_url, sym, today, days) or [], today)
 
 
 def save_holdings(hs, root=None, transactions=None):
@@ -4116,7 +4121,8 @@ def list_models(root=None):
                     "quarter": qt and {k: qt[k] for k in ("year", "quarter", "period", "status")} | {
                         x["key"]: x["gap"] for x in qt["lines"]},
                     # Screens and the sector scorecard: NSE industry and the reported lines they read
-                    "industry": (doc.company.source or {}).get("industry"), "history": screen_history(co["hist"], labels),
+                    "industry": (doc.company.source or {}).get("industry"), "history": screen_history(co["hist"], labels, dividends.shares(
+                        co["hist"], co["dates"], co["market"], _kept_actions(root, sym, datetime.now(events.IST).replace(tzinfo=None)) if sym else [])),
                     "technicals": screen_technicals(doc), "holding": doc.holding,  # Screens, Compare, alerts: None = not read yet
                     **cover})
     # ponytail: parses and projects every file per listing; fine for hundreds, add an index file past that
@@ -4131,12 +4137,15 @@ SCREEN_LINES = ("revenue", "ebitda", "pat", "cfo", "roe", "roce", "nd_ebitda", "
                 "cet1")  # web/src/screens.ts reads these; demo-api.ts sends the same in the browser
 
 
-def screen_history(hist, labels):
+def screen_history(hist, labels, shares=None):
     """{years, lines: {key: [reported value per year]}} for Screens and the sector scorecard. A lender's revenue is its
-    total income; a line it doesn't report (EBITDA, ROCE) is None."""
+    total income; a line it doesn't report (EBITDA, ROCE) is None. shares: the year-end share count in today's shares
+    (dividends.shares), for dividend per share."""
     num = lambda v: v if isinstance(v, (int, float)) and math.isfinite(v) else None  # noqa: E731
     lines = {k: [num(h.get(k)) for h in hist] for k in SCREEN_LINES}
     lines["revenue"] = [num(h.get("revenue", h.get("total_income"))) for h in hist]
+    if shares is not None:
+        lines["shares"] = [num(v) for v in shares]
     return {"years": list(labels), "lines": lines}
 
 
@@ -4940,6 +4949,86 @@ def feeds_today(req: TodayRequest):
     """Today's exchange filings and large deals in the companies covered, and SEBI's and RBI's latest press
     releases: published feeds and files only, each item linked to its original."""
     return feeds.today(nse(), bse(), regulators(), [c.model_dump() for c in req.companies])
+
+
+# ---- Dividends (Monitor & publish · Dividends) and Coverage's calendar of ex-dates and board meetings (dividends.py) ----
+from backend import dividends  # noqa: E402  kept with its endpoints
+
+
+class DividendsRequest(BaseModel):
+    company: Company
+    symbol: str | None = Field(None, max_length=40)  # NSE symbol: its corporate actions adjust DPS and list each dividend
+    price: FiniteFloat | None = None  # CMP, for today's yield
+    prices: PriceSeries | None = None  # the daily prices saved with the model, for each year end's yield
+
+
+def company_dividends(req: DividendsRequest):
+    """DPS, payout, yield, growth and cover from the model's statements, adjusted for bonus issues and splits with
+    NSE's corporate actions where this app reads them (the same cached list as Events & disclosures). On the shared
+    site NSE's list isn't read: a note and links say where to read it."""
+    today = datetime.now(events.IST).replace(tzinfo=None)
+    sym = _sym(req.symbol) if req.symbol else None
+    acts = {"rows": [], "error": None, "note": None, "links": [], "at": None}
+    if sym:
+        try:
+            d, age = nse().json(events.actions_url(sym, today))
+            acts.update(rows=events.actions(d, today), at=events._at(age))
+        except sources.NotPublished:
+            acts.update(links=events.links(sym, "actions"),
+                        note="This shared site doesn’t read NSE’s list of corporate actions, so the dividends declared aren’t "
+                             "listed here and a bonus issue is adjusted only where your Excel export’s share count already is. "
+                             "The app on your computer reads them; or read them on the exchange.")
+        except sources.Offline as e:
+            acts["error"] = str(e)
+    co = req.company
+    out = dividends.analyse(co.hist, co.dates, model.labels(co.dates), co.market.model_dump(), acts.pop("rows"),
+                            req.price or co.market.price, req.prices.model_dump() if req.prices else None)
+    return {**out, "symbol": sym, "actions": acts}
+
+
+CALENDAR_DAYS = 60
+
+
+class CalendarRequest(BaseModel):
+    companies: list[Covered] = Field(default_factory=list, max_length=500)
+
+
+def library_calendar(req: CalendarRequest, root=None):
+    """Ex-dates and board meetings in the next 60 days for the companies covered. On your computer: NSE's lists as the
+    Events and Dividends pages last read them (from the cache only, never online); `unread` names the symbols with
+    neither list kept. On the shared site: BSE's published feed of corporate actions going ex today, matched by name."""
+    today = datetime.now(events.IST).replace(tzinfo=None)
+    items, unread, problems = [], [], []
+    cos = [c.model_dump() for c in req.companies]
+    site = getattr(sources, "SITE_API", True)
+    if site:
+        for c in cos:
+            s = (c["symbol"] or "").upper()
+            if not s or sources.is_code(s):
+                continue
+            a, m = (_kept(root or MODELS, f, s, today) for f in (events.actions_url, events.meetings_url))
+            if a is None and m is None:
+                unread.append(s)
+                continue
+            items += dividends.coming(events.actions(a or [], today), events.meetings(m or [], today), today, CALENDAR_DAYS,
+                                      {"symbol": s, "name": c["name"]})
+    else:
+        try:
+            data, _ = bse(root).get(events.BSE_ACTIONS, events.FEED_AGE, check=events._is_feed)
+            for c in cos:
+                items += dividends.coming(events.bse_actions(data, c["name"], today), [], today, CALENDAR_DAYS,
+                                          {"symbol": c["symbol"], "name": c["name"]})
+        except sources.Offline as e:
+            problems.append(str(e))
+    items.sort(key=lambda x: (x["date"], x["name"]))
+    return {"items": items, "unread": sorted(set(unread)), "problems": problems, "days": CALENDAR_DAYS, "site_api": site,
+            "links": [{"label": "NSE’s corporate actions", "url": f"{sources.NSE}/companies-listing/corporate-filings-actions"},
+                      {"label": "BSE’s corporate actions", "url": "https://www.bseindia.com/corporates/corporates_act.html"}]}
+
+
+app.post("/api/company/dividends")(company_dividends)
+app.post("/api/calendar")(library_calendar)
+# ---- end Dividends ----
 
 
 # ---------- fund holdings: a fund house's monthly portfolio disclosure, uploaded (backend/funds.py) ----------

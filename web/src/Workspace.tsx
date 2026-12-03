@@ -14,6 +14,7 @@ import { QoePage, SotpPage } from './Sotp'
 import { RiskPage } from './Risk'
 import { EventsPage } from './Events'
 import { OwnershipPage } from './Ownership'
+import { DividendsPage } from './Dividends'
 import { GovernancePage } from './Governance'
 import { SegmentsPage } from './Segments'
 import { MonteCarloPage, TearSheetPage } from './Outputs'
@@ -382,6 +383,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     case 'market': page = <RiskPage {...common} />; break
     case 'events': page = <EventsPage parsed={parsed} doc={doc} />; break
     case 'ownership': page = <OwnershipPage parsed={parsed} slug={slug} />; break
+    case 'dividends': page = <DividendsPage parsed={parsed} doc={doc} projection={proj} />; break
     case 'board': page = <GovernancePage parsed={parsed} />; break
     case 'segments': page = <SegmentsPage parsed={parsed} />; break
     case 'montecarlo': page = lender ? <LenderNA page="montecarlo" what="The Monte Carlo" /> : <MonteCarloPage parsed={parsed} doc={doc} projection={proj} />; break

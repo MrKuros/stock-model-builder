@@ -355,6 +355,20 @@ def actions_url(sym, today):
     return f"{NSE}/api/corporates-corporateActions?index=equities&symbol={q}&from_date={ACTIONS_FROM}&to_date={today + timedelta(days=AHEAD):%d-%m-%Y}"
 
 
+def _back(today, years):
+    try:
+        return today.replace(year=today.year - years)
+    except ValueError:  # 29 February
+        return today.replace(year=today.year - years, day=28)
+
+
+def meetings_url(sym, today):
+    """NSE's board meetings for a symbol, asked on `today` (one cached copy per day asked, as actions_url; Coverage's
+    calendar looks for it)."""
+    q = urllib.parse.quote(sym)
+    return f"{NSE}/api/corporate-board-meetings?index=equities&symbol={q}&from_date={_back(today, MEETINGS_YEARS):%d-%m-%Y}&to_date={today + timedelta(days=AHEAD):%d-%m-%Y}"
+
+
 def fetch(c, sym, since=None, today=None, bse=None, name=None, site_api=None):
     """Everything on the page for an NSE symbol: {symbol, since, site_api, actions, meetings, announcements, insider,
     sast}, each {rows, error (plain words, or None), at (when the exchange answered, ISO)}; insider also has `summary`.
@@ -364,18 +378,12 @@ def fetch(c, sym, since=None, today=None, bse=None, name=None, site_api=None):
     RSS, BSE's XML; `bse` is BSE's client, `name` the company's name to match them by)."""
     today = today or datetime.now(IST).replace(tzinfo=None)
     site_api = getattr(sources, "SITE_API", True) if site_api is None else site_api
-    q, ahead = urllib.parse.quote(sym), today + timedelta(days=AHEAD)
-
-    def back(years):
-        try:
-            return today.replace(year=today.year - years)
-        except ValueError:  # 29 February
-            return today.replace(year=today.year - years, day=28)
+    q = urllib.parse.quote(sym)
     urls = {
         "actions": actions_url(sym, today),
-        "meetings": f"{NSE}/api/corporate-board-meetings?index=equities&symbol={q}&from_date={back(MEETINGS_YEARS):%d-%m-%Y}&to_date={ahead:%d-%m-%Y}",
-        "announcements": f"{NSE}/api/corporate-announcements?index=equities&symbol={q}&from_date={back(NEWS_YEARS):%d-%m-%Y}&to_date={today:%d-%m-%Y}",
-        "insider": f"{NSE}/api/corporates-pit?index=equities&symbol={q}&from_date={back(PIT_YEARS):%d-%m-%Y}&to_date={today:%d-%m-%Y}",
+        "meetings": meetings_url(sym, today),
+        "announcements": f"{NSE}/api/corporate-announcements?index=equities&symbol={q}&from_date={_back(today, NEWS_YEARS):%d-%m-%Y}&to_date={today:%d-%m-%Y}",
+        "insider": f"{NSE}/api/corporates-pit?index=equities&symbol={q}&from_date={_back(today, PIT_YEARS):%d-%m-%Y}&to_date={today:%d-%m-%Y}",
         "sast": f"{NSE}/api/corporate-sast-reg29?index=equities&symbol={q}",
     }
     since = _naive_ist(since)

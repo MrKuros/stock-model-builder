@@ -523,6 +523,21 @@ def company_events(req: server.EventsRequest, request: Request):
         raise HTTPException(429, "Too many event lookups from this connection. Wait a few minutes and try again.")
     return server.company_events(req)
 
+@app.post("/api/company/dividends")
+def company_dividends(req: server.DividendsRequest, request: Request):
+    """Dividends from the visitor's statements. NSE's list of corporate actions isn't read here (a note says so)."""
+    _bounded(req.company)
+    if not pdf_ai.allow("dividends:" + _client(request), limit=int(os.environ.get("DIVIDENDS_LIMIT", "30"))):
+        raise HTTPException(429, "Too many dividend lookups from this connection. Wait a few minutes and try again.")
+    return server.company_dividends(req)
+
+@app.post("/api/calendar")
+def library_calendar(req: server.CalendarRequest, request: Request):
+    """Coverage's calendar: BSE's published feed of corporate actions going ex today (kept 15 minutes), by name."""
+    if not pdf_ai.allow("feeds:" + _client(request), limit=int(os.environ.get("FEEDS_LIMIT", "20"))):
+        raise HTTPException(429, "Too many refreshes from this connection. Wait a few minutes and try again.")
+    return server.library_calendar(req)
+
 @app.post("/api/company/shareholding")
 def company_shareholding(req: server.ShareholdingRequest, request: Request):
     server._sym(req.symbol)  # a bad symbol is refused before it counts against the limit

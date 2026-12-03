@@ -63,6 +63,8 @@ export const PAGE_META: Record<Page, PageMeta> = {
     keywords: 'results quarterly guidance variance actuals run-rate changes tracking' },
   events: { label: 'Events & disclosures', group: 'Monitor & publish', purpose: 'What the company has filed with NSE: dividends, bonuses, splits and buybacks, board meetings, announcements, credit ratings, and insider and promoter trades.',
     keywords: 'corporate actions dividend bonus split rights buyback ex-date record date board meeting announcements filings insider trading pit sast promoter buying selling pledge disclosures calendar credit rating crisil icra care india ratings acuite upgrade downgrade outlook watch' },
+  dividends: { label: 'Dividends', group: 'Monitor & publish', purpose: 'What the company pays its shareholders: dividend per share by year in today’s shares, payout, yield, growth, whether free cash flow covers it, each dividend declared with its ex-date, and the forecast.',
+    keywords: 'dividend dividends dps dividend per share payout ratio yield dividend yield ex-date ex date record date bonus split adjusted dividend history cagr cover free cash flow income' },
   note: { label: 'Research note', group: 'Monitor & publish', purpose: 'An investment thesis, key metrics and risks drafted from computed facts and cited quotations; it changes no model input.',
     keywords: 'research note notes thesis report memo write-up analyst notes' },
   tearsheet: { label: 'Tear sheet', group: 'Monitor & publish', purpose: 'The company on one printable A4 page: valuation, ten years of figures, the top risks, the football field, credit, the LBO and comps.',
