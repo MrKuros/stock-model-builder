@@ -35,6 +35,7 @@ from backend import merger
 from backend import montecarlo
 from backend import qoe
 from backend import risk
+from backend import workbook
 from backend import yahoo
 from backend import scores
 from backend import sotp
@@ -715,13 +716,52 @@ def upload_name(filename):
     return " ".join(stem.split())[:120] or None
 
 
+def _scale(x):
+    if x not in workbook.SCALES:
+        raise ValueError(f"unit factor must be one of {workbook.SCALES}")
+    return x
+
+
+class FixRef(BaseModel):
+    ref: str = Field(max_length=300)  # "Balance Sheet!A14": the row's label cell
+    label: str = Field(max_length=300)
+
+
+class LineFix(BaseModel):
+    refs: list[FixRef] = Field(default_factory=list, max_length=20)  # [] = the workbook has no such line
+
+
+class WorkbookFixes(BaseModel):
+    """The user's fixes to how an analyst's workbook is read (workbook.read): a line pointed at other rows, a
+    statement's unit."""
+    model_config = ConfigDict(extra="forbid")
+    lines: dict[Literal[*workbook.REVIEW], LineFix] = {}
+    scale: dict[Literal["pl", "bs", "cf"], Annotated[float, AfterValidator(_scale)]] = {}
+
+
+FIXES_MAX = 200  # layouts remembered in a browser
+
+
+def workbook_fixes(overrides, saved):
+    """The /api/parse form fields (JSON text) -> (overrides, saved) for model.parse_export; 422 when malformed."""
+    try:
+        o = None if not overrides else WorkbookFixes.model_validate_json(overrides).model_dump()
+        raw = json.loads(saved) if saved else {}
+        if not isinstance(raw, dict) or len(raw) > FIXES_MAX or not all(isinstance(k, str) and re.fullmatch(r"[0-9a-f]{16}", k) for k in raw):
+            raise ValueError("saved fixes must map layout fingerprints to fixes")
+        return o, {k: WorkbookFixes.model_validate(v).model_dump() for k, v in raw.items()}
+    except (ValueError, ValidationError) as e:
+        raise HTTPException(422, f"The import fixes sent with the workbook aren't valid: {str(e)[:300]}")
+
+
 @app.post("/api/parse")
-async def parse(file: UploadFile):
+async def parse(file: UploadFile, overrides: str | None = Form(None), saved: str | None = Form(None)):
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "That file is over 5 MB. An Excel export is usually under 100 KB.")
+    fixes, kept = workbook_fixes(overrides, saved)
     try:
-        co = model.parse_export(io.BytesIO(data), name=upload_name(file.filename))
+        co = model.parse_export(io.BytesIO(data), name=upload_name(file.filename), overrides=fixes, saved=kept)
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception:  # corrupt / not an xlsx
@@ -732,7 +772,7 @@ async def parse(file: UploadFile):
     if carry:  # the saved model's filings are read again by rules against this file: no AI call
         carry["filings"], _ = reread([Filing.model_validate(f) for f in carry["filings"]], load_mappings(MODELS), co)
     carry = carry or {}
-    return _company_payload(co, (), carry.get("filings", ()), carry.get("notes")) | {"restated": restated}
+    return _company_payload(co, (), carry.get("filings", ()), carry.get("notes")) | {"restated": restated, "import_map": co.get("import_map")}
 
 
 def load_mappings(root=None, strict=False):

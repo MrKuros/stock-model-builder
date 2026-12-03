@@ -6,8 +6,10 @@ import { Notice } from './ui/Notice'
 import { TableWrap } from './ui/Table'
 import { draftFinancials, mergeAIDraft, statementPages, type FinancialDraft, type FinancialUnit, type ReportingBasis } from './pdf-financials'
 import { importFinancialPDF } from './demo-documents'
+import { keepFixes, parseWorkbook, WorkbookReview } from './WorkbookReview'
+import type { WorkbookFixes } from './lib'
 
-type InputFile = { id: string; name: string; type: 'pdf' | 'excel'; parsed?: Parsed; report?: Report; draft?: FinancialDraft; pages?: string[]; aiDone?: boolean; referenceOnly?: boolean; scanWarning?: string; error?: string }
+type InputFile = { id: string; name: string; type: 'pdf' | 'excel'; file?: File; parsed?: Parsed; report?: Report; draft?: FinancialDraft; pages?: string[]; aiDone?: boolean; referenceOnly?: boolean; scanWarning?: string; error?: string }
 const FIELDS: [string, string, string, boolean][] = [
   ['revenue', 'Revenue from operations', 'Income', true], ['other_income', 'Other income', 'Income', true],
   ['dep', 'Depreciation and amortisation', 'Income', true], ['interest', 'Finance costs', 'Income', true],
@@ -64,6 +66,8 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
   const [aiOn, setAiOn] = useState(false)
   useEffect(() => { api<{ available: boolean }>('/api/import/ai').then(r => setAiOn(r.available)).catch(() => setAiOn(false)) }, [])
   const [error, setError] = useState<string | null>(null)
+  // an analyst's workbook read again with the user's fixes; the name typed and the choices made here stay
+  const [fixing, setFixing] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
   const [over, setOver] = useState(false)
   const [duplicateMode, setDuplicateMode] = useState<'update' | 'separate'>('update')
   const input = useRef<HTMLInputElement>(null)
@@ -113,7 +117,7 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
     && <div className="import-ai"><div><b>Fill what the reader missed with AI</b><span className="small muted">Sends the text of up to five statement pages (not the PDF) to the AI service. A figure is kept only when the row it quotes is on that page and prints the number; you review everything before the company is created.</span></div><button type="button" className="btn" disabled={!!busy} onClick={() => readWithAI(file)}>Read with AI</button></div>
 
   function chooseSource(file: InputFile) {
-    setSourceId(file.id); setError(null); setEdits({})
+    setSourceId(file.id); setError(null); setEdits({}); setFixing({ busy: false, error: null })
     setBasisConfirmed(!!(file.draft?.basis ?? file.parsed?.company.source?.basis))
     setAttentionFields(file.draft ? FIELDS.filter(([key, , , required]) => required && (file.draft!.rows.length >= 2 ? file.draft!.rows : [{}, {}] as Record<string, number | null>[]).some(row => row[key] == null)).map(([key]) => key) : [])
     if (file.parsed) {
@@ -146,14 +150,13 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
         const failed = next.findIndex(f => f.id === id)
         if (failed >= 0) next.splice(failed, 1)
         const type = file.name.toLowerCase().endsWith('.pdf') ? 'pdf' : 'excel'
-        const entry: InputFile = { id, name: file.name, type }
+        const entry: InputFile = { id, name: file.name, type, file }
         setBusy(`Reading ${file.name}…`)
         try {
           if (!/\.(xlsx|xlsm|pdf)$/i.test(file.name)) throw new Error('Choose an Excel workbook (.xlsx or .xlsm) or a PDF statement.')
           if (type === 'excel') {
             if (file.size > 4 * 1024 * 1024) throw new Error('This Excel file is over 4 MB. Choose a smaller export.')
-            const form = new FormData(); form.append('file', file)
-            entry.parsed = await api<Parsed>('/api/parse', { method: 'POST', body: form, signal: controller.signal })
+            entry.parsed = await parseWorkbook(file, undefined, controller.signal)
           } else {
             const { report, pages, ocrPages: allOCR, lowConfidencePages: allLow, unreadablePages, skippedScanPages } = await importFinancialPDF(file, progress => setBusy(`File ${index + 1} of ${selected.length} · ${file.name} · ${progress}`), controller.signal)
             entry.report = report; entry.pages = pages; entry.draft = draftFinancials(pages, file.name)
@@ -185,6 +188,17 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
     } finally { readingController.current = null; setReading(false); setBusy('') }
   }
 
+  async function refix(fixes: WorkbookFixes) {
+    if (!source?.file || !source.parsed) return
+    setFixing({ busy: true, error: null })
+    try {
+      const parsed = await parseWorkbook(source.file, fixes)
+      setFiles(fs => fs.map(f => f.id === source.id ? { ...f, parsed } : f))
+      setDates(parsed.company.dates.map(d => d.slice(0, 10)))
+      setFixing({ busy: false, error: null })
+    } catch (e) { setFixing({ busy: false, error: (e as Error).message }) }
+  }
+
   async function create() {
     setError(null)
     if (!source || !name.trim()) { setError('Choose a financial statement and enter the company name.'); return }
@@ -210,6 +224,7 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
       if (isPDF) parsed = await api<Parsed>('/api/import/financials', postJson({ name: name.trim(), basis, unit, dates, rows, market: { ...m, price_hist: [], shares_hist: [] } }))
       else {
         const p = source.parsed!, now = new Date().toISOString()
+        if (p.import_map) keepFixes(p.import_map.fingerprint, p.import_map.fixes ?? {})
         const company = { ...p.company, name: name.trim(), market: { ...p.company.market, ...m }, source: { ...p.company.source,
           symbol: p.company.source?.symbol ?? '', exchange: p.company.source?.exchange ?? 'Uploaded statements' as const, basis,
           fetched_at: p.company.source?.fetched_at ?? now, price_at: null, years: p.company.source?.years ?? Object.fromEntries(p.years.map(y => [y, 'Excel export'])),
@@ -313,6 +328,7 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
         {isPDF ? <p className="small muted">Every figure and its source page is under “View all extracted figures and sources” below; anything we couldn’t read is listed first. Scanned pages can be misread, so compare with the statement.</p>
           : <p className="small muted">Any PDFs added above will be attached to the company automatically.</p>}
       </section>
+      {source.parsed?.import_map && <WorkbookReview parsed={source.parsed} busy={fixing.busy} error={fixing.error} onFix={refix} />}
       <fieldset className="import-basis" disabled={!!busy}><legend>Reporting basis</legend>{(['consolidated', 'standalone'] as ReportingBasis[]).map(b => <label key={b} className={basisConfirmed && basis === b ? 'selected' : ''}><input type="radio" name="reporting-basis" value={b} checked={basisConfirmed && basis === b} onChange={() => { const matching = financialFiles.find(f => (f.draft?.basis ?? f.parsed?.company.source?.basis) === b); if (isPDF && matching && matching.id !== sourceId) chooseSource(matching); setBasis(b); setBasisConfirmed(true); setError(null) }} /><span><b>{b === 'consolidated' ? 'Consolidated' : 'Standalone'}</b><span>{b === 'consolidated' ? 'Group, including subsidiaries. Usual choice for group analysis.' : 'The company on its own. Use for the current bank / NBFC template.'}</span></span></label>)}</fieldset>
       {!basisConfirmed && <Notice title="Which basis is this statement?">The statement title says consolidated or standalone; we couldn’t tell from the file. Choose it above.</Notice>}
       {differentBasis && <Notice kind="error" alert>This source contains {detectedBasis} figures. Select {detectedBasis}, or choose a source with {basis} figures.</Notice>}
@@ -341,7 +357,7 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
         <p className="small muted">Other assets and other liabilities are calculated from the imported balance-sheet totals and classifications, and recorded in the model’s data lineage.</p>
       </> : null}
       {duplicate && <fieldset className="import-existing"><legend>{duplicate.company} is already in your browser library</legend>{otherBasis && <p className="small">It was saved with {savedBasis!.basis} figures and this file is {basis}, so it will be kept as a separate company.</p>}<label><input type="radio" name="duplicate-mode" checked={mode === 'update'} disabled={otherBasis} onChange={() => setDuplicateMode('update')} /> Update financials and keep assumptions, notes and the previous version</label><label><input type="radio" name="duplicate-mode" checked={mode === 'separate'} onChange={() => setDuplicateMode('separate')} /> Keep this as a separate company</label></fieldset>}
-      <div className={`import-confirm${todo ? '' : ' is-ready'}`}><button type="button" className="primary" disabled={!!busy || differentBasis} onClick={create}>{busy || (duplicate && mode === 'update' ? 'Update company' : 'Create company')}</button>
+      <div className={`import-confirm${todo ? '' : ' is-ready'}`}><button type="button" className="primary" disabled={!!busy || differentBasis || fixing.busy} onClick={create}>{busy || (duplicate && mode === 'update' ? 'Update company' : 'Create company')}</button>
         <p className={`small import-status${todo ? ' todo' : ''}`} role="status">{status}</p>
         {errorNote}</div>
     </section>}

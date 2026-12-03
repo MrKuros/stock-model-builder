@@ -47,6 +47,25 @@ def read(wb, name="Test Co"):
     return model.parse_export(buf, name=name)
 
 
+def separate(years=YEARS_AE, times=1, extra=False):
+    """The three statements on their own sheets; times scales every figure; extra adds a row at the top of the
+    balance sheet (the template changed)."""
+    wb = openpyxl.Workbook()
+    sheet(wb.active, "Income Statement (INR in Crores)", years, PL, scale=times)
+    wb.active.title = "Income Statement"
+    bs = {"Deferred Tax Assets": [5] * 5, **BS} if extra else BS
+    sheet(wb.create_sheet("Balance Sheet"), "Balance Sheet (INR in Crores)", years, bs, scale=times)
+    sheet(wb.create_sheet("Cash Flow"), "Cash Flow Statement (INR in Crores)", years, CF, scale=times)
+    return wb
+
+
+def _book(wb):
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
+
+
 class Workbooks(unittest.TestCase):
     def check(self, co, years=("FY2021", "FY2022", "FY2023")):
         self.assertEqual(model.labels(co["dates"]), list(years))
@@ -214,6 +233,53 @@ class Workbooks(unittest.TestCase):
         sheet(wb.create_sheet("Balance Sheet"), "Balance Sheet", YEARS_AE, bs)
         sheet(wb.create_sheet("Cash Flow"), "Cash Flow", YEARS_AE, CF)
         self.check(read(wb))
+
+    def test_the_import_map_says_where_each_line_came_from(self):
+        co = read(separate())
+        m = co["import_map"]
+        self.assertRegex(m["fingerprint"], r"^[0-9a-f]{16}$")
+        self.assertEqual([y["why"] for y in m["years"]], [None, None, None, "forecast", "forecast"])
+        line = {x["key"]: x for x in m["lines"]}
+        self.assertEqual([(r["ref"], r["label"]) for r in line["cash"]["refs"]],
+                         [("Balance Sheet!A9", "Cash and Cash Equivalents"), ("Balance Sheet!A10", "Other Bank Balances")])
+        self.assertEqual((line["tax"]["how"], line["cfo"]["statement"]), ("rule", "cf"))
+        self.assertEqual(m["statements"]["pl"]["scale_from"], "title")
+        rev = next(r for r in m["statements"]["pl"]["rows"] if r["label"].startswith("Revenue"))
+        self.assertEqual(rev["values"], {"2021-03-31": 1000, "2022-03-31": 1100, "2023-03-31": 1250})  # actual years only
+
+    def test_fixes_repoint_a_line_change_a_unit_and_stick_to_the_layout(self):
+        ref = lambda sheet, cell, label: {"ref": f"{sheet}!{cell}", "label": label}  # noqa: E731
+        fixes = {"lines": {"cash": {"refs": [ref("Balance Sheet", "A9", "Cash and Cash Equivalents")]},  # not the bank balances
+                           "other_income": {"refs": []},  # the workbook has none
+                           "dividend": {"refs": [ref("Cash Flow", "A8", "Dividend Paid")]},
+                           "revenue": {"refs": []}},  # never set absent: the model needs it
+                 "scale": {"bs": 0.01}}  # the balance sheet is in lakh
+        co = model.parse_export(_book(separate()), "Test Co", overrides=fixes)
+        h, m = co["hist"][-1], co["import_map"]
+        self.assertAlmostEqual(h["cash"], 0.6)
+        self.assertAlmostEqual(h["total_assets"], 11.3)
+        self.assertEqual((h["other_income"], h["dividend"], h["revenue"]), (0.0, 40, 1250))
+        line = {x["key"]: x for x in m["lines"]}
+        self.assertEqual((line["cash"]["how"], line["cash"]["fixed"], line["other_income"]["refs"]), ("you", True, []))
+        self.assertEqual((m["statements"]["bs"]["scale_from"], m["applied"]), ("you", False))
+        # the next file from the same template: other figures, a year on, the fixes applied by themselves
+        later = separate(years=["FY 21-22 A", "FY 22-23 A", "FY 23-24 A", "FY 24-25 E", "FY 25-26 E"], times=2)
+        co2 = model.parse_export(_book(later), "Test Co", saved={m["fingerprint"]: fixes})
+        self.assertTrue(co2["import_map"]["applied"])
+        self.assertAlmostEqual(co2["hist"][-1]["cash"], 2 * 0.6)  # FY2024: the third column
+        # a fix without "dividend" lets the rules find it again; an unrelated layout ignores the saved fixes
+        self.assertFalse(model.parse_export(_book(separate(extra=True)), "Test Co", saved={m["fingerprint"]: fixes})["import_map"]["applied"])
+
+    def test_a_fixed_row_is_found_by_its_label_when_rows_move_and_said_when_gone(self):
+        fixes = {"lines": {"cash": {"refs": [{"ref": "Balance Sheet!A9", "label": "Cash and Cash Equivalents"}]},
+                           "inventory": {"refs": [{"ref": "Balance Sheet!A7", "label": "Stock of goods"}]}}}
+        co = model.parse_export(_book(separate(extra=True)), "Test Co", overrides=fixes)  # a row added above: A9 is A10 now
+        line = {x["key"]: x for x in co["import_map"]["lines"]}
+        self.assertEqual(line["cash"]["refs"][0]["ref"], "Balance Sheet!A10")
+        self.assertAlmostEqual(co["hist"][-1]["cash"], 60)
+        self.assertEqual(co["import_map"]["stale"], ["inventory"])  # no such row: the rules' reading stands, and it's said
+        self.assertAlmostEqual(co["hist"][-1]["inventory"], 190)
+        self.assertTrue(any(n.startswith("Inventories: the row chosen for it ('Stock of goods')") for n in model.data_checks(co)), model.data_checks(co))
 
     def test_real_companies_in_every_layout(self):
         """Ten companies' real statements (tests/fixtures/statements.json) in each analyst layout of

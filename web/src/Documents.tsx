@@ -1,3 +1,4 @@
+import { parseWorkbook } from './WorkbookReview'
 import { useState, type ReactNode } from 'react'
 import Sources, { AttachReport, TOPICS, useAi } from './Sources'
 import type { Upgrade } from './Model'
@@ -184,9 +185,7 @@ function AddYears({ company, onCompany }: { company: Company; onCompany: (p: Par
     setError(null)
     try {
       setBusy('Reading the Excel export…')
-      const body = new FormData()
-      body.append('file', f)
-      const p = await api<Parsed>('/api/parse', { method: 'POST', body })
+      const p = await parseWorkbook(f) // an analyst's workbook: read with the choices saved for its layout
       if (!s?.symbol) { onCompany(p, { ...p.company, name: company.name }); return }
       setBusy('Adding the export’s years…')
       let got: Parsed | null = null

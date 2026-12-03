@@ -258,6 +258,30 @@ class DemoTests(unittest.TestCase):
         with patch.object(demo_server, "MAX_UPLOAD", 10):
             self.assertEqual(self.client.post("/api/parse", files={"file": ("large.xlsx", b"x" * 11)}).status_code, 413)
 
+    def test_an_analysts_workbook_with_import_fixes(self):
+        """/api/parse returns where each line came from for an analyst's workbook, applies the user's fixes, and refuses
+        malformed ones; a financials export has no import map."""
+        from tests.test_workbook import _book, separate
+        data = _book(separate()).getvalue()
+        post = lambda **form: self.client.post("/api/parse", files={"file": ("Test Co model.xlsx", data)}, data=form)  # noqa: E731
+        first = post().json()
+        m = first["import_map"]
+        self.assertEqual(first["company"]["hist"][-1]["cash"], 70)
+        fix = {"lines": {"cash": {"refs": [{"ref": "Balance Sheet!A9", "label": "Cash and Cash Equivalents"}]}}, "scale": {"bs": 0.01}}
+        fixed = post(overrides=json.dumps(fix)).json()
+        self.assertAlmostEqual(fixed["company"]["hist"][-1]["cash"], 0.6)
+        again = post(saved=json.dumps({m["fingerprint"]: fix})).json()
+        self.assertTrue(again["import_map"]["applied"])
+        self.assertAlmostEqual(again["company"]["hist"][-1]["cash"], 0.6)
+        for bad in ({"overrides": "not json"}, {"overrides": json.dumps({"lines": {"ebitda": {"refs": []}}})},
+                    {"overrides": json.dumps({"scale": {"bs": 3}})}, {"overrides": json.dumps({"extra": 1})},
+                    {"saved": json.dumps({"not-a-fingerprint": fix})}, {"saved": json.dumps([fix])}):
+            self.assertEqual(post(**bad).status_code, 422, bad)
+        source = io.BytesIO()
+        fake_export(source)
+        export = self.client.post("/api/parse", files={"file": ("export.xlsx", source.getvalue())}).json()
+        self.assertIsNone(export["import_map"])
+
     def test_sparse_sheet_dimensions_and_invalid_model_inputs(self):
         source = io.BytesIO()
         fake_export(source)

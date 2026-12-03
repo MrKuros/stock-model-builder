@@ -91,6 +91,53 @@ def check_update(browser, url, export):
     print('OK: Update financials keeps older years, the typed price and shares, and one library entry')
 
 
+PICK = """const [label, value] = arguments; const el = document.querySelector(`select[aria-label="${label}"]`);
+Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('change', {bubbles: true}))"""
+CASH = 'Where cash and bank comes from'
+CASH_CELLS = "return [...document.querySelectorAll('.wb-table tr')].find(r=>r.querySelector('th')?.textContent==='Cash and bank')?.querySelectorAll('td.num')?.length && [...[...document.querySelectorAll('.wb-table tr')].find(r=>r.querySelector('th')?.textContent==='Cash and bank').querySelectorAll('td.num')].map(c=>c.textContent)"
+
+
+def check_workbook_review(browser, url, temp):
+    """An analyst's own workbook (no Data Sheet): "Where each line came from" shows each line's sheet, cell and label;
+    pointing cash at one row takes two clicks and updates the figures; the company is created with it; the next file
+    from the same template applies the choice by itself."""
+    from tests.test_workbook import _book, separate
+    first, later = temp / 'Test Co model.xlsx', temp / 'Test Co model FY24.xlsx'
+    first.write_bytes(_book(separate()).getvalue())
+    later.write_bytes(_book(separate(years=['FY 21-22 A', 'FY 22-23 A', 'FY 23-24 A', 'FY 24-25 E', 'FY 25-26 E'], times=2)).getvalue())
+    browser.script('localStorage.clear()')
+    browser.navigate(url + '/add')
+    browser.keys('#upload input[type=file]', str(first))
+    wait_for('where each line came from', lambda: browser.script("return !!document.querySelector('#wb-h')"), seconds=60)
+    text = ' '.join(browser.script("return document.querySelector('.wb-review').innerText").split())
+    assert 'Balance Sheet A9 · Cash and Cash Equivalents + Balance Sheet A10 · Other Bank Balances' in text, text
+    assert 'FY2024–FY2025 left out (forecast)' in text, text
+    assert browser.script(CASH_CELLS) == ['40', '50', '70'], browser.script(CASH_CELLS)
+    browser.script(PICK, CASH, 'Balance Sheet!A9')
+    wait_for('cash read from the one row', lambda: browser.script(CASH_CELLS) == ['30', '40', '60'], seconds=30)
+    assert 'your choice' in browser.script("return document.querySelector('.wb-review').innerText").lower()
+    artifacts = Path(os.environ.get('IMPORT_ARTIFACTS', '/tmp/company-import-review'))
+    artifacts.mkdir(parents=True, exist_ok=True)
+    browser.script("document.querySelector('#wb-h').scrollIntoView({block: 'start'})")
+    (artifacts / 'workbook-review.png').write_bytes(base64.b64decode(browser.command('GET', '/screenshot')))
+    browser.command('POST', '/goog/cdp/execute', {'cmd': 'Emulation.setDeviceMetricsOverride', 'params': {'width': 390, 'height': 844, 'deviceScaleFactor': 1, 'mobile': True}})
+    widths = browser.script('return [innerWidth,document.documentElement.scrollWidth,document.body.scrollWidth]')
+    assert max(widths[1:]) <= 391, widths
+    browser.script("document.querySelector('#wb-h').scrollIntoView({block: 'start'})")
+    (artifacts / 'workbook-review-390.png').write_bytes(base64.b64decode(browser.command('GET', '/screenshot')))
+    browser.command('POST', '/goog/cdp/execute', {'cmd': 'Emulation.setDeviceMetricsOverride', 'params': {'width': 1440, 'height': 1100, 'deviceScaleFactor': 1, 'mobile': False}})
+    finish_company_import(browser)
+    wait_for('workbook company created', lambda: browser.script("return location.pathname.endsWith('/summary')"), seconds=60)
+    slug = browser.script("return location.pathname.split('/')[2]")
+    doc = wait_for('workbook company saved', lambda: current(browser, slug))
+    assert doc['company']['hist'][-1]['cash'] == 60, doc['company']['hist'][-1]['cash']
+    browser.navigate(url + '/add')
+    browser.keys('#upload input[type=file]', str(later))
+    wait_for('saved choice applied', lambda: browser.script("return document.querySelector('.wb-review')?.innerText.includes('Your saved choices for this layout were applied')"), seconds=60)
+    assert browser.script(CASH_CELLS) == ['60', '80', '120'], browser.script(CASH_CELLS)  # FY2022-24, twice the figures
+    print('OK: an analyst workbook shows where each line came from; a line repointed in two clicks sticks to the layout')
+
+
 def main():
     if not JIO.is_file():
         raise SystemExit(f'Official Jio PDF is required: {JIO}')
@@ -235,6 +282,7 @@ def main():
                 print('OK: mobile upload layout and personal-library isolation')
                 browser.command('POST', '/goog/cdp/execute', {'cmd': 'Emulation.setDeviceMetricsOverride', 'params': {'width': 1440, 'height': 1100, 'deviceScaleFactor': 1, 'mobile': False}})
                 check_update(browser, url, export)
+                check_workbook_review(browser, url, temp)
             except BaseException:
                 log.flush(); log.seek(0); print(log.read(), file=sys.stderr)
                 if browser.session:

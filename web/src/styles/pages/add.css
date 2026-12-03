@@ -165,4 +165,24 @@
   /* above the phone's bottom bar (shell.css .bnav, about 59px) */
   .import-confirm { margin:22px -19px -19px; padding:12px 19px; bottom:calc(60px + env(safe-area-inset-bottom)); }
   .import-review :is(input, select, textarea, button, label, summary, a) { scroll-margin:72px 0 calc(170px + env(safe-area-inset-bottom)); }
+  .wb-pane :is(select, button) { scroll-margin:72px 0 calc(80px + env(safe-area-inset-bottom)); }
 }
+
+/* Where each line came from (WorkbookReview): an analyst's workbook read by rules, each line's row choosable */
+.wb-review { display:grid; gap:12px; margin:22px 0 0; min-width:0; }
+.wb-review h3 { margin:0; }
+.wb-meta { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px 20px; margin:0; font-size:var(--fs-12); }
+.wb-meta div { min-width:0; }
+.wb-meta dt { font-weight:600; color:var(--ink-2); }
+.wb-meta dd { margin:2px 0 0; display:grid; gap:4px; justify-items:start; }
+.wb-meta select, .wb-table select { border:1px solid var(--rule-2); border-radius:var(--r); background:var(--panel); color:var(--ink); font:400 var(--fs-12) var(--ui); min-height:30px; padding:3px 6px; max-width:100%; }
+.wb-table select { width:240px; }
+.wb-table th.wb-change { text-align:left; }
+.wb-table th[scope=row] { white-space:nowrap; }
+.wb-table :is(th, td).wb-from { min-width:220px; max-width:340px; text-align:left; white-space:normal; font-size:var(--fs-12); }
+.wb-from > * { display:block; overflow-wrap:anywhere; }
+.wb-from .tag { display:inline-block; margin-top:2px; }
+.wb-from small:not(.tag) { color:var(--ink-3); }
+.wb-table tr.wb-first > * { border-top:2px solid var(--rule-2); }
+.wb-review[aria-busy=true] .wb-table td.num { opacity:.55; }
+.wb-pane { margin-top:22px; }

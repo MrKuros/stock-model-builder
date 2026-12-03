@@ -15,9 +15,12 @@ read(wb, name) returns what model.parse_export builds from a Data Sheet, (name, 
 lines it found no row for."""
 import calendar
 import difflib
+import hashlib
 import itertools
 import re
 from datetime import date, datetime
+
+from openpyxl.utils import get_column_letter
 
 # A label is lower-cased, "&" made "and", punctuation dropped, spaces collapsed before these patterns run.
 # (key, statement, pattern, exclude, how): "first" takes the first matching row; "sum" adds every matching row.
@@ -172,20 +175,22 @@ def _blocks(ws):
             marks = _forecast_marks(rows, i, set(years))
             cols = {c: (d, marks.get(c, f)) for c, (d, f) in years.items()}
             text = " ".join(str(x) for row in [*title[-3:], r] for x in row if isinstance(x, str))
-            cur = {"title": ws.title + " " + text, "cols": cols, "rows": [], "first": min(cols),
+            cur = {"title": ws.title + " " + text, "sheet": ws.title, "cols": cols, "rows": [], "refs": [], "first": min(cols),
                    "scale": next((s for p, s in UNITS if re.search(p, text.lower())), None),
                    "foreign": bool(re.search(FOREIGN, text.lower()))}
             blocks.append(cur)
             title = []
             continue
-        label = next((v for v in r[:(cur["first"] if cur else len(r))] if isinstance(v, str) and len(re.findall(r"[A-Za-z]", v)) >= 2), None)
+        at, label = next(((c, v) for c, v in enumerate(r[:(cur["first"] if cur else len(r))])
+                          if isinstance(v, str) and len(re.findall(r"[A-Za-z]", v)) >= 2), (None, None))
         if cur and label:
             vals = {c: n for c in cur["cols"] if c < len(r) and (n := number(r[c])) is not None}
             if vals:
                 cur["rows"].append((label.strip(), vals))
+                cur["refs"].append(f"{get_column_letter(at + 1)}{i + 1}")  # the label's cell, shown on the review
             elif _heading(label):
                 # a statement heading inside the sheet: the next rows belong to it, under the same year columns
-                cur = {**cur, "title": ws.title + " " + label, "rows": []}
+                cur = {**cur, "title": ws.title + " " + label, "rows": [], "refs": []}
                 blocks.append(cur)
         if not cur or not label:
             title.append(r)
@@ -231,8 +236,10 @@ def _down_blocks(title, rows):
         if len(run) < 2:
             continue
         text = title + " " + " ".join(str(x) for row in rows[max(0, i - 3):i] for x in row if isinstance(x, str))
-        body = [(lb, {j: n for j, _ in run if c < len(rows[j]) and (n := number(rows[j][c])) is not None}) for c, lb in labels]
-        out.append({"title": text, "cols": dict(run), "rows": [x for x in body if x[1]], "first": 0,
+        body = [(lb, {j: n for j, _ in run if c < len(rows[j]) and (n := number(rows[j][c])) is not None}, f"{get_column_letter(c + 1)}{i + 1}")
+                for c, lb in labels]
+        out.append({"title": text, "sheet": title, "cols": dict(run), "rows": [(lb, v) for lb, v, _ in body if v],
+                    "refs": [ref for _, v, ref in body if v], "first": 0,
                     "scale": next((s for p, s in UNITS if re.search(p, text.lower())), None), "foreign": bool(re.search(FOREIGN, text.lower()))})
     return out
 
@@ -305,7 +312,7 @@ CLOSE = 0.86  # difflib ratio; "depriciation" ~ "depreciation" 0.92, "total inco
 
 def _match(rows, statement, src=None):
     """{key: {column: value}} for one statement's rows, by LINES, then close spellings (CANON) for keys still missing;
-    src, when given, gets {key: [labels used]}."""
+    src, when given, gets {key: ([row indices used], "rule" or "close")}."""
     got, used = {}, set()
     # in a statement whose figures run into thousands, a row of values all under 1 is a ratio whatever its label
     # ("Tax Expense" holding the rate 0.25); a real line that small is under 0.1% of the statement either way
@@ -326,7 +333,7 @@ def _match(rows, statement, src=None):
             hit = _parent(rows, hit, key) or hit
         used.update(i for i, _ in hit)
         if src is not None:
-            src[key] = [rows[i][0] for i, _ in hit]
+            src[key] = ([i for i, _ in hit], "rule")
         cols = {c for _, v in hit for c in v}
         got[key] = {c: sum(v.get(c, 0.0) for _, v in hit) for c in cols}
     for key, names in CANON.get(statement, {}).items():
@@ -338,7 +345,7 @@ def _match(rows, statement, src=None):
             used.add(best[1])
             got[key] = dict(rows[best[1]][1])
             if src is not None:
-                src[key] = [rows[best[1]][0] + " (close spelling)"]
+                src[key] = ([best[1]], "close")
     return got
 
 
@@ -363,8 +370,46 @@ def _pick(blocks, statement, today=None):
     return best if best and score(best)[0] >= 2 else None
 
 
-def read(wb, name=None, today=None):
-    """A workbook without a Data Sheet -> (name, dates, rows, market) as model.parse_export builds them, and notes."""
+# The lines the import review shows, by statement. A fix may point a line at a row of another statement (dividends
+# from the cash flow's "Dividends paid"). revenue, net profit and depreciation can be repointed, never set absent.
+REVIEW = {"revenue": "pl", "cogs": "pl", "other_income": "pl", "dep": "pl", "interest": "pl", "pbt": "pl", "tax": "pl",
+          "pat": "pl", "dividend": "pl", "share_cap": "bs", "reserves": "bs", "borrowings": "bs", "net_block": "bs",
+          "cwip": "bs", "investments": "bs", "receivables": "bs", "inventory": "bs", "cash": "bs", "total_assets": "bs",
+          "cfo": "cf", "cfi": "cf", "cff": "cf"}
+SCALES = (1.0, 0.01, 0.1, 100.0, 1e-4, 1e-7)  # to Rs crore from crore, lakh, million, billion, thousand, rupees
+
+
+def fingerprint(picked):
+    """A workbook's layout: the statements' sheets and row labels, not their figures or years, so the next file from
+    the same template has the same one. ponytail: exact; a template that gains a row is a new layout."""
+    text = "|".join(f"{st}:{b['sheet']}:" + ",".join(norm(lb) for lb, _ in b["rows"]) for st, b in picked.items() if b)
+    return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
+def _resolve(picked, home, ref, label):
+    """(statement, row index) a fix names ("Balance Sheet!A14", "Cash and Cash Equivalents"): the cell, while its label
+    still matches; else the first row with that label on that sheet (a row added above moved it). Its own statement is
+    looked at first. None when the label is gone."""
+    sheet, _, cell = str(ref).rpartition("!")
+    n = norm(label)
+    order = sorted((st for st in picked if picked[st] and picked[st]["sheet"] == sheet), key=lambda st: st != home)
+    for st in order:
+        b = picked[st]
+        if (j := next((j for j, r in enumerate(b["refs"]) if r == cell and norm(b["rows"][j][0]) == n), None)) is not None:
+            return st, j
+    for st in order:
+        if (j := next((j for j, (lb, _) in enumerate(picked[st]["rows"]) if norm(lb) == n), None)) is not None:
+            return st, j
+    return None
+
+
+def read(wb, name=None, today=None, overrides=None, saved=None):
+    """A workbook without a Data Sheet -> (name, dates, rows, market) as model.parse_export builds them, notes, and the
+    import map the review screen shows (where each line came from, the years used and left out, each statement's unit).
+
+    overrides: the user's fixes for this file, {"lines": {key: {"refs": [{"ref", "label"}]}}, "scale": {statement:
+    factor}}; refs [] means the workbook has no such line. saved: fixes kept from earlier files, {fingerprint: fixes},
+    used when no overrides are given and this workbook has the same layout."""
     today = today or datetime.now()
     blocks = [b for ws in wb.worksheets for b in _blocks(ws)]
     if not blocks:
@@ -377,11 +422,36 @@ def read(wb, name=None, today=None):
                          "profit before tax and net profit, or share capital, reserves and total assets, under a row of years.")
     if any(picked[st]["foreign"] for st in picked if picked[st]):
         raise ValueError("These statements aren't in Indian rupees. The model works in Rs crore; convert the workbook first.")
-    lines = {}
+    fp = fingerprint(picked)
+    fixes = overrides if overrides is not None else (saved or {}).get(fp) or {}
+    fix_lines = {k: f for k, f in (fixes.get("lines") or {}).items() if k in REVIEW}
+    fix_scale = {st: x for st, x in (fixes.get("scale") or {}).items() if picked.get(st) and x in SCALES}
+    where, none, stale = {}, set(), []  # the user's rows by line, lines the user says aren't there, fixes whose row is gone
+    for key, f in fix_lines.items():
+        refs = f.get("refs") or []
+        if not refs:
+            if key not in NEED:
+                none.add(key)
+            continue
+        hits = [_resolve(picked, REVIEW[key], r.get("ref", ""), r.get("label", "")) for r in refs]
+        if None in hits or len({h[0] for h in hits}) > 1:
+            stale.append(key)  # the rules' reading stands, and the review says the saved row wasn't found
+            continue
+        where[key] = (hits[0][0], [j for _, j in hits])
+    lines, srcs, scales = {}, {}, {}
     for st, b in picked.items():
         if b:
-            scale = b["scale"] if b["scale"] is not None else 1.0  # crore unless the title says otherwise
-            got = _match(b["rows"], st)
+            scales[st] = (fix_scale[st], "you") if st in fix_scale else (b["scale"], "title") if b["scale"] is not None else (1.0, "assumed")
+            scale = scales[st][0]  # crore unless the title (or the user) says otherwise
+            src = srcs[st] = {}
+            got = _match(b["rows"], st, src)
+            for key in none | set(where):
+                got.pop(key, None)
+                src.pop(key, None)
+            for key, (home, idx) in where.items():
+                if home == st:
+                    got[key] = {c: sum(b["rows"][j][1].get(c, 0.0) for j in idx) for c in {c for j in idx for c in b["rows"][j][1]}}
+                    src[key] = (idx, "you")
             # expenses typed as negatives (a common analyst convention): depreciation is never income, so a negative
             # one means every expense line of this statement is shown negative
             flip = st == "pl" and sum(got.get("dep", {}).values()) < 0
@@ -405,8 +475,10 @@ def read(wb, name=None, today=None):
     if len(dates) < 2:
         raise ValueError("Need at least 2 reported (actual) years with both a P&L and a balance sheet; "
                          "years marked E, F or P, and years not yet ended, are forecasts and are left out.")
-    anywhere = {"dividend": _anywhere(blocks, "dividend", "pl", dates)}
-    rows = []
+    chosen = "dividend" in none or "dividend" in where  # the user said where the dividend is (or that it isn't)
+    div_src = {}
+    anywhere = {"dividend": {} if chosen else _anywhere(blocks, "dividend", "pl", dates, div_src)}
+    rows, worked = [], set()  # worked: lines worked out from others in some year
     for d in dates:
         g = lambda k, default=None: series.get(k, {}).get(d, default)  # noqa: E731
         h = {k: g(k, 0.0) for k in ("revenue", "other_income", "dep", "interest", "share_cap", "reserves", "borrowings",
@@ -414,6 +486,7 @@ def read(wb, name=None, today=None):
         h["pat"] = g("pat")
         h["pbt"] = g("pbt") if g("pbt") is not None else (h["pat"] + g("tax", 0.0))
         h["tax"] = g("tax") if g("tax") is not None else h["pbt"] - h["pat"]
+        worked |= {k for k in ("pbt", "tax") if g(k) is None}
         h["total_assets"] = g("total_assets") or g("total_liab")
         h["total_liab"] = g("total_liab") or h["total_assets"]
         if (et := g("equity_total")) is not None:
@@ -422,6 +495,7 @@ def read(wb, name=None, today=None):
             # paid-in capital, a reserve with its own name); a gap that is the minority interest isn't the owners'
             if g("reserves") is None or (abs(gap) > 0.01 * abs(et) and abs(gap - g("minority", 0.0)) > max(1.0, 0.001 * abs(et))):
                 h["reserves"] = et - h["share_cap"]
+                worked.add("reserves")
         eq = h["share_cap"] + h["reserves"]
         if h["total_assets"] and abs(h["total_liab"] - h["total_assets"]) > 0.01 * h["total_assets"] and abs(h["total_liab"] + eq - h["total_assets"]) <= 0.01 * h["total_assets"]:
             h["total_liab"] += eq  # "Total liabilities" without equity
@@ -430,7 +504,8 @@ def read(wb, name=None, today=None):
         h["other_assets"] = h["total_assets"] - h["net_block"] - h["cwip"] - h["investments"]
         h["other_liab"] = h["total_liab"] - h["share_cap"] - h["reserves"] - h["borrowings"]
         div = g("dividend") if g("dividend") is not None else anywhere.get("dividend", {}).get(d)
-        h["dividend"] = abs(div) if div is not None else abs(g("dividend_paid", 0.0))  # "Total dividend payout" may be negative
+        # "Total dividend payout" may be negative; dividends paid (cash flow) when nothing declared is given
+        h["dividend"] = abs(div) if div is not None else 0.0 if chosen else abs(g("dividend_paid", 0.0))
         for k in ("cfo", "cfi", "cff"):
             h[k] = g(k)
         rm = g("rm")
@@ -440,11 +515,72 @@ def read(wb, name=None, today=None):
                "cash": "No cash line in the balance sheet, so cash reads as nil",
                "cfo": "No cash flow from operating activities, so cash conversion can't be checked",
                "dividend": "No dividend line (declared or paid), so the payout reads as nil"}
-    found = lambda k: any(d in series.get(k, {}) for d in dates) or (k == "dividend" and (  # noqa: E731
+    found = lambda k: any(d in series.get(k, {}) for d in dates) or (k == "dividend" and not chosen and (  # noqa: E731
         any(d in series.get("dividend_paid", {}) for d in dates) or set(anywhere["dividend"]) & set(dates)))
-    notes = [f"{why}. Check the workbook if that's wrong." for k, why in missing.items() if not found(k)]
-    return _named(wb) or name or "Company", dates, rows, _market(blocks, dates), notes
+    notes = [f"{why}. Check the workbook if that's wrong." for k, why in missing.items() if not found(k) and k not in none]
+    notes += [f"{LABELS[k]}: the row chosen for it ({', '.join(repr(r.get('label', '')) for r in fix_lines[k]['refs'])}) isn't in "
+              "this workbook, so the usual rules read it." for k in stale]
+    imap = _import_map(picked, srcs, scales, dates, today, fp, fixes, overrides is None and bool(fix_lines or fix_scale),
+                       stale, none, worked, div_src, series)
+    return _named(wb) or name or "Company", dates, rows, _market(blocks, dates), notes, imap
 
+
+# The review's names for the lines (the model's own words elsewhere)
+LABELS = {"revenue": "Revenue", "cogs": "Cost of goods sold", "other_income": "Other income", "dep": "Depreciation and amortisation",
+          "interest": "Finance costs", "pbt": "Profit before tax", "tax": "Tax", "pat": "Net profit", "dividend": "Dividend",
+          "share_cap": "Share capital", "reserves": "Reserves (other equity)", "borrowings": "Borrowings", "net_block": "Net block",
+          "cwip": "Capital work in progress", "investments": "Investments", "receivables": "Trade receivables",
+          "inventory": "Inventories", "cash": "Cash and bank", "total_assets": "Total assets",
+          "cfo": "Cash from operations", "cfi": "Cash from investing", "cff": "Cash from financing"}
+WORKED = {"pbt": "Worked out: net profit plus tax", "tax": "Worked out: profit before tax less net profit",
+          "reserves": "Worked out: total equity less share capital", "total_assets": "Worked out: the total of equity and liabilities",
+          "cogs": "Worked out: materials less the change in inventory", "dividend": "Dividends paid, from the cash flow"}
+
+
+def _import_map(picked, srcs, scales, dates, today, fp, fixes, applied, stale, none, worked, div_src, series):
+    """What the review screen shows: per statement its sheet, unit and rows (values in Rs crore, for the years used);
+    the years used and left out, with why; per line where it came from."""
+    iso = lambda d: d.date().isoformat()  # noqa: E731
+    used = set(dates)
+    ref = lambda b, j: {"ref": f"{b['sheet']}!{b['refs'][j]}", "sheet": b["sheet"], "cell": b["refs"][j], "label": b["rows"][j][0]}  # noqa: E731
+    years = [{"date": iso(d), "used": d in used, "why": None if d in used else "forecast" if f is True else
+              "not ended yet" if d > today else "no balance sheet or revenue for it"}
+             for d, f in sorted(picked["pl"]["cols"].values())]
+    statements = {}
+    for st, b in picked.items():
+        if not b:
+            statements[st] = None
+            continue
+        scale, origin = scales[st]
+        out = []
+        for j, (lb, v) in enumerate(b["rows"]):
+            vals = {iso(b["cols"][c][0]): x * scale for c, x in v.items() if c in b["cols"] and b["cols"][c][0] in used}
+            if vals:
+                out.append({**ref(b, j), "values": vals})
+        statements[st] = {"sheet": b["sheet"], "scale": scale, "scale_from": origin, "rows": out}
+    lines = []
+    for key, home in REVIEW.items():
+        hit = next(((st, *srcs[st][key]) for st in ("pl", "bs", "cf") if key in srcs.get(st, {})), None)
+        if hit:
+            st, idx, how = hit
+            refs = [ref(picked[st], j) for j in idx]
+            note = "Worked out: total equity less share capital, as the reserve rows miss part of it" if key == "reserves" and key in worked else None
+        elif key in none:
+            st, refs, how, note = home, [], "you", "Not in this workbook (you said so)"
+        elif key == "dividend" and div_src:
+            st, refs, how, note = "pl", [ref(div_src["block"], j) for j in div_src["idx"]], "rule", "From another sheet"
+        elif key == "dividend" and "dividend_paid" in srcs.get("cf", {}):
+            st, (idx, how) = "cf", srcs["cf"]["dividend_paid"]
+            refs, note = [ref(picked["cf"], j) for j in idx], WORKED["dividend"]
+        else:
+            parts = {"cogs": ("rm", "inv_change"), "reserves": ("equity_total",), "total_assets": ("total_liab",)}.get(key, ())
+            refs = [ref(picked[home], j) for p in parts for j in srcs.get(home, {}).get(p, ((), ""))[0]]
+            got = key in worked or refs or (key == "total_assets" and any(series.get("share_cap", {})))
+            st, how, note = home, "worked" if got else "none", WORKED.get(key) if got else "Not found in the workbook"
+        lines.append({"key": key, "label": LABELS[key], "statement": st, "refs": refs, "how": how, "note": note,
+                      "fixed": key in (fixes.get("lines") or {}) and key not in stale})
+    return {"fingerprint": fp, "applied": applied, "fixes": fixes, "stale": stale, "years": years,
+            "statements": statements, "lines": lines}
 
 def _named(wb):
     """The company as a title cell names it ("Statement of Profit and Loss of ITC Ltd", "Historical financials —
@@ -459,15 +595,18 @@ def _named(wb):
     return None
 
 
-def _anywhere(blocks, key, statement, dates):
+def _anywhere(blocks, key, statement, dates, src=None):
     """{date: value} for a line that may sit on any sheet (a dividend schedule), from the first block whose years
-    overlap the statements' years and that has the line."""
+    overlap the statements' years and that has the line; src, when given, gets {block, idx} of the rows used."""
     for b in blocks:
-        hit = _match(b["rows"], statement).get(key)
+        rows = {}
+        hit = _match(b["rows"], statement, rows).get(key)
         if hit:
             scale = b["scale"] if b["scale"] is not None else 1.0
             got = {b["cols"][c][0]: x * scale for c, x in hit.items() if c in b["cols"]}
             if set(got) & set(dates):
+                if src is not None:
+                    src.update(block=b, idx=rows[key][0])
                 return got
     return {}
 

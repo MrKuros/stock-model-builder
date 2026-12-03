@@ -172,10 +172,11 @@ def _by_date(rows, mapping, section, blank=0.0):
     return out
 
 
-def parse_export(file, name=None):
+def parse_export(file, name=None, overrides=None, saved=None):
     """file: path or file-like of a 10-year financials Excel export (a 'Data Sheet' tab), or any workbook with the
     statements laid out by year (an analyst's own model: backend/workbook.py). name: the company's name when the file
-    doesn't give one (its file name)."""
+    doesn't give one (its file name). overrides / saved: the user's fixes to how an analyst's workbook is read
+    (workbook.read); the result then carries "import_map", what was read from where."""
     try:
         wb = openpyxl.load_workbook(file, data_only=True, read_only=True)
     except Exception as e:
@@ -184,10 +185,11 @@ def parse_export(file, name=None):
     ws = wb["Data Sheet"] if "Data Sheet" in wb.sheetnames else _export_sheet(wb)
     if ws is None:
         from backend import workbook
-        name, dates, rows, market, notes = workbook.read(wb, name)
+        name, dates, rows, market, notes, imap = workbook.read(wb, name, overrides=overrides, saved=saved)
         co = _company(name, dates, rows, market, None)
         if notes:
             co["import_notes"] = notes  # shown with the data checks when the workbook is imported
+        co["import_map"] = imap
         return co
     name = next((r[1] for r in ws.iter_rows(max_row=5, values_only=True)
                  if isinstance(r[0], str) and r[0].strip().upper() == "COMPANY NAME"), None) or name or "Company"

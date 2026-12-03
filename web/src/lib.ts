@@ -353,6 +353,7 @@ export interface Parsed {
   ttm?: Ttm | null // null: no quarters, or the last four aren't consecutive
   ttm_prev?: Ttm | null // the four quarters a year earlier, for TTM growth
   restated?: Restated | null // only on a fresh upload; null when no model of this company is saved
+  import_map?: ImportMap | null // an analyst's own workbook read by rules: what came from where (null for an export)
   fetched?: { filings: Filing[] } // added by ticker: the annual results filings its years were read from
   rule_checks?: RuleCheck[] // red, amber, clear, then needs-a-filing (missing on an old server)
   forensic?: Forensic[] // the full radar, fixed order (missing on an old server)
@@ -361,6 +362,22 @@ export interface Parsed {
   valuation: ValInputs // defaults for a new document
   drivers: Driver[]
   layout: LayoutLine[]
+}
+/** A row of an analyst's workbook: its label cell ("Balance Sheet!A14") and label. */
+export interface WorkbookRef { ref: string; sheet: string; cell: string; label: string }
+export type Statement = 'pl' | 'bs' | 'cf'
+/** The user's fixes to how a workbook is read: a line pointed at rows ([] = the workbook has none), a statement's
+ * unit (the factor to Rs crore). Saved per layout (fingerprint) in the browser. */
+export interface WorkbookFixes { lines?: Record<string, { refs: { ref: string; label: string }[] }>; scale?: Partial<Record<Statement, number>> }
+/** What /api/parse read from an analyst's workbook (backend/workbook.py _import_map). */
+export interface ImportMap {
+  fingerprint: string
+  applied: boolean // fixes saved for this layout were applied
+  fixes: WorkbookFixes // the fixes in effect
+  stale: string[] // lines whose chosen row this workbook doesn't have: read by the rules instead
+  years: { date: string; used: boolean; why: string | null }[]
+  statements: Record<Statement, { sheet: string; scale: number; scale_from: 'title' | 'assumed' | 'you'; rows: (WorkbookRef & { values: Record<string, number> })[] } | null>
+  lines: { key: string; label: string; statement: Statement; refs: WorkbookRef[]; how: 'rule' | 'close' | 'you' | 'worked' | 'none'; note: string | null; fixed: boolean }[]
 }
 /** One saved version in the local library (GET /api/models). */
 export interface ModelSummary {

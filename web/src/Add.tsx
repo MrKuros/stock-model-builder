@@ -4,6 +4,8 @@ import { PageHead, latestOf, slugOf } from './Shell'
 import { navigate, pathOf } from './route'
 import { api, clock, postJson, when, type ModelSummary, type Parsed, type Report, type WatchList } from './lib'
 import { pendingMerge, sameCompany, streamFetch } from './Fetch'
+import { keepFixes, parseWorkbook, WorkbookReview } from './WorkbookReview'
+import type { WorkbookFixes } from './lib'
 
 const HOSTED = import.meta.env.VITE_DEMO === '1'
 
@@ -270,6 +272,8 @@ export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<ReactNode>(null)
   const [over, setOver] = useState(false)
+  // an analyst's own workbook, read by rules: checked here before it is saved
+  const [review, setReview] = useState<{ file: File; p: Parsed; busy: boolean; error: string | null } | null>(null)
   const file = useRef<HTMLInputElement>(null)
   const latest = latestOf(models)
   const running = build.b.state === 'running' || build.b.state === 'adding'
@@ -292,23 +296,38 @@ export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first
     setBusy(label); setError(null)
     try { await f() } catch (e) { setError((e as Error).message) } finally { setBusy(null) }
   }
+  const save = async (p: Parsed) => {
+    const m = latest.find(x => sameCompany(x.company, p.company.name))
+    if (m) setDup({ m, what: 'upload', p, name: p.company.name })
+    else await onAdd(p)
+  }
   const upload = (f: File | undefined) => {
     if (!f) return
+    setReview(null)
     run(`Reading ${f.name}…`, async () => {
-      const body = new FormData()
-      body.append('file', f)
       let p: Parsed
-      try { p = await api<Parsed>('/api/parse', { method: 'POST', body }) } catch (e) {
+      try { p = await parseWorkbook(f) } catch (e) {
         const msg = (e as Error).message
         setError(<>{msg}{' '}
           <button type="button" className="link" onClick={() => file.current?.click()}>Choose another file</button></>)
         return
       }
-      const m = latest.find(x => sameCompany(x.company, p.company.name))
-      if (m) setDup({ m, what: 'upload', p, name: p.company.name })
-      else await onAdd(p)
+      if (p.import_map) setReview({ file: f, p, busy: false, error: null })
+      else await save(p)
     })
   }
+  const refix = async (fixes: WorkbookFixes) => {
+    if (!review) return
+    setReview({ ...review, busy: true, error: null })
+    try { const p = await parseWorkbook(review.file, fixes); setReview(r => r && { ...r, p, busy: false }) }
+    catch (e) { setReview(r => r && { ...r, busy: false, error: (e as Error).message }) }
+  }
+  const create = () => review && run('Saving it…', async () => {
+    const map = review.p.import_map!
+    keepFixes(map.fingerprint, map.fixes ?? {})
+    setReview(null)
+    await save(review.p)
+  })
   const pick = (mode: 'merge' | 'separate' | 'replace') => {
     const d = dup!
     setDup(null)
@@ -354,6 +373,17 @@ export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first
         </section>}
       </div>
       {first && building}
+      {review && <section className="pane wb-pane" aria-labelledby="wbp-h">
+        <p className="label">Before saving</p>
+        <h2 id="wbp-h">Check what we read from {review.file.name}</h2>
+        <p className="small">{review.p.company.name} · {review.p.years.length} reported years, {review.p.years[0]}–{review.p.years[review.p.years.length - 1]}.
+          {review.p.checks.length > 0 && <> {review.p.checks.length} data check{review.p.checks.length === 1 ? '' : 's'} to look at after saving.</>}</p>
+        <WorkbookReview parsed={review.p} busy={review.busy} error={review.error} onFix={refix} />
+        <div className="fetch-act">
+          <button type="button" className="primary" disabled={review.busy || !!busy} onClick={create}>{busy === 'Saving it…' ? busy : 'Create company'}</button>
+          <button type="button" className="link" onClick={() => setReview(null)}>Cancel</button>
+        </div>
+      </section>}
       {dup && <Duplicate d={dup} onCancel={() => setDup(null)} onPick={pick} />}
     </>
   )

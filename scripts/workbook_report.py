@@ -27,7 +27,9 @@ def report(path):
         got = workbook._match(b["rows"], st, src)
         for k, v in got.items():
             vals = " ".join(f"{x:,.1f}" for x in list(v.values())[-3:])
-            print(f"   {k:13} <- {' + '.join(repr(x) for x in src[k])[:90]}  [{vals}]")
+            idx, how = src[k]
+            used = " + ".join(f"{b['refs'][i]} {b['rows'][i][0]!r}" for i in idx)
+            print(f"   {k:13} <- {used[:100]}{' (close spelling)' if how == 'close' else ''}  [{vals}]")
     try:
         co = model.parse_export(path, Path(path).stem)
     except ValueError as e:

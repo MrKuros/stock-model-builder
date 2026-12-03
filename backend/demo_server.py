@@ -400,7 +400,7 @@ def import_financials(req: FinancialImportRequest):
         raise HTTPException(422, str(exc))
 
 
-def _parse(data, name=None):
+def _parse(data, name=None, overrides=None, saved=None):
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as workbook:
             members = workbook.infolist()
@@ -426,10 +426,10 @@ def _parse(data, name=None):
                             if row > SHEET_ROWS or col > SHEET_COLS:
                                 raise HTTPException(413, "The workbook has too many rows or columns for the demo.")
                         element.clear()
-        co = model.parse_export(io.BytesIO(data), name=name)
+        co = model.parse_export(io.BytesIO(data), name=name, overrides=overrides, saved=saved)
         if len(co["hist"]) > 30:
             raise HTTPException(422, "The demo accepts up to 30 reported years.")
-        return server._company_payload(co)
+        return server._company_payload(co) | {"import_map": co.get("import_map")}
     except HTTPException:
         raise
     except ValueError as e:
@@ -439,14 +439,15 @@ def _parse(data, name=None):
 
 
 @app.post("/api/parse")
-async def parse(file: UploadFile):
+async def parse(file: UploadFile, overrides: str | None = Form(None), saved: str | None = Form(None)):
     try:
         if not (file.filename or "").lower().endswith((".xlsx", ".xlsm")):  # .xlsm: only stored values are read, never macros
             raise HTTPException(422, "Upload an Excel workbook (.xlsx or .xlsm): a financials export, or your own model with the statements laid out by year.")
         data = await file.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "That workbook is over 4 MB. Use a smaller financials export.")
-        return await run_in_threadpool(_parse, data, server.upload_name(file.filename))
+        fixes, kept = server.workbook_fixes(overrides, saved)
+        return await run_in_threadpool(_parse, data, server.upload_name(file.filename), fixes, kept)
     finally:
         await file.close()
 

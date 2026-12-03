@@ -310,6 +310,37 @@ def check_design(browser, url, slug):
     print('OK: coverage, summary, valuation, forecast, financials and statements at 1440px, 1024px and 390px; theme switch')
 
 
+def check_workbook_review(browser, url, temp, models):
+    """Add company with an analyst's own workbook: the review before saving shows where each line came from; cash is
+    pointed at one row (two clicks), the company saved with it, and the next file of the layout gets it by itself."""
+    from tests.test_import_workflow import CASH, CASH_CELLS, PICK
+    from tests.test_workbook import _book, separate
+    first, later = temp / "Review Co model.xlsx", temp / "Review Co model FY24.xlsx"
+    first.write_bytes(_book(separate()).getvalue())
+    later.write_bytes(_book(separate(years=["FY 21-22 A", "FY 22-23 A", "FY 23-24 A", "FY 24-25 E", "FY 25-26 E"], times=2)).getvalue())
+    browser.navigate(url + "/add#upload")
+    browser.keys('#upload input[type="file"]', str(first))
+    wait_for("the review before saving", lambda: browser.script("return !!document.querySelector('#wbp-h')"), seconds=60)
+    widths = browser.script("return [innerWidth, document.documentElement.scrollWidth, document.body.scrollWidth]")
+    assert max(widths[1:]) <= widths[0] + 1, widths  # the table scrolls inside its frame, never the page
+    browser.command("POST", "/goog/cdp/execute", {"cmd": "Emulation.setDeviceMetricsOverride", "params": {
+        "width": 1440, "height": 1100, "deviceScaleFactor": 1, "mobile": False}})
+    assert browser.script(CASH_CELLS) == ["40", "50", "70"], browser.script(CASH_CELLS)
+    browser.script(PICK, CASH, "Balance Sheet!A9")
+    wait_for("cash read from the one row", lambda: browser.script(CASH_CELLS) == ["30", "40", "60"], seconds=30)
+    browser.click_text("Create company")
+    wait_for("reviewed workbook saved", lambda: browser.script("return location.pathname.endsWith('/summary')"), seconds=60)
+    saved = wait_for("reviewed workbook on disk", lambda: list(models.glob("review-co/*.json")))
+    assert json.loads(saved[0].read_text())["company"]["hist"][-1]["cash"] == 60
+    browser.navigate(url + "/add#upload")
+    browser.keys('#upload input[type="file"]', str(later))
+    wait_for("saved choice applied", lambda: browser.script(
+        "return document.querySelector('.wb-review')?.innerText.includes('Your saved choices for this layout were applied')"), seconds=60)
+    assert browser.script(CASH_CELLS) == ["60", "80", "120"], browser.script(CASH_CELLS)
+    browser.click_text("Cancel")
+    print("OK: an analyst workbook is checked before saving; a repointed line is saved and sticks to the layout")
+
+
 def main():
     chromium = shutil.which("chromium") or shutil.which("chromium-browser")
     driver = shutil.which("chromedriver")
@@ -405,6 +436,7 @@ def main():
                 check_kpis(browser, url, slug)
                 check_phone(browser, url, bank_slug, slug)
                 check_design(browser, url, slug)
+                check_workbook_review(browser, url, temp, models)
                 logs = browser.command("POST", "/log", {"type": "browser"})
                 errors = [r for r in logs if r.get("level") == "SEVERE"]
                 assert not errors, f"Browser console errors: {errors}"
