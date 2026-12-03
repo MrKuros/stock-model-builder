@@ -1,7 +1,7 @@
 /** Browser-owned persistence for the hosted workstation. Installed only by the hosted entry point.
  * No saved library/portfolio state is sent to another visitor or written to the API filesystem. */
 import type { Holding, HoldingRow, Ledger, LenderValuation, Txn, ModelDoc, ModelSummary, Multiples, Parsed, PortfolioView, Projection, ScreenHistory, WatchList } from './lib'
-import { handleDemoDocumentRequest, removeDemoReports } from './demo-documents'
+import { handleDemoDocumentRequest, removeDemoReports, searchLibrary } from './demo-documents'
 import { cleanBook, type TagBook } from './library'
 
 const KEY = 'stock-model-builder:browser-library:v1'
@@ -437,6 +437,9 @@ export function installDemoApi() {
         }
         return jsonLines([...events, { done: true }])
       }
+      // Search filings: every company's documents in this browser, ranked here (demo-documents.ts searchLibrary)
+      if (path === '/api/search' && method === 'POST') return searchLibrary(await body(), latest().map(([id, doc]) => ({ slug: folder(id), company: doc.company.name,
+        symbol: doc.company.source?.symbol ?? null, reports: doc.reports ?? [] })), original, req.signal)
       if (path === '/api/nse/search' && method === 'POST') {
         const q = String((await body()).q ?? '').toLowerCase()
         return response({ results: browserCompanies().filter(c => c.name.toLowerCase().includes(q) || c.symbol.toLowerCase().includes(q)).map(({ symbol, name }) => ({ symbol, name })), error: 'Search covers uploaded browser companies. Use Excel upload to add a new company; live exchange discovery is not configured.' })

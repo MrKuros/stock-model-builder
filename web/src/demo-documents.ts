@@ -1,5 +1,6 @@
 import type { Report } from './lib'
 import { needsScanRecognition, readingQuality } from './pdf-financials'
+import { bm25, count, pageWords, picks, rank, snippet, terms, type Counted, type SearchDoc } from './search'
 
 type StoredReport = { id: string; file: string; pages: string[]; layoutVersion?: number; ocrPages?: number[]; lowConfidencePages?: number[]; unreadablePages?: number[]; skippedScanPages?: number[] }
 // Bump when page reading changes, so cached text from an older reader is read again.
@@ -204,6 +205,7 @@ async function upload(form: FormData, progress?: (message: string) => void, sign
       if (chars < 20) return response({ detail: ocrUnavailable ? 'This PDF has no searchable text and the scan reader could not start in this browser. Try a current Chrome, Edge, Firefox or Safari, or a searchable PDF export.' : 'No readable text was found after scan recognition. Try a clearer, upright scan or a searchable PDF export.' }, 422)
       existing = { id, file: file.name.slice(0, 200), pages, layoutVersion: LAYOUT_VERSION, ocrPages, lowConfidencePages, unreadablePages, skippedScanPages }
       await put('reports', existing)
+      counted.delete(id)
     } catch (error) {
       if (signal?.aborted) throw error
       const name = (error as Error)?.name ?? '', message = (error as Error)?.message ?? ''
@@ -216,15 +218,6 @@ async function upload(form: FormData, progress?: (message: string) => void, sign
   return response({ id, file: existing.file, year, kind, pages: existing.pages.length, ocrPages: existing.ocrPages ?? [], lowConfidencePages: existing.lowConfidencePages ?? [], unreadablePages: existing.unreadablePages ?? [], skippedScanPages: existing.skippedScanPages ?? [] })
 }
 
-// the local app's search rules (backend/ai.py terms, question_terms): stop words out, a plural's s dropped, analyst synonyms
-const STOP = new Set(('that this with from their them they have been will would which what when while there than into over under about more less also only just ' +
-  'such some most much very each other ours year years how why the and for are was were has had does did its our you your any all can could should ' +
-  "company management what's give tell said says").split(' '))
-const SYNONYMS: Record<string, string[]> = { headcount: ['employee'], workforce: ['employee'], staff: ['employee'], attrition: ['turnover'], tcv: ['deal', 'order'],
-  capex: ['expenditure'], guidance: ['outlook'], sale: ['revenue'], topline: ['revenue'], debt: ['borrowing'], earning: ['profit'], pat: ['profit'] }
-const pageWords = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+(?:[&-][\p{L}\p{N}]+)*/gu) ?? [])
-  .filter(w => !STOP.has(w) && (w.length >= 3 || /^\d+$/.test(w))).map(w => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
-const terms = (text: string) => { const t = [...new Set(pageWords(text))]; return [...new Set([...t, ...t.flatMap(w => SYNONYMS[w] ?? [])])] }
 type Body = { reports?: Report[]; question?: string; search_only?: boolean; slug?: string; company?: { name?: string }; filings?: unknown[]; notes?: Record<string, unknown> }
 // ponytail: the page text one AI answer reads (demo_server.ASK_CHARS), split evenly over the best pages and centred
 // on the first matching word; a question needing more of a page is asked narrower.
@@ -248,11 +241,11 @@ function window(raw: string, q: string[], share: number) {
 async function search(body: Body, fallbackFetch?: typeof fetch, signal?: AbortSignal | null) {
   const words = terms(body.question ?? '')
   if (!words.length) return response({ hits: [], answer: null, missing: [], message: 'Enter a few specific words to search, such as capex, guidance or operating margin.' })
-  const all: { report: Report; text: string; page: number; tokens: string[] }[] = [], missing: string[] = []
+  const all: ({ report: Report; text: string; page: number } & Counted)[] = [], missing: string[] = []
   for (const report of body.reports ?? []) {
     const stored = await read<StoredReport>('reports', report.id)
     if (!stored) { missing.push(report.file); continue }
-    stored.pages.forEach((text, i) => all.push({ report, text, page: i + 1, tokens: pageWords(text) }))
+    stored.pages.forEach((text, i) => all.push({ report, text, page: i + 1, ...count(text) }))
   }
   // the model's own statements are always a source: the API writes them as pages, kept here like an attached PDF's
   if (fallbackFetch && body.company) {
@@ -262,47 +255,91 @@ async function search(body: Body, fallbackFetch?: typeof fetch, signal?: AbortSi
       if (r.ok) {
         const st = await r.json() as { report: Report; pages: string[] }
         await put('reports', { id: st.report.id, file: st.report.file, pages: st.pages, layoutVersion: LAYOUT_VERSION } satisfies StoredReport)
-        st.pages.forEach((text, i) => all.push({ report: st.report, text, page: i + 1, tokens: pageWords(text) }))
+        st.pages.forEach((text, i) => all.push({ report: st.report, text, page: i + 1, ...count(text) }))
       }
     } catch (error) { if ((error as Error).name === 'AbortError') throw error } // documents alone still answer
   }
-  const average = all.reduce((n, p) => n + p.tokens.length, 0) / (all.length || 1)
-  const frequencies = words.map(word => all.filter(p => p.tokens.includes(word)).length)
-  const ranked = all.map(p => {
-    const score = words.reduce((total, word, i) => {
-      const count = p.tokens.filter(t => t === word).length
-      const idf = Math.log(1 + (all.length - frequencies[i] + .5) / (frequencies[i] + .5))
-      return total + (count ? idf * count * 2.2 / (count + 1.2 * (.25 + .75 * p.tokens.length / (average || 1))) : 0)
-    }, 0)
-    const first = words.map(w => p.text.toLowerCase().indexOf(w)).filter(i => i >= 0).sort((a, b) => a - b)[0] ?? 0
-    return { p, score, first }
-  }).filter(h => h.score > 0).sort((a, b) => b.score - a.score).slice(0, 6)
-  const hits = ranked.map(({ p, score, first }) => {
-    const start = Math.max(0, first - 110)
-    return { report: p.report.id, file: p.report.file, year: p.report.year, kind: p.report.kind ?? 'annual', date: p.report.date ?? null,
-      page: p.page, score, snippet: (start ? '…' : '') + p.text.slice(start, start + 420) + (start + 420 < p.text.length ? '…' : '') }
-  })
+  const scores = bm25(all, words)
+  const ranked = all.map((p, i) => ({ p, score: scores[i] })).filter(h => h.score > 0).sort((a, b) => b.score - a.score).slice(0, 6)
+  const hits = ranked.map(({ p, score }) => ({ report: p.report.id, file: p.report.file, year: p.report.year, kind: p.report.kind ?? 'annual',
+    date: p.report.date ?? null, page: p.page, score, snippet: snippet(p.text, words) }))
   const pagesOnly = 'Matching source pages, ranked by keyword relevance. Open a page to read the original text.'
   if (!hits.length) return response({ hits, answer: null, missing, message: 'No source pages use those words. Try a different term.' })
   if (body.search_only || !fallbackFetch || !body.slug) return response({ hits, answer: null, missing, message: pagesOnly })
   // AI answer: the best pages' text goes to the stateless API, which answers from it only and checks every quote
   // and number by rules; the answer is kept in this browser like the page text.
-  const best = ranked.slice(0, ASK_AI_PAGES), share = Math.floor(ASK_CHARS / best.length)
-  const pages = best.map(({ p }) => ({ report: p.report.id, page: p.page, text: window(p.text, words, share) }))
-  const reports = [...new Map(best.map(({ p }) => [p.report.id, p.report])).values()]
+  const got = await answer(fallbackFetch, signal, { question: body.question, company: (body.company?.name ?? 'the company').slice(0, 200) },
+    ranked.slice(0, ASK_AI_PAGES).map(({ p }) => ({ report: p.report, page: p.page, text: p.text })), words)
+  if (got.value) {
+    const saved = await read<{ id: string }[]>('answers', body.slug) ?? []
+    await put('answers', [got.value, ...saved.filter(a => a.id !== got.value!.id)].slice(0, 200), body.slug)
+    return response({ hits, answer: got.value, missing, message: '' })
+  }
+  return response({ hits, answer: null, missing, message: `No AI answer this time: ${got.why} ${pagesOnly}` })
+}
+
+/** The best pages (each cut to its share of ASK_CHARS by window()) sent to the site's stateless answer API
+ * (demo_server ask_answer): the answer, or why there is none. */
+async function answer(fallbackFetch: typeof fetch, signal: AbortSignal | null | undefined, ask: Record<string, unknown>,
+  best: { report: Report & { company?: string }; page: number; text: string }[], words: string[]): Promise<{ value?: { id: string }; why: string }> {
+  const share = Math.floor(ASK_CHARS / best.length)
+  const pages = best.map(b => ({ report: b.report.id, page: b.page, text: window(b.text, words, share) }))
+  const reports = [...new Map(best.map(b => [b.report.id, b.report])).values()]
   let why = 'the AI service did not respond.'
   try {
     const result = await fallbackFetch('/api/ask/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
-      body: JSON.stringify({ question: body.question, company: (body.company?.name ?? 'the company').slice(0, 200), reports, pages }) })
+      body: JSON.stringify({ ...ask, reports, pages }) })
     const value = await result.json().catch(() => null)
-    if (result.ok && value?.id) {
-      const saved = await read<{ id: string }[]>('answers', body.slug) ?? []
-      await put('answers', [value, ...saved.filter(a => a.id !== value.id)].slice(0, 200), body.slug)
-      return response({ hits, answer: value, missing, message: '' })
-    }
+    if (result.ok && value?.id) return { value, why }
     if (typeof value?.detail === 'string') why = value.detail
   } catch (error) { if ((error as Error).name === 'AbortError') throw error }
-  return response({ hits, answer: null, missing, message: `No AI answer this time: ${why} ${pagesOnly}` })
+  return { why }
+}
+
+/** Search filings on the shared site: every company in this browser's library, its documents' pages counted once
+ * while the tab is open (backend/search.py keeps them in memory the same way), ranked by search.ts rank(). */
+const counted = new Map<string, { texts: string[]; pages: Counted[] }>()
+export interface LibraryCompany { slug: string; company: string; symbol?: string | null; reports: Report[] }
+type SearchBody = { query?: string; kind?: string | null; year?: string | null; slugs?: string[] | null; answer?: boolean }
+export async function searchLibrary(body: SearchBody, library: LibraryCompany[], fallbackFetch?: typeof fetch, signal?: AbortSignal | null) {
+  const t0 = performance.now(), query = (body.query ?? '').split(/\s+/).filter(Boolean).join(' ')
+  const cos = library.map(c => ({ ...c, reports: c.reports.filter(r => ['annual', 'transcript', 'presentation'].includes(r.kind ?? 'annual')) }))
+  const documents = Object.fromEntries(cos.map(c => [c.slug, c.reports.length]))
+  const years = [...new Set(cos.flatMap(c => c.reports.map(r => r.year)))].sort().reverse()
+  const docs: SearchDoc[] = [], missing: string[] = [], searched = new Set<string>()
+  let n = 0, pages = 0
+  for (const c of cos) {
+    if (body.slugs && !body.slugs.includes(c.slug)) continue
+    for (const report of c.reports) {
+      if (body.kind && (report.kind ?? 'annual') !== body.kind || body.year && report.year !== body.year) continue
+      if (query) {
+        let got = counted.get(report.id)
+        if (!got) {
+          const stored = await read<StoredReport>('reports', report.id)
+          if (!stored) { missing.push(`${c.company}: ${report.file}`); continue }
+          got = { texts: stored.pages, pages: stored.pages.map(count) }
+          counted.set(report.id, got)
+        }
+        docs.push({ slug: c.slug, company: c.company, symbol: c.symbol, report, ...got })
+      }
+      n++; pages += report.pages; searched.add(c.slug)
+    }
+  }
+  const found = query ? rank(docs, query) : { terms: [], hits: [], matches: {}, every: {} }
+  let answered: { id: string } | null = null, message = ''
+  if (query && body.answer && found.hits.length) {
+    if (!fallbackFetch) message = 'AI answers are unavailable here, so these are the pages that use your words.'
+    else {
+      const text = (h: typeof found.hits[number]) => counted.get(h.report)!.texts[h.page - 1]
+      const report = (h: typeof found.hits[number]) => ({ ...cos.find(c => c.slug === h.slug)!.reports.find(r => r.id === h.report)!, company: h.company })
+      const got = await answer(fallbackFetch, signal, { question: query, company: 'the companies in this browser', across: true },
+        picks(found.hits).map(h => ({ report: report(h), page: h.page, text: text(h) })), terms(query))
+      if (got.value) answered = got.value
+      else message = `No AI answer this time: ${got.why}`
+    }
+  }
+  return response({ query, ...found, documents, years, searched: { companies: searched.size, documents: n, pages }, missing, answer: answered, message,
+    ms: Math.round(performance.now() - t0) })
 }
 
 /** What changed: both documents' page text from this browser, gzipped, to the stateless API, which compares them by

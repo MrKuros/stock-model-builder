@@ -8,7 +8,7 @@ import { docLabel, NAMES, api, postJson, when, type Check, type DocKind, type Dr
 import { isLender } from './Lender'
 
 /** A page of an attached document: what the answer cites, or a page the rules picked. */
-export interface Cite { report: string; file: string; year: string; kind: DocKind; date?: string | null; page: number; quote?: string }
+export interface Cite { report: string; file: string; year: string; kind: DocKind; date?: string | null; page: number; quote?: string; company?: string | null }
 interface Hit extends Cite { score: number; snippet: string }
 export interface Answer {
   id: string; question: string; status: 'answered' | 'partial' | 'failed' | 'not_found'; answer: string | null; citations: Cite[]
@@ -267,7 +267,7 @@ export function PageText({ cite, onClose }: { cite: Cite | null; onClose: () => 
   }
   useEffect(() => { document.getElementById('ask-mark')?.scrollIntoView({ block: 'center' }) }, [page])
   return (
-    <Sheet open={!!cite} title={cite ? `${docName(cite)}, page ${cite.page}${page ? ` of ${page.pages}` : ''}` : ''} onClose={onClose} full>
+    <Sheet open={!!cite} title={cite ? `${cite.company ? `${cite.company}: ` : ''}${docName(cite)}, page ${cite.page}${page ? ` of ${page.pages}` : ''}` : ''} onClose={onClose} full>
       {cite && <p className="small muted">{cite.file}{cite.quote ? ' · the cited quote is marked' : ''}</p>}
       {error ? <p className="error" role="alert">{error}</p> : !page ? <p className="small" role="status">Loading the page…</p>
         : <pre className="page-text" tabIndex={0}>{body}</pre>}

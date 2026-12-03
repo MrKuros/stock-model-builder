@@ -276,7 +276,7 @@ def check_phone(browser, url, bank_slug, industrial_slug):
 
 
 # The library pages: address, the start of the tab title, the rail link that is marked current.
-TOP_PAGES = (('/', 'Coverage'), ('/portfolio', 'Portfolio'), ('/screens', 'Screens'), ('/compare', 'Compare companies'),
+TOP_PAGES = (('/', 'Coverage'), ('/portfolio', 'Portfolio'), ('/screens', 'Screens'), ('/compare', 'Compare companies'), ('/search', 'Search filings'),
              ('/funds', 'Mutual funds'), ('/indices', 'Indices'), ('/ipos', 'IPOs'), ('/market', 'Market today'),
              ('/economy', 'Economy'), ('/add', 'Add company'))
 

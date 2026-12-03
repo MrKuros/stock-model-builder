@@ -5,6 +5,7 @@ import Funds from './Funds'
 import Ipos from './Ipos'
 import Economy from './Economy'
 import Compare from './Compare'
+import SearchPage from './Search'
 import Screens from './Screens'
 import Indices from './Indices'
 import Market, { withEod } from './Market'
@@ -387,7 +388,7 @@ export default function App() {
   if (open) lastUrl.current = location.pathname + location.search
   useEffect(() => {
     if (route.slug) return
-    document.title = route.top === 'add' ? `Add company · ${TITLE}` : route.top === 'portfolio' ? `Portfolio · ${TITLE}` : route.top === 'funds' ? `Mutual funds · ${TITLE}` : route.top === 'ipos' ? `IPOs · ${TITLE}` : route.top === 'economy' ? `Economy · ${TITLE}` : route.top === 'compare' ? `Compare companies · ${TITLE}` : route.top === 'screens' ? `Screens · ${TITLE}` : route.top === 'indices' ? `${route.sub ? `${route.sub} · ` : ''}Indices · ${TITLE}` : route.top === 'market' ? `Market today · ${TITLE}` : route.top === 'none' ? `No page here · ${TITLE}` : `Coverage · ${TITLE}`
+    document.title = route.top === 'add' ? `Add company · ${TITLE}` : route.top === 'portfolio' ? `Portfolio · ${TITLE}` : route.top === 'funds' ? `Mutual funds · ${TITLE}` : route.top === 'ipos' ? `IPOs · ${TITLE}` : route.top === 'economy' ? `Economy · ${TITLE}` : route.top === 'compare' ? `Compare companies · ${TITLE}` : route.top === 'search' ? `Search filings · ${TITLE}` : route.top === 'screens' ? `Screens · ${TITLE}` : route.top === 'indices' ? `${route.sub ? `${route.sub} · ` : ''}Indices · ${TITLE}` : route.top === 'market' ? `Market today · ${TITLE}` : route.top === 'none' ? `No page here · ${TITLE}` : `Coverage · ${TITLE}`
     if (route.anchor) { window.setTimeout(() => document.getElementById(route.anchor)?.scrollIntoView({ block: 'start' }), 60); return }
     window.scrollTo({ top: route.y ?? 0, behavior: 'instant' })
     if (openRef.current) flushRef.current() // the list shows the values you just set
@@ -417,7 +418,7 @@ export default function App() {
       setParsed={next => setParsed(p => p && mine<Parsed>(x => ({ ...next, restated: x.restated }))(p))} onDelete={removeOpen} />
     {global}
   </>)
-  const top = route.top === 'add' || route.top === 'portfolio' || route.top === 'funds' || route.top === 'screens' || route.top === 'indices' || route.top === 'ipos' || route.top === 'market' || route.top === 'economy' || route.top === 'compare' ? route.top : 'home'
+  const top = route.top === 'add' || route.top === 'portfolio' || route.top === 'funds' || route.top === 'screens' || route.top === 'indices' || route.top === 'ipos' || route.top === 'market' || route.top === 'economy' || route.top === 'compare' || route.top === 'search' ? route.top : 'home'
   const n = models ? new Set(models.map(m => slugOf(m.id))).size : null
   const building = build.b.symbol && build.b.state !== 'done' && route.top !== 'add'
   return (
@@ -447,6 +448,8 @@ export default function App() {
           ? <Economy />
           : route.top === 'compare'
           ? <Compare models={models} error={listError} />
+          : route.top === 'search'
+          ? <SearchPage models={models} />
           : route.top === 'screens'
           ? <Screens models={models} error={listError} />
           : route.top === 'indices'

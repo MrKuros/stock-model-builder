@@ -132,7 +132,20 @@ def check_notebook_and_documents(browser, url, slug, report, public=False):
     browser.script("[...document.querySelectorAll('.ask-hits li')].find(li => !li.innerText.includes('financial statements')).querySelector('button.link').click()")
     wait_for('PDF original page text', lambda: browser.script('return document.querySelector("pre.page-text")?.innerText.includes("capex expansion")'))
     browser.click('dialog[open] .sheet-h button')
-    print('OK: manual notebook save/reload; browser PDF worker → extraction → durable reference → keyword search → AI answer (offline service) with a checked citation → original page')
+    # Search filings: every company's documents in this browser, ranked here; the answer across companies by the same service
+    browser.navigate(f'{url}/search')
+    browser.keys('.srch-page input[type=search]', 'capex expansion')
+    browser.click('.srch-page button[type=submit]')
+    wait_for('hits grouped by company, words marked', lambda: browser.script(
+        'const c = document.querySelector(".srch-co"); return !!c && [...c.querySelectorAll("mark")].some(m => m.innerText.toLowerCase() === "capex")'))
+    browser.click('.srch-hits button.link')
+    wait_for('the found page opens from browser storage', lambda: browser.script('return document.querySelector("pre.page-text")?.innerText.includes("capex expansion")'))
+    browser.click('dialog[open] .sheet-h button')
+    if not public:
+        browser.click_text('Answer across companies')
+        wait_for('answer across companies, each citation naming its company', lambda: browser.script(
+            "const c = document.querySelector('.srch-page .ask-card'); return !!c && c.textContent.includes('rule checks passed') && c.querySelector('.ask-cites button.link')?.innerText.includes(' · ')"), seconds=30)
+    print('OK: manual notebook save/reload; browser PDF worker → extraction → durable reference → keyword search → AI answer (offline service) with a checked citation → original page; Search filings across the browser library')
 
 
 def fake_groq(messages, *args, **kwargs):
