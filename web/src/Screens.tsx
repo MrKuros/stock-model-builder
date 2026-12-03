@@ -10,7 +10,7 @@ import { TableWrap } from './ui/Table'
 const HOSTED = import.meta.env.VITE_DEMO === '1'
 type Saved = { screens: Screen[]; damaged: boolean }
 const name = (r: ModelSummary) => properName(r.company).replace(/\s+(ltd\.?|limited)$/i, '')
-const UNIT: Record<Metric['unit'], string> = { cr: 'Rs cr', pct: '%', pp: 'pp', x: 'x', n: 'years' }
+const UNIT: Record<Metric['unit'], string> = { cr: 'Rs cr', pct: '%', pp: 'pp', x: 'x', n: 'years', d: 'days', num: '' }
 const newId = (n: string) => `${n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || 'screen'}-${Date.now().toString(36)}`
 const blank = (): Condition => ({ metric: 'roce', op: '>', value: 15 })
 const fromPreset = (p: typeof PRESETS[number]): Screen => ({ id: '', name: p.name, join: p.join, year: p.year, groups: structuredClone(p.groups) })
@@ -18,7 +18,7 @@ const fromPreset = (p: typeof PRESETS[number]): Screen => ({ id: '', name: p.nam
 const words = (c: Condition) => {
   const m = metric(c.metric)!
   const k = m.years ? c.years ?? m.years[0] : null
-  return `${m.short}${k && m.unit !== 'n' ? ` ${k}Y` : ''} ${OPS.find(o => o[0] === c.op)![1]} ${c.value}${m.unit === 'pct' ? '%' : m.unit === 'pp' ? ' pp' : m.unit === 'x' ? 'x' : m.unit === 'n' ? ` of ${k}` : ' cr'}`
+  return `${m.short}${k && m.unit !== 'n' ? ` ${k}Y` : ''} ${OPS.find(o => o[0] === c.op)![1]} ${c.value}${m.unit === 'pct' ? '%' : m.unit === 'pp' ? ' pp' : m.unit === 'x' ? 'x' : m.unit === 'n' ? ` of ${k}` : m.unit === 'd' ? ' days' : m.unit === 'num' ? '' : ' cr'}`
 }
 function show(v: number | null, c: Condition) {
   const m = metric(c.metric)!
@@ -27,6 +27,8 @@ function show(v: number | null, c: Condition) {
   if (m.unit === 'pct') return fmt(v, 'pct')
   if (m.unit === 'pp') return signed(v, 'pp')
   if (m.unit === 'x') return `${v.toFixed(2)}x`
+  if (m.unit === 'd') return `${v} days`
+  if (m.unit === 'num') return v.toFixed(1)
   return `${v} of ${c.years ?? m.years![0]}`
 }
 
@@ -90,7 +92,7 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
   return (
     <main id="main" className="page screens" tabIndex={-1}>
       <PageHead label="Library" title="Screens"
-        purpose={<>Find companies in your library by reported lines, margins, returns, leverage, growth and valuation at <T k="cmp" />, combined with
+        purpose={<>Find companies in your library by reported lines, margins, returns, leverage, growth, valuation at <T k="cmp" /> and price technicals (moving averages, RSI, 52-week range), combined with
           AND and OR. {HOSTED ? 'Saved screens stay in this browser.' : <>Saved screens are kept in <code>models/screens.json</code>.</>} Rules only; analysis, not a recommendation.</>}
         loading={models == null} answer={answer}
         next={<a className="btn" href="/add">Add company</a>} />
@@ -186,6 +188,8 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
         <p className="small-note">Each company is read at its latest saved version: reported figures for {yearOk ?? 'its latest reported year'} (consolidated where filed;
           ROE, ROCE and net debt/EBITDA as the model computes them), CMP and bear/base/bull fair values as on Coverage, and P/E, EV/EBITDA and P/B at CMP on the last
           reported year. A CAGR needs both ends positive; “years grew” counts the years with growth in the window; CFO/PAT is cumulative over the window.
+          Technicals (moving averages, RSI, crosses, 52-week range, relative strength against the Nifty 50, traded value)
+          are read on the daily prices saved with each model, as of their last day; fetch prices on Price &amp; market risk to add or refresh them.
           A company without a value for a condition fails it. EBITDA, ROCE, debt and net cash are not tested for banks and NBFCs.</p>
       </section>
     </main>
@@ -219,7 +223,7 @@ function Cond({ c, n, uid, join, onChange, onRemove }: { c: Condition; n: number
       <label className="sr" htmlFor={id('m')}>Condition {n}: metric</label>
       <select id={id('m')} className="sel scr-m" value={c.metric} onChange={e => {
         const x = metric(e.target.value)!
-        onChange({ metric: x.key, years: x.years?.[0], value: x.key === c.metric ? c.value : x.unit === 'pct' ? 15 : x.unit === 'pp' ? 5 : x.unit === 'x' ? 1 : x.unit === 'n' ? x.years![0] : 0 })
+        onChange({ metric: x.key, years: x.years?.[0], value: x.key === c.metric ? c.value : x.unit === 'pct' ? 15 : x.unit === 'pp' ? 5 : x.unit === 'x' ? 1 : x.unit === 'n' ? x.years![0] : x.unit === 'num' ? 50 : x.unit === 'd' ? 30 : 0 })
       }}>
         {groups.map(g => <optgroup key={g} label={g}>{METRICS.filter(x => x.group === g).map(x =>
           <option key={x.key} value={x.key} disabled={!!x.pending}>{x.label}{x.pending ? ` (${x.pending.toLowerCase()})` : ''}</option>)}</optgroup>)}
@@ -235,7 +239,7 @@ function Cond({ c, n, uid, join, onChange, onRemove }: { c: Condition; n: number
           onChange={e => { setText(e.target.value); const v = Number(e.target.value.replace(/,/g, '')); if (e.target.value.trim() !== '' && Number.isFinite(v)) onChange({ value: v }) }} />
         <span className="field-u" aria-hidden="true">{UNIT[m.unit]}</span></span>
       <button type="button" className="btn scr-x" onClick={onRemove} aria-label={`Remove condition ${n}`}>×</button>
-      {m.cmp && <span className="field-hint scr-hint">at today’s CMP</span>}
+      {m.cmp && <span className="field-hint scr-hint">{m.hint ?? 'at today’s CMP'}</span>}
     </li>
   )
 }

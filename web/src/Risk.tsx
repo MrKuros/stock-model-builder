@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { More, Next, PageHead } from './Shell'
 import { Field } from './ui/Field'
 import { TableWrap } from './ui/Table'
@@ -11,7 +11,7 @@ import { MarketFeed } from './MarketFeed'
 import { PriceChart } from './ui/PriceChart'
 import { niceTicks } from './Chart'
 import { useWidth } from './Ruler'
-import { api, fmt, money, postJson, rs, type Band, type Bands, type Delivery, type ModelDoc, type Multiple, type Parsed, type PriceSeries, type Projection } from './lib'
+import { api, fmt, money, postJson, rs, type Band, type Bands, type Delivery, type ModelDoc, type Multiple, type Parsed, type PriceSeries, type Projection, type Technicals } from './lib'
 
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
 const pc = (v: number | null | undefined) => fmt(v, 'pct')
@@ -111,9 +111,10 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
           <section className="blk" aria-labelledby="rk-p-h">
             <h2 id="rk-p-h">Share price against fair value</h2>
             <PriceChart prices={d.prices} marks={v ? [{ name: 'Bear', at: v.scenarios.bear.per_share }, { name: 'Base', at: v.scenarios.base.per_share, base: true },
-              { name: 'Bull', at: v.scenarios.bull.per_share }] : []} />
+              { name: 'Bull', at: v.scenarios.bull.per_share }] : []} averages />
           </section>
           <PriceSections b={b} dl={dl} nseSym={nseSym} />
+          {projection?.technicals && <TechSection t={projection.technicals} />}
           <BandsSection b={b} lender={parsed.kind === 'lender'} />
           <section className="blk" aria-labelledby="rk-s-h">
             <h2 id="rk-s-h">Return and risk</h2>
@@ -209,6 +210,47 @@ function PriceSections({ b, dl, nseSym }: { b: Bands | null; dl: Delivery | null
     </div>}
     {nseSym && <p className="small muted">Delivery: shares marked for delivery against all shares traded, from NSE for {nseSym}: its quote during the day (refreshed at most every 15 minutes),
       else its published end-of-day bhavcopy. A high share delivered means buyers taking the shares rather than trading within the day.</p>}
+  </section>
+}
+
+const signedPc = (v: number) => `${v >= 0 ? '+' : '−'}${pc(Math.abs(v))}`
+const vsAvg = (t: Technicals, n: 20 | 50 | 200) => {
+  const a = t[`sma${n}`], d = t[`px_sma${n}`]
+  return a == null || d == null ? null : { reading: <>Rs {rs(a)} <span className="small muted">{signedPc(d)}</span></>,
+    means: `The average close of the last ${n} trading days. The last close is ${pc(Math.abs(d))} ${d >= 0 ? 'above' : 'below'} it.` }
+}
+
+/** Technical indicators from the prices stored with the model (technicals.py): a reading and one plain sentence each. */
+function TechSection({ t }: { t: Technicals }) {
+  const r = t.rsi, h = t.macd_hist, x = t.cross
+  const rows: { name: ReactNode; reading: ReactNode; means: string }[] = []
+  for (const n of [20, 50, 200] as const) {
+    const a = vsAvg(t, n)
+    rows.push(a ? { name: `${n}-day moving average`, ...a } : { name: `${n}-day moving average`, reading: '–', means: `Needs ${n} days of prices.` })
+  }
+  rows.push({ name: 'RSI, 14 days', reading: r == null ? '–' : r.toFixed(1),
+    means: r == null ? 'Needs 15 days of prices.' : r > 70 ? 'Above 70: the price rose fast lately; some read it as overbought.'
+      : r < 30 ? 'Below 30: the price fell fast lately; some read it as oversold.' : 'Between 30 and 70: no unusually fast rise or fall lately.' })
+  rows.push({ name: 'MACD (12, 26, 9)', reading: h == null ? '–' : <>{n2(t.macd)} <span className="small muted">signal {n2(t.macd_signal)}</span></>,
+    means: h == null ? 'Needs 34 days of prices.' : h >= 0 ? 'Above its signal line: the price has been gaining speed lately.' : 'Below its signal line: the price has been losing speed lately.' })
+  rows.push({ name: '50-day against 200-day', reading: x ? <>{x.kind === 'golden' ? 'Golden cross' : 'Death cross'} <span className="small muted">{when(x.on)}</span></> : '–',
+    means: x ? `On ${when(x.on)} the 50-day average moved ${x.kind === 'golden' ? 'above' : 'below'} the 200-day, and it is still ${x.kind === 'golden' ? 'above' : 'below'}.`
+      : t.sma200 == null ? 'Needs 200 days of prices.' : `No cross in the saved prices: the 50-day average has stayed ${t.sma50 != null && t.sma50 > t.sma200 ? 'above' : 'below'} the 200-day.` })
+  rows.push({ name: 'Relative strength against the Nifty 50', reading: t.rs_1y != null || t.rs_6m != null ? <>{t.rs_6m != null ? `${signedPc(t.rs_6m)} 6M` : ''}{t.rs_6m != null && t.rs_1y != null ? ' · ' : ''}{t.rs_1y != null ? `${signedPc(t.rs_1y)} 1Y` : ''}</> : '–',
+    means: t.rs_1y == null && t.rs_6m == null ? 'Needs six months of prices with the Nifty beside them.'
+      : `How much better or worse the stock did than the Nifty 50 over the period. Above 0: better; below 0: worse.` })
+  rows.push({ name: 'Average daily traded value', reading: t.adtv == null ? '–' : <>Rs {money(t.adtv)} cr</>,
+    means: t.adtv == null ? 'Needs daily volumes: fetch the prices again from Yahoo Finance (an uploaded CSV has none).'
+      : 'Close × shares traded, averaged over the last 20 days. Higher means a buyer or seller moves the price less.' })
+  return <section className="blk" aria-labelledby="rk-t-h">
+    <h2 id="rk-t-h">Technical indicators</h2>
+    <TableWrap label="Technical indicators" units={`from the ${t.days} daily closes saved with this model, to ${when(t.as_of)}`}>
+      <table className="deal-table">
+        <thead><tr><th scope="col">Indicator</th><th scope="col">Reading</th><th scope="col">What it means</th></tr></thead>
+        <tbody>{rows.map((w, i) => <tr key={i}><th scope="row">{w.name}</th><td>{w.reading}</td><td className="small">{w.means}</td></tr>)}</tbody>
+      </table>
+    </TableWrap>
+    <p className="small muted">These describe how the price has moved. They are not a forecast and not advice to buy or sell. Screens can filter your library on them.</p>
   </section>
 }
 

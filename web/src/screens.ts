@@ -1,12 +1,13 @@
 /** Screens and the sector scorecard, by rules, in the browser: the same on this computer and on the shared site. Every
  * number comes from the library list (/api/models): the reported lines server.screen_history sends, the CMP, the
  * bear/base/bull fair values and the multiples at CMP. Pure functions only (tests/test_screens.mjs). */
-import type { ModelSummary } from './lib'
+import type { ModelSummary, Technicals } from './lib'
 
-export type Unit = 'cr' | 'pct' | 'pp' | 'x' | 'n'
+export type Unit = 'cr' | 'pct' | 'pp' | 'x' | 'n' | 'd' | 'num'
 export type Op = '>' | '>=' | '<' | '<='
 export const OPS: [Op, string][] = [['>', '>'], ['>=', '≥'], ['<', '<'], ['<=', '≤']]
-/** A value is in the unit the page shows: 15 means 15% (pct), 5 means 5 pp, 0.8 means 0.8x, 500 means Rs 500 cr. */
+/** A value is in the unit the page shows: 15 means 15% (pct), 5 means 5 pp, 0.8 means 0.8x, 500 means Rs 500 cr,
+ * 30 means 30 days (d), num a plain number (RSI). */
 export interface Condition { metric: string; op: Op; value: number; years?: number }
 export interface Group { join: 'and' | 'or'; conditions: Condition[] }
 /** Groups are combined by `join`; inside a group, its conditions by the group's join. year: null = each company's
@@ -64,8 +65,13 @@ export interface Metric {
   cmp?: boolean // valued at today's CMP: the chosen year doesn't apply
   lender?: false // not meaningful for a bank or NBFC (EBITDA, capital employed, net debt)
   pending?: string // not available yet: why
+  hint?: string // what a cmp metric is read on, beside the condition (default: today's CMP)
   of: (c: Co, i: number, k: number) => number | null
 }
+/** Technical indicators from the daily prices saved with each model (server.screen_technicals, technicals.py). */
+const TECH = 'Technicals (saved daily prices)'
+const tech = (key: keyof Technicals, label: string, short: string, unit: Unit): Metric =>
+  ({ key, label, short, group: TECH, unit, cmp: true, hint: 'on the saved daily prices', of: c => { const v = c.row.technicals?.[key]; return typeof v === 'number' ? v : null } })
 export const METRICS: Metric[] = [
   { key: 'revenue', label: 'Revenue', short: 'Revenue', group: 'Reported lines', unit: 'cr', of: (c, i) => c.line('revenue')[i] ?? null },
   { key: 'ebitda', label: 'EBITDA', short: 'EBITDA', group: 'Reported lines', unit: 'cr', lender: false, of: (c, i) => c.line('ebitda')[i] ?? null },
@@ -98,6 +104,17 @@ export const METRICS: Metric[] = [
   { key: 'pb', label: 'P/B at CMP', short: 'P/B', group: 'Valuation at CMP', unit: 'x', cmp: true, of: c => positive(c.row.multiples?.pb) },
   { key: 'upside', label: 'Upside to base-case FV', short: 'Upside', group: 'Valuation at CMP', unit: 'pct', cmp: true, of: c => toFv(c, 'base') },
   { key: 'upside_bear', label: 'Upside to bear-case FV', short: 'To bear FV', group: 'Valuation at CMP', unit: 'pct', cmp: true, of: c => toFv(c, 'bear') },
+  tech('px_sma50', 'Price against its 50-day average', 'vs 50-day avg', 'pct'),
+  tech('px_sma200', 'Price against its 200-day average', 'vs 200-day avg', 'pct'),
+  tech('rsi', 'RSI, 14 days (0 to 100)', 'RSI', 'num'),
+  tech('golden_days', 'Days since a golden cross (50-day above 200-day)', 'Since golden cross', 'd'),
+  tech('from_high', 'Distance from the 52-week high', 'From 52W high', 'pct'),
+  tech('from_low', 'Distance above the 52-week low', 'Above 52W low', 'pct'),
+  tech('rs_6m', 'Relative strength against the Nifty 50, 6 months', 'RS vs Nifty 6M', 'pct'),
+  tech('rs_1y', 'Relative strength against the Nifty 50, 1 year', 'RS vs Nifty 1Y', 'pct'),
+  tech('adtv', 'Average daily traded value, 20 days', 'Traded value/day', 'cr'),
+  { key: 'delivery', label: 'Delivery % of traded quantity', short: 'Delivery %', group: TECH, unit: 'pct', cmp: true,
+    pending: 'Shown per company on Price & market risk', of: () => null },
   { key: 'pledge', label: 'Promoter shares pledged', short: 'Pledged', group: 'Shareholding', unit: 'pct', pending: 'Coming with shareholding data', of: () => null },
   { key: 'promoter_chg', label: 'Change in promoter stake', short: 'Δ promoter', group: 'Shareholding', unit: 'pp', years: [1, 3], pending: 'Coming with shareholding data', of: () => null },
 ]
@@ -167,6 +184,16 @@ export const PRESETS: (Omit<Screen, 'id'> & { why: string; pending?: string })[]
     groups: [{ join: 'and', conditions: [{ metric: 'upside_bear', op: '>', value: 0 }] }] },
   { name: 'Net cash', why: 'Cash and investments above debt (incl. leases)', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'net_cash', op: '>', value: 0 }] }] },
+  { name: 'Above 200-day average', why: 'Last close above its 200-day moving average', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'px_sma200', op: '>', value: 0 }] }] },
+  { name: 'Golden cross in the last 30 days', why: 'The 50-day average moved above the 200-day in the last 30 days and is still above', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'golden_days', op: '<=', value: 30 }] }] },
+  { name: 'RSI below 30', why: 'The price fell fast lately (14-day RSI under 30)', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'rsi', op: '<', value: 30 }] }] },
+  { name: 'Near 52-week high', why: 'Last close within 5% of its 52-week high', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'from_high', op: '>=', value: -5 }] }] },
+  { name: 'High delivery %', why: 'More than half the shares traded taken for delivery', pending: 'Shown per company on Price & market risk', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'delivery', op: '>', value: 50 }] }] },
   { name: 'High promoter pledge', why: 'Promoter shares pledged above 20%', pending: 'Coming with shareholding data', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'pledge', op: '>', value: 20 }] }] },
   { name: 'Falling promoter stake', why: 'Promoter holding down over the last year', pending: 'Coming with shareholding data', join: 'and', year: null,

@@ -89,6 +89,21 @@ try {
   assert.ok(S.PRESETS.filter(p => p.pending).every(p => p.groups.every(g => g.conditions.every(c => S.metric(c.metric).pending))), 'pending presets use pending metrics')
   assert.equal(S.colKey({ metric: 'rev_cagr', op: '>', value: 1 }), 'rev_cagr:5', 'a window defaults to the first offered')
 
+  // technicals: read from the row's saved-price summary (server.screen_technicals), whatever year is chosen
+  const tech = (o) => ({ px_sma50: 0.02, px_sma200: 0.05, rsi: 55, golden_days: null, death_days: 40, from_high: -0.2, from_low: 0.3, rs_6m: 0.01, rs_1y: -0.1, adtv: 120, ...o })
+  const T = [{ ...A, technicals: tech({ px_sma200: 0.08, golden_days: 12, death_days: null, from_high: -0.03 }) },
+    { ...B, technicals: tech({ px_sma200: -0.1, rsi: 24.5 }) }, { ...C, technicals: tech({ rsi: 72, golden_days: 45, death_days: null, from_high: -0.05 }) }, bank]
+  const preset = n => S.PRESETS.find(p => p.name === n)
+  assert.equal(S.valueOf(T[1], 'rsi', 'FY2020'), 24.5, 'a chosen year does not apply to prices')
+  assert.equal(S.valueOf(bank, 'px_sma200', null), null, 'no saved prices: no value')
+  assert.deepEqual(names(S.run(preset('Above 200-day average'), T)), ['alpha', 'gamma'])
+  assert.deepEqual(names(S.run(preset('Golden cross in the last 30 days'), T)), ['alpha'], 'gamma’s cross is 45 days old; beta’s last cross is a death cross')
+  assert.deepEqual(names(S.run(preset('RSI below 30'), T)), ['beta'])
+  assert.deepEqual(names(S.run(preset('Near 52-week high'), T)), ['alpha', 'gamma'], '5% below the high is near (≥ −5%)')
+  assert.equal(S.run(preset('Above 200-day average'), T).find(h => h.row.company === 'bank').missing, true)
+  assert.deepEqual(names(S.run(screen([{ join: 'and', conditions: [{ metric: 'adtv', op: '>', value: 100 }] }]), T)), ['alpha', 'beta', 'gamma'], 'traded value in Rs crore')
+  assert.ok(preset('High delivery %').pending, 'delivery is not saved per company yet')
+
   // scorecard: cohort by industry (latest versions), medians, ranks with direction, ties share the better rank
   const it = S.cohort(rows, A, 'industry')
   assert.deepEqual(it.map(r => r.company).sort(), ['alpha', 'beta', 'gamma'])

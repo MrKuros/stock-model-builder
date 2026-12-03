@@ -402,6 +402,7 @@ export interface ModelSummary {
   lender?: boolean
   multiples?: Record<'pe' | 'ev_ebitda' | 'pb', number | null> // at CMP on the last reported year (base case)
   history?: ScreenHistory | null // the reported lines Screens and the sector scorecard read (server.screen_history)
+  technicals?: Technicals | null // the indicators Screens reads, from the prices saved with the model (server.screen_technicals)
 }
 /** Reported years of a few lines (server.SCREEN_LINES): revenue (a lender's total income), ebitda, pat, cfo, roe, roce,
  * nd_ebitda, borrowings, lease, cash, investments, share_cap, reserves. A line not reported is null in that year. */
@@ -445,6 +446,7 @@ export interface Projection {
   deals?: DealsOut | null // deals.analyse: comps, precedents, exit-multiple cross-check, football field; null for a lender
   quality?: QualityOut | null // scores.analyse: credit statistics, Altman Z, Piotroski F, DuPont, ROIC; null for a lender
   risk?: RiskOut | null // risk.stock from the prices stored with the model; null without prices
+  technicals?: Technicals | null // technicals.summary from the same prices; null without prices
   analyst?: AnalystCase | null // the imported workbook's forecast valued (server.analyst_case); null without one
 }
 /** The analyst's own forecast years (an imported workbook's E columns) as drivers, projected and valued like the
@@ -461,7 +463,18 @@ export interface AnalystCase {
 /** Deal inputs saved with the model (server.Deals); amounts in Rs crore, stake and premium as fractions. */
 export interface Precedent { name: string; date: string | null; ev: number | null; revenue: number | null; ebitda: number | null; stake: number | null; premium: number | null; source: string | null }
 /** Daily closes from a CSV (risk.parse_csv), with the index's where given. */
-export interface PriceSeries { dates: string[]; close: number[]; index: (number | null)[] }
+export interface PriceSeries { dates: string[]; close: number[]; index: (number | null)[]; volume?: (number | null)[] | null }
+/** technicals.summary: today's reading of each indicator from the prices stored with the model; null without enough days.
+ * px_smaN, from_high/low and rs_* are fractions; adtv is Rs crore a day; golden_days / death_days count calendar days
+ * since that cross while it still holds. */
+export interface Technicals {
+  as_of: string; price: number; days: number
+  sma20: number | null; sma50: number | null; sma200: number | null; px_sma20: number | null; px_sma50: number | null; px_sma200: number | null
+  rsi: number | null; macd: number | null; macd_signal: number | null; macd_hist: number | null
+  cross: { kind: 'golden' | 'death'; on: string } | null; golden_days: number | null; death_days: number | null
+  high: number; high_on: string; low: number; low_on: string; from_high: number; from_low: number
+  adtv: number | null; rs_3m: number | null; rs_6m: number | null; rs_1y: number | null
+}
 /** One multiple's band (bands.py): weekly values, statistics over every day with a value, and constant-multiple levels.
  * steps: the per-share figure in force from each reported year's results (price at multiple m = m × a − b). */
 export interface Band { name: string; per: string; values: (number | null)[]; steps: { year: string; from: string; a: number; b: number }[]

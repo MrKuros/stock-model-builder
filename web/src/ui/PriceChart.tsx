@@ -9,10 +9,14 @@ const H = 270, L = 8, R = 8, T = 24, B = 22
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const when = (d: string) => `${+d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`
 
-/** Daily closes over 1, 3 or 5 years, the Nifty rebased to the stock's first close in view, and the model's fair
- * values as horizontal lines. A fair value outside the price range is pinned to the edge with an arrow, so the
+/** n-day simple moving average beside each close (null until n closes are in); technicals.sma on the server. */
+const sma = (xs: number[], n: number) => { let s = 0; return xs.map((x, i) => { s += x - (i >= n ? xs[i - n] : 0); return i >= n - 1 ? s / n : null }) }
+const AVGS = [50, 200] as const
+
+/** Daily closes over 1, 3 or 5 years, the Nifty rebased to the stock's first close in view, the 50- and 200-day
+ * averages when switched on (`averages`), and the model's fair values as horizontal lines. A fair value outside the price range is pinned to the edge with an arrow, so the
  * line chart never flattens to fit it. */
-export function PriceChart({ prices, marks }: { prices: PriceSeries; marks: FairMark[] }) {
+export function PriceChart({ prices, marks, averages }: { prices: PriceSeries; marks: FairMark[]; averages?: boolean }) {
   const [box, w] = useWidth<HTMLDivElement>(640)
   const total = prices.close.length
   const [span, setSpan] = useState<number>(() => (total > 252 ? 252 : Infinity))
@@ -20,9 +24,11 @@ export function PriceChart({ prices, marks }: { prices: PriceSeries; marks: Fair
   const from = Math.max(0, total - span)
   const dates = prices.dates.slice(from), close = prices.close.slice(from), idx = prices.index.slice(from)
   const n = close.length
+  const [shown, setShown] = useState<number[]>([])
+  const avg = AVGS.filter(k => averages && shown.includes(k)).map(k => ({ k, v: sma(prices.close, k).slice(from) }))
   const i0 = idx.findIndex(v => v != null)
   const nifty = i0 >= 0 ? idx.map(v => (v == null ? null : (v / idx[i0]!) * close[i0])) : null
-  const seen = [...close, ...(nifty ?? []).filter((v): v is number => v != null)]
+  const seen = [...close, ...[...(nifty ?? []), ...avg.flatMap(a => a.v)].filter((v): v is number => v != null)]
   const ticks = niceTicks(Math.min(...seen), Math.max(...seen))
   const lo = ticks[0], hi = ticks[ticks.length - 1]
   const x = (i: number) => L + (i / Math.max(1, n - 1)) * (w - L - R)
@@ -47,8 +53,14 @@ export function PriceChart({ prices, marks }: { prices: PriceSeries; marks: Fair
       </div>
       <p className="key2 small" aria-hidden="true"><span><i className="k-px" />Share price {pct(move)}</span>
         {nMove != null && <span><i className="k-nifty" />Nifty, rebased {pct(nMove)}</span>}
+        {avg.map(a => <span key={a.k}><i className={`k-ma${a.k}`} />{a.k}-day average</span>)}
         {marks.some(m => m.at != null) && <span><i className="k-fv" />Fair value</span>}</p>
     </div>
+    {averages && <div className="chips pchart-avg" role="group" aria-label="Moving averages">
+      {AVGS.map(k => <button key={k} type="button" className="chip-b" aria-pressed={shown.includes(k)} disabled={total < k}
+        title={total < k ? `Needs ${k} days of prices` : undefined}
+        onClick={() => setShown(s => s.includes(k) ? s.filter(x => x !== k) : [...s, k])}>{k}-day average</button>)}
+    </div>}
     <div ref={box} className="pchart-box">
       <svg width={w} height={H} role="img" aria-label={name}
         onPointerMove={e => { const r = e.currentTarget.getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - L) / (w - L - R)) * (n - 1)); setHover(i >= 0 && i < n ? i : null) }}
@@ -57,6 +69,7 @@ export function PriceChart({ prices, marks }: { prices: PriceSeries; marks: Fair
           <text className="tx" x={L} y={y(t) - 3}>{rs(t)}</text></g>)}
         {labels.map(([i, s], k) => (k % every ? null : <text key={i} className="tx" x={x(i)} y={H - 6} textAnchor="middle">{s}</text>))}
         {nifty && <path className="nifty" d={path(nifty)} />}
+        {avg.map(a => <path key={a.k} className={`ma${a.k}`} d={path(a.v)} />)}
         <path className="px" d={path(close)} />
         {marks.filter(m => m.at != null && m.at >= lo && m.at <= hi).map(m => <g key={m.name} className={`fv${m.base ? ' base' : ''}`}>
           <line x1={L} x2={w - R} y1={y(m.at!)} y2={y(m.at!)} />
@@ -73,7 +86,8 @@ export function PriceChart({ prices, marks }: { prices: PriceSeries; marks: Fair
       </svg>
     </div>
     <p className="small muted pchart-read" aria-hidden="true">{hover != null
-      ? <>{when(dates[hover])}: <b className="num">Rs {rs(close[hover])}</b>{nifty?.[hover] != null && <> · Nifty rebased Rs {rs(nifty[hover]!)}</>}</>
+      ? <>{when(dates[hover])}: <b className="num">Rs {rs(close[hover])}</b>{nifty?.[hover] != null && <> · Nifty rebased Rs {rs(nifty[hover]!)}</>}
+        {avg.filter(a => a.v[hover] != null).map(a => <span key={a.k}> · {a.k}-day Rs {rs(a.v[hover]!)}</span>)}</>
       : <>{when(dates[0])} to {when(dates[n - 1])}. Hover for a day’s close.</>}</p>
   </div>
 }

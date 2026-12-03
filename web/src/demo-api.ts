@@ -126,7 +126,7 @@ async function detail(id: string, saved: ModelDoc, fetcher: typeof fetch, prices
       ...(lender ? { implied_kind: 'roe' as const } : {}), lender,
       multiples: lender ? { pe: lv.pe, pb: lv.pb, ev_ebitda: null } : value.scenarios.base.multiples?.price_last ?? { pe: null, pb: null, ev_ebitda: null },
       why: values.base != null ? null : value.error ?? value.scenarios.base.error ?? (!value.shares ? 'No share count' : 'No positive fair value under the current assumptions'),
-      industry: doc.company.source?.industry ?? null, history: history(parsed),
+      industry: doc.company.source?.industry ?? null, history: history(parsed), technicals: projection.technicals ?? null,
     }
     return { parsed, projection, summary }
   })()

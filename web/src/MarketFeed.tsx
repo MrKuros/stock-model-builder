@@ -40,7 +40,7 @@ export function MarketFeed({ parsed, doc, setDoc }: { parsed: Parsed; doc: Model
       setDoc(x => ({
         ...x,
         valuation: r.price != null ? { ...x.valuation, price: +r.price.toFixed(2) } : x.valuation,
-        deals: { ...dealsOf(x), prices: { dates: r.dates, close: r.close, index: r.index },
+        deals: { ...dealsOf(x), prices: { dates: r.dates, close: r.close, index: r.index, volume: r.volume ?? null },
           market: { ...dealsOf(x).market, symbol: r.symbol, as_of: r.as_of, low52: r.low52, high52: r.high52 } },
       }))
       setSym(r.symbol); setHits([])

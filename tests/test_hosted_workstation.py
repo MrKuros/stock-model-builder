@@ -243,6 +243,11 @@ def check_deals(browser, url, slug, public=False):
     # the price chart: the pasted closes, the rebased Nifty and the fair values, a period switch when there is more than a year
     chart = wait_for('price chart', lambda: browser.script("const s = document.querySelector('.pchart svg[role=img]'); return s && s.querySelector('path.px') && s.querySelector('path.nifty') ? s.getAttribute('aria-label') : null"))
     assert chart.startswith('Share price ') and ' Base Rs ' in chart and 'Nifty' in chart, chart
+    # technical indicators from the same prices, each with its plain sentence; the 50-day average on the chart when asked
+    tech = wait_for('technical indicators', lambda: browser.script("return document.querySelector('#rk-t-h')?.parentElement.innerText || null"))
+    assert 'RSI, 14 days' in tech and '200-day moving average' in tech and 'not advice to buy or sell' in tech, tech
+    browser.script("[...document.querySelectorAll('.pchart-avg button')].find(b => /^50-day/.test(b.textContent)).click()")
+    wait_for('50-day average line', lambda: browser.script("return !!document.querySelector('.pchart svg path.ma50')"))
     # returns against the Nifty from ten years of (fake) prices; delivery on the hosted site: NSE's published file, or
     # (offline here) a note pointing to the app on your computer and NSE's quote page, never an error
     wait_for('returns against the Nifty', lambda: browser.script("return /52-week high/.test(document.querySelector('#rk-r-h')?.parentElement.innerText || '')"))
