@@ -65,6 +65,7 @@ const ICON: Record<string, ReactNode> = {
   indices: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 13.5h13M2.5 11l3.5-4 3 2.5L13.5 4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>,
   ipos: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5h7l3 3v10H3zM10 1.5v3h3M8 12.5V7M5.8 9.2 8 7l2.2 2.2" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
   economy: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14.5V9.5h2.6v5M6.7 14.5V6.5h2.6v8M11.4 14.5V3h2.6v11.5M1.5 14.5h13" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
+  compare: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5h4.5v11H2zM9.5 2.5H14v11H9.5zM8 1v14" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
   screens: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h13l-5 6v5l-3 1.5v-6.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>,
   scorecard: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M3 13.5V9h2.5v4.5M6.75 13.5V4h2.5v9.5M10.5 13.5V7H13v6.5" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="8" cy="2" r="1" fill="currentColor" /></svg>,
   'reverse-dcf': <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 4H6a3 3 0 0 0 0 6h7M10 1l3 3-3 3M3 12h10" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>,
@@ -253,10 +254,10 @@ const KeysFoot = () => (
   <div className="row"><ThemeButton /><button type="button" className="tbtn" onClick={openKeys} aria-label="Keyboard keys">Keys <kbd>?</kbd></button></div>
 )
 
-type Top = 'home' | 'add' | 'portfolio' | 'screens' | 'funds' | 'indices' | 'ipos' | 'market' | 'economy'
-/** Coverage, Watchlist (local only: the shared site can't watch a ticker), Portfolio, Screens, Mutual funds, Indices, IPOs, Market today, Economy, Add company. */
+type Top = 'home' | 'add' | 'portfolio' | 'screens' | 'funds' | 'indices' | 'ipos' | 'market' | 'economy' | 'compare'
+/** Coverage, Watchlist (local only: the shared site can't watch a ticker), Portfolio, Screens, Compare companies, Mutual funds, Indices, IPOs, Market today, Economy, Add company. */
 const LIBRARY: [Top | 'watching', string, string][] = [['home', 'Coverage', '/'], ['watching', 'Watchlist', '/#watching'],
-  ['portfolio', 'Portfolio', '/portfolio'], ['screens', 'Screens', '/screens'], ['funds', 'Mutual funds', '/funds'], ['indices', 'Indices', '/indices'], ['ipos', 'IPOs', '/ipos'], ['market', 'Market today', '/market'], ['economy', 'Economy', '/economy'], ['add', 'Add company', '/add']]
+  ['portfolio', 'Portfolio', '/portfolio'], ['screens', 'Screens', '/screens'], ['compare', 'Compare companies', '/compare'], ['funds', 'Mutual funds', '/funds'], ['indices', 'Indices', '/indices'], ['ipos', 'IPOs', '/ipos'], ['market', 'Market today', '/market'], ['economy', 'Economy', '/economy'], ['add', 'Add company', '/add']]
 const library = (count: number | null, watching: number | null) => LIBRARY.filter(([k]) => !(HOSTED && k === 'watching'))
   .map(([k, label, href]) => ({ k, label, href, n: k === 'home' ? count : k === 'watching' ? watching : null }))
 
@@ -299,7 +300,7 @@ export function BottomBar({ here }: { here: Here | Top }) {
   const [all, setAll] = useState(false)
   if (typeof here === 'string') return (
     <nav className="bnav" aria-label="Library">
-      {library(null, null).filter(it => it.k !== 'funds' && it.k !== 'indices' && it.k !== 'ipos' && it.k !== 'market' && it.k !== 'economy').map(it => <a key={it.k} href={it.href} aria-current={here === it.k ? 'page' : undefined}>
+      {library(null, null).filter(it => it.k !== 'funds' && it.k !== 'indices' && it.k !== 'ipos' && it.k !== 'market' && it.k !== 'economy' && it.k !== 'compare').map(it => <a key={it.k} href={it.href} aria-current={here === it.k ? 'page' : undefined}>
         {ICON[it.k === 'home' ? 'companies' : it.k]}{it.k === 'add' ? 'Add' : it.label}</a>)}
     </nav>
   )
@@ -357,7 +358,7 @@ export function Finder({ mode, onClose, models, here }: {
     side: <><Verdict price={m.price} values={m.values} words={false} /><Scale price={m.price} bear={m.values?.bear} base={m.values?.base} bull={m.values?.bull} size="mini" /></>,
   }))
   const lib: Item[] = library(null, null).filter(l => l.k !== 'add').map(l => ({ key: `l-${l.k}`, label: l.label, path: 'Library',
-    find: `${l.label} library ${l.k === 'home' ? 'companies list all' : l.k === 'portfolio' ? 'holdings fund returns' : l.k === 'funds' ? 'mutual fund schemes mf holdings amc portfolio disclosure nav returns cagr amfi compare' : l.k === 'ipos' ? 'ipo public issue new listing drhp rhp red herring prospectus offer document sebi price band' : l.k === 'economy' ? 'economy macro inflation cpi wpi iip gdp growth repo rate rbi mospi interest rates bond yield g-sec 10-year risk-free' : l.k === 'screens' ? 'screen screener filter query compounders turnaround net cash cagr' : l.k === 'indices' ? 'index nifty sensex sectoral market valuation pe pb dividend yield' : l.k === 'market' ? 'market today gainers losers top movers most active turnover delivery 52 week high low advance decline breadth bhavcopy' : 'watch tickers'}`, href: l.href }))
+    find: `${l.label} library ${l.k === 'home' ? 'companies list all' : l.k === 'portfolio' ? 'holdings fund returns' : l.k === 'funds' ? 'mutual fund schemes mf holdings amc portfolio disclosure nav returns cagr amfi compare' : l.k === 'ipos' ? 'ipo public issue new listing drhp rhp red herring prospectus offer document sebi price band' : l.k === 'economy' ? 'economy macro inflation cpi wpi iip gdp growth repo rate rbi mospi interest rates bond yield g-sec 10-year risk-free' : l.k === 'screens' ? 'screen screener filter query compounders turnaround net cash cagr' : l.k === 'compare' ? 'compare comparison side by side versus vs peers companies stocks' : l.k === 'indices' ? 'index nifty sensex sectoral market valuation pe pb dividend yield' : l.k === 'market' ? 'market today gainers losers top movers most active turnover delivery 52 week high low advance decline breadth bhavcopy' : 'watch tickers'}`, href: l.href }))
   const toks = q.toLowerCase().split(/\s+/).filter(Boolean)
   // words naming the company ("tcs dcf") pick it, the rest pick the page; a company's name alone lists companies only
   const coWords = (co ? `${co.short} ${co.name}` : '').toLowerCase().split(/[^a-z0-9&]+/).filter(Boolean)

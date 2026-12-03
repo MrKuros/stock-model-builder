@@ -23,6 +23,7 @@ import ValuationPage, { PricedIn } from './Valuation'
 import { PeersSection, peerWords } from './Peers'
 import BrowserPeers from './BrowserPeers'
 import Scorecard from './Scorecard'
+import { compareHref, peerSlugs } from './compare'
 import { LenderFinancials, LenderImpliedPage, LenderValuationPage, isLender, lenderOf } from './Lender'
 import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, type Here, type MenuItem, type RailNote } from './Shell'
 import { ago, pendingMerge, streamFetch } from './Fetch'
@@ -385,9 +386,12 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     case 'tearsheet': page = lender ? <LenderNA page="tearsheet" what="The tear sheet" /> : <TearSheetPage parsed={parsed} doc={doc} projection={proj} />; break
     case 'peers': {
       const t = proj?.peers, read = t && peers?.approved_at ? t.peers.filter(r => r.metrics && peers.chosen.includes(r.symbol ?? '')).length : 0
+      // Compare companies: this company and those of its peers that are in your library
+      const cmp = peerSlugs(models ?? [], slug, [...(peers?.chosen ?? []), ...(peers?.rows ?? []).filter(r => peers?.chosen.includes(r.symbol ?? r.name)).map(r => r.name)])
       page = <>
         <PageHead page="peers" purpose={<>Relative valuation: {shortName(company.name)} against listed peers on
           multiples, scale, growth, margins, returns and leverage.</>}
+          actions={<a className="btn" href={compareHref(cmp)} title={cmp.length > 1 ? `${cmp.length - 1} of the peers are in your library` : 'Pick companies from your library to compare with'}>Compare side by side</a>}
           answer={!peers?.approved_at && import.meta.env.VITE_DEMO === '1' ? <>No peer set yet. Choose peers from the companies saved in this browser.</> : !peers?.approved_at ? <>No peer set yet. Rules shortlist listed companies in the same NSE industry{ai?.available ? '; AI can pick the closest' : ''}; you approve the set.</>
             : read && t ? peerWords(t, read, subjectOf(company)) : <>Peer set chosen; financials not read yet.</>} />
         {import.meta.env.VITE_DEMO === '1' ? <BrowserPeers slug={slug} parsed={parsed} doc={doc} setDoc={setDoc} projection={proj} /> : <PeersSection parsed={parsed} doc={doc} setDoc={setDoc} projection={proj} short={shortName(company.name)} />}

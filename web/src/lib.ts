@@ -404,6 +404,9 @@ export interface ModelSummary {
   history?: ScreenHistory | null // the reported lines Screens and the sector scorecard read (server.screen_history)
   technicals?: Technicals | null // the indicators Screens reads, from the prices saved with the model (server.screen_technicals)
   eod?: Eod | null // NSE's own figures on the last trading day (Market.tsx withEod, from one published file for the library)
+  mcap?: number | null // market cap at CMP, Rs crore (Compare: dividend yield)
+  // the Credit & scores page's Piotroski F and Altman Z (server.screen_quality); null for a lender
+  quality?: { piotroski: { score: number; tested: number } | null; altman: { z: number; zone: 'safe' | 'grey' | 'distress'; model: string } | null } | null
 }
 /** One share on NSE's last trading day, from its full bhavcopy (backend/market.py). change_pct and delivery are
  * fractions; turnover in Rs crore; date ISO; source the file's link. */
@@ -412,7 +415,8 @@ export interface Eod {
   change_pct: number | null; turnover: number | null; delivery: number | null
 }
 /** Reported years of a few lines (server.SCREEN_LINES): revenue (a lender's total income), ebitda, pat, cfo, roe, roce,
- * nd_ebitda, borrowings, lease, cash, investments, share_cap, reserves. A line not reported is null in that year. */
+ * nd_ebitda, borrowings, lease, cash, investments, share_cap, reserves; for Compare pbt, interest, receivables, inventory,
+ * payables, dividend, and a lender's nii, total_assets, gnpa_pct, cet1. A line not reported is null in that year. */
 export interface ScreenHistory { years: string[]; lines: Record<string, (number | null)[]> }
 /** GET /api/auto: the scheduled checks (prices and new results, once a day while the app runs) and their last run. */
 export interface AutoState {

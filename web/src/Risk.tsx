@@ -311,9 +311,10 @@ function BandsSection({ b, lender }: { b: Bands | null; lender: boolean }) {
 export interface Line { key: string; cls: string; values: (number | null)[]; main?: boolean; tag?: string }
 const CH = 240, CL = 8, CR = 52, CT = 14, CB = 22
 
-/** Weekly (or month-end) lines on shared dates, an optional shaded band, a tag at each tagged line's right end, and a hover readout. */
-export function LineChart({ dates, lines, band, fmtY, label, step = 'week' }: { dates: string[]; lines: Line[]; band?: [number, number]; fmtY: (v: number) => string; label: string; step?: 'week' | 'month' }) {
-  const per = step === 'week' ? { every: 'weekly', one: 'Week to', hover: 'a week’s' } : { every: 'month ends', one: 'Month end', hover: 'a month’s' }
+/** Weekly (month-end, or year-end) lines on shared dates, an optional shaded band, a tag at each tagged line's right end, and a hover readout. */
+export function LineChart({ dates, lines, band, fmtY, label, step = 'week' }: { dates: string[]; lines: Line[]; band?: [number, number]; fmtY: (v: number) => string; label: string; step?: 'week' | 'month' | 'year' }) {
+  const per = step === 'week' ? { every: 'weekly', one: 'Week to', hover: 'a week’s' } : step === 'year' ? { every: 'yearly', one: 'Year to', hover: 'a year’s' }
+    : { every: 'month ends', one: 'Month end', hover: 'a month’s' }
   const [box, w] = useWidth<HTMLDivElement>(640)
   const [hover, setHover] = useState<number | null>(null)
   const n = dates.length

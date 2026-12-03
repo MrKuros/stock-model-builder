@@ -127,6 +127,10 @@ async function detail(id: string, saved: ModelDoc, fetcher: typeof fetch, prices
       multiples: lender ? { pe: lv.pe, pb: lv.pb, ev_ebitda: null } : value.scenarios.base.multiples?.price_last ?? { pe: null, pb: null, ev_ebitda: null },
       why: values.base != null ? null : value.error ?? value.scenarios.base.error ?? (!value.shares ? 'No share count' : 'No positive fair value under the current assumptions'),
       industry: doc.company.source?.industry ?? null, history: history(parsed), technicals: projection.technicals ?? null,
+      // Compare companies, as server.screen_quality and _mcap send them locally
+      mcap: value.price && value.shares ? value.price * value.shares : null,
+      quality: projection.quality ? { piotroski: projection.quality.piotroski && { score: projection.quality.piotroski.score, tested: projection.quality.piotroski.tested },
+        altman: projection.quality.altman && { z: projection.quality.altman.z, zone: projection.quality.altman.zone, model: projection.quality.altman.model } } : null,
     }
     return { parsed, projection, summary }
   })()
@@ -135,7 +139,8 @@ async function detail(id: string, saved: ModelDoc, fetcher: typeof fetch, prices
   return result
 }
 /** The reported lines Screens and the sector scorecard read, as server.screen_history sends them locally. */
-const SCREEN_LINES = ['revenue', 'ebitda', 'pat', 'cfo', 'roe', 'roce', 'nd_ebitda', 'borrowings', 'lease', 'cash', 'investments', 'share_cap', 'reserves']
+const SCREEN_LINES = ['revenue', 'ebitda', 'pat', 'cfo', 'roe', 'roce', 'nd_ebitda', 'borrowings', 'lease', 'cash', 'investments', 'share_cap', 'reserves',
+  'pbt', 'interest', 'receivables', 'inventory', 'payables', 'dividend', 'nii', 'total_assets', 'gnpa_pct', 'cet1']
 function history(parsed: Parsed): ScreenHistory {
   const hist = parsed.hist ?? parsed.company.hist, num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : null
   const lines = Object.fromEntries(SCREEN_LINES.map(k => [k, hist.map(h => num(h[k]))]))

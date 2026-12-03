@@ -96,7 +96,8 @@ try {
   assert.equal((await fetch(request)).status, 200, 'Request body must work without a separate init')
   assert.equal((await fetch('/api/nse/fetch', json({}))).status, 503)
   // Screens: the coverage row carries the reported lines; saved screens live in the browser library
-  assert.deepEqual(list[0].history, { years: ['FY2024'], lines: { ...Object.fromEntries(['revenue', 'ebitda', 'pat', 'cfo', 'roe', 'roce', 'nd_ebitda', 'borrowings', 'lease', 'cash', 'investments', 'share_cap', 'reserves'].map(k => [k, [null]])), revenue: [100] } })
+  assert.deepEqual(list[0].history, { years: ['FY2024'], lines: { ...Object.fromEntries(['revenue', 'ebitda', 'pat', 'cfo', 'roe', 'roce', 'nd_ebitda', 'borrowings', 'lease', 'cash', 'investments', 'share_cap', 'reserves',
+    'pbt', 'interest', 'receivables', 'inventory', 'payables', 'dividend', 'nii', 'total_assets', 'gnpa_pct', 'cet1'].map(k => [k, [null]])), revenue: [100] } })
   assert.equal(list[0].industry, null)
   assert.deepEqual(await (await fetch('/api/screens')).json(), { screens: [], damaged: false })
   const mine = { id: 'mine', name: 'Mine', join: 'and', year: null, groups: [{ join: 'or', conditions: [{ metric: 'roce', op: '>', value: 15 }] }] }
