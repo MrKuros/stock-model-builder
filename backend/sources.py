@@ -123,7 +123,7 @@ class Client:
         if cached:
             raise Offline("Not checked yet.")
         try:
-            data = self.fetch(url, limit, form)
+            data = self.fetch(url, limit) if form is None else self.fetch(url, limit, form)  # tests stand in a two-argument fetch
             if check and not check(data):
                 raise Offline(f"{self.name} sent a page instead of data (it may be blocking automated requests). "
                               "Try again in a minute.")
