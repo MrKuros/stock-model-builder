@@ -114,7 +114,7 @@ SECTION_SHEET = {"ASSUMPTIONS": "Assumptions", "PROFIT & LOSS": "Income Statemen
                  "CASH FLOW": "Cash Flow Statement", "RATIOS": "Ratio Analysis", "CHECKS (should be 0)": "Balance Sheet"}
 XL_TOP, XL_COL0 = 4, 3  # header row ("Particulars/Year | Comment | FY2016A ..."); column of the first reported year
 SELECTOR = "Assumptions!$B$3"  # 1 = base, 2 = bull, 3 = bear
-XL_ORDER = ["Assumptions", "Scenario Analysis", "Valuation", "Income Statement", "Balance Sheet", "Cash Flow Statement",
+XL_ORDER = ["Assumptions", "Scenario Analysis", "Valuation", "DDM & RI", "Income Statement", "Balance Sheet", "Cash Flow Statement",
             "Ratio Analysis", "Working Capital Schedule", "Capex Schedule", "Debt Schedule", "Dividend Schedule",
             "Vertical Analysis", "Horizontal Analysis", "Analyst Case"]
 
@@ -2146,18 +2146,135 @@ def valuation(projs, hist, val, base, market, inputs=None, note=False, ttm_now=N
     if note and inputs and "base" in inputs and not error:
         args = (hist, inputs["base"], period, wacc, g, per_share)
         nb = {"impact": drivers_impact(*args), "breakevens": breakevens(*args, price), "growth_scale": growth_scale(*args)}
-    return {"note": nb, "inputs": v, "price": price, "shares": shares, "ke": ke, "kd": kd, "tax": tax, "kd_after_tax": kd_at,
+    hm = _hist_multiples(hist, market, shares, nci)
+    mcap = price * shares if price and shares else None
+    cross = {s: _cross(rows, pro, mcap, -bridge, nci, hm["median"]["pe"], shares, price) for s, rows in projs.items()}
+    return {"note": nb, "inputs": v,
+            "intrinsic": intrinsic(projs, b["share_cap"] + b["reserves"], ke, g, shares, price, cross), "price": price, "shares": shares, "ke": ke, "kd": kd, "tax": tax, "kd_after_tax": kd_at,
             "e": e, "d": d, "we": we, "wacc": wacc, "wacc_build": wacc_build, "g": g, "period": period,
             "error": error, "warnings": warnings, "nci": nci,
             "borrowings": d, "lease": last.get("lease") or 0.0, "cash": last["cash"], "investments": last["investments"],
-            "multiples": _hist_multiples(hist, market, shares, nci),
-            "ttm": _ttm_multiples(price * shares if price and shares else None, last, ttm_now, nci),
+            "multiples": hm,
+            "ttm": _ttm_multiples(mcap, last, ttm_now, nci),
             "steps": {"wacc": GRID_WACC, "g": GRID_G, "growth": GRID_GROWTH, "margin": GRID_MARGIN,
                       "implied": IMPLIED_RANGE}, "scenarios": out}
 
 
+# ---------- other intrinsic methods: dividend discount, residual income, and cross-checks on the multiples ----------
+
+RI_FADE = 10  # years after the forecast over which the return above the cost of equity fades to zero
+MIN_PAYOUT = 0.01  # a final forecast year paying out under 1% of profit gives the dividend model nothing to value
+
+
+def residual_income(pat, books, ke, g, roe=None, fade=None):
+    """Residual income equity value (Rs crore). pat: projected profit per year; books: [opening book, then each year's
+    closing book]. RI_t = PAT_t - Ke x opening book, discounted at Ke at each year end. After the forecast the excess
+    return (RoE - Ke, RoE the steady-state one: by default the last year's PAT on its opening book) earns on a book
+    growing at g: held forever (fade None, a Gordon value; needs Ke to clear g) or fading to zero in equal steps over
+    `fade` years. None without a steady-state RoE. -> {ri, pv, pv_sum, roe, tv, pv_tv, value}; tv is at the final
+    year end, pv_tv today."""
+    n = len(pat)
+    ri = [p - ke * b for p, b in zip(pat, books)]
+    pv = [x / (1 + ke) ** (t + 1) for t, x in enumerate(ri)]
+    roe = pat[-1] / books[-2] if roe is None and books[-2] > 0 else roe
+    if roe is None:
+        return None
+    if fade is None:
+        if not _clears(ke, g):
+            return None
+        tv = (roe - ke) * books[-1] / (ke - g)
+        pv_tv = tv / (1 + ke) ** n
+    else:
+        # ponytail: book grows at g after the forecast whatever the payout; tie it to RoE x retention if that matters
+        tail = [(roe - ke) * (fade - k) / fade * books[-1] * (1 + g) ** k / (1 + ke) ** (k + 1) for k in range(fade)]
+        tv = sum(tail)
+        pv_tv = tv / (1 + ke) ** n
+    return {"ri": ri, "pv": pv, "pv_sum": sum(pv), "roe": roe, "tv": tv, "pv_tv": pv_tv, "value": books[0] + sum(pv) + pv_tv}
+
+
+def _ddm(rows, ke, g, shares, price):
+    """Two-stage dividend discount: each forecast year's dividend per share discounted at Ke (year end), then a
+    Gordon value on the final year's DPS growing at g. Refused (error, no value) without shares, when the final year
+    pays out under MIN_PAYOUT of profit, or when Ke doesn't clear g."""
+    div, pat = [r["dividend"] for r in rows], [r["pat"] for r in rows]
+    payout = div[-1] / pat[-1] if pat[-1] > 0 else 0.0
+    dps = [d / shares for d in div] if shares else None
+    out = {"dps": dps, "payout": payout, "df": [(1 + ke) ** -(t + 1) for t in range(len(rows))] if ke > -1 else None,
+           "pv": None, "pv_sum": None, "tv": None, "pv_tv": None, "per_share": None, "upside": None, "tv_share": None,
+           "error": None, "warning": None}
+    if not shares:
+        out["error"] = "No share count, so there is no dividend per share."
+    elif payout < MIN_PAYOUT:
+        out["error"] = (f"The forecast pays out {_pct(payout)} of profit as dividend in its final year, so there is almost "
+                        "no dividend to value. Raise the payout on Forecast, or use the DCF or residual income.")
+    elif not _clears(ke, g):
+        out["error"] = (f"The cost of equity ({_pct(ke)}) must be at least 0.5 pp above terminal growth ({_pct(g)}), or "
+                        "the terminal value has no limit.")
+    if out["error"]:
+        return out
+    pv = [d * f for d, f in zip(dps, out["df"])]
+    tv = dps[-1] * (1 + g) / (ke - g)
+    ps = sum(pv) + tv * out["df"][-1]
+    # profit kept back (1 - payout) at the final year's return on book is what can fund growth after the forecast
+    roe = pat[-1] / (rows[-2]["share_cap"] + rows[-2]["reserves"]) if len(rows) > 1 and rows[-2]["share_cap"] + rows[-2]["reserves"] > 0 else None
+    if roe is not None and g > roe * (1 - payout) + 1e-9:
+        out["warning"] = (f"Terminal growth of {_pct(g)} is more than the profit kept back can pay for ({_pct(roe)} return "
+                          f"on book × {_pct(1 - payout)} kept = {_pct(roe * (1 - payout))}), so this value may be too high.")
+    out.update(pv=pv, pv_sum=sum(pv), tv=tv, pv_tv=tv * out["df"][-1], per_share=ps, upside=ps / price - 1 if price else None,
+               tv_share=tv * out["df"][-1] / ps if ps > 0 else None)
+    return out
+
+
+def _ri_value(rows, b0, ke, g, shares, price):
+    """Residual income per share with the excess return fading over RI_FADE years (residual_income), or the reason
+    there is none."""
+    books = [b0] + [r["share_cap"] + r["reserves"] for r in rows]
+    x = residual_income([r["pat"] for r in rows], books, ke, g, fade=RI_FADE) if ke > 0 and b0 > 0 else None
+    out = {**(x or dict.fromkeys(("ri", "pv", "pv_sum", "roe", "tv", "pv_tv", "value"))), "books": books,
+           "per_share": None, "upside": None, "error": None}
+    if ke <= 0:
+        out["error"] = "The cost of equity must be above zero."
+    elif b0 <= 0:
+        out["error"] = "Book equity is zero or negative, so residual income has no starting point."
+    elif x is None:
+        out["error"] = "The last forecast year opens with no book equity, so there is no steady return on book."
+    elif not shares:
+        out["error"] = "No share count, so there is no value per share."
+    elif x["value"] <= 0:
+        out["error"] = "Equity value comes out at or below zero: the forecast return on book is far below the cost of equity."
+    else:
+        out["per_share"] = x["value"] / shares
+        out["upside"] = out["per_share"] / price - 1 if price else None
+    return out
+
+
+def intrinsic(projs, b0, ke, g, shares, price, cross=None):
+    """Dividend discount and residual income values of each scenario's forecast, from the same cost of equity
+    (Ke = rf + beta x ERP) and terminal growth as the DCF; b0: the opening book (share capital + reserves).
+    cross: {scenario: cross-checks} (_cross) to carry along. Mirrored by the 'DDM & RI' sheet (_intrinsic_sheet)."""
+    return {"ke": ke, "g": g, "fade_years": RI_FADE, "min_payout": MIN_PAYOUT, "book": b0,
+            "bvps": b0 / shares if shares else None,
+            "scenarios": {s: {"ddm": _ddm(rows, ke, g, shares, price), "ri": _ri_value(rows, b0, ke, g, shares, price),
+                              "cross": (cross or {}).get(s)} for s, rows in projs.items()}}
+
+
+def _cross(rows, last, mcap, ev_net, nci, pe_median, shares, price):
+    """Cross-checks on the multiples for one scenario: PEG (P/E at CMP on next year's profit / the forecast's yearly
+    profit growth in %), EV/Sales at CMP on the last reported and next year's revenue, and the price at the company's
+    own median year-end P/E on next year's EPS."""
+    n = len(rows)
+    m = _sales_and_ntm(mcap, ev_net, last, {"pat": rows[0]["pat"], "revenue": rows[0]["revenue"]}, nci)
+    growth = (rows[-1]["pat"] / last["pat"]) ** (1 / n) - 1 if rows[-1]["pat"] > 0 and last["pat"] > 0 else None
+    pe = m["ntm_pe"]
+    eps = rows[0]["pat"] / shares if shares else None
+    at_median = pe_median * eps if pe_median and eps is not None and eps > 0 else None
+    return {"pe_next": pe, "eps_growth": growth, "peg": pe / (growth * 100) if pe and growth and growth > 0 else None,
+            "ev_sales_last": m["ev_sales"], "ev_sales_next": m["ntm_ev_sales"], "pe_median": pe_median, "eps_next": eps,
+            "at_median_pe": at_median, "upside_median_pe": at_median / price - 1 if at_median and price else None}
+
+
 MULTIPLES = ("pe", "ev_ebitda", "pb")
-MULTIPLE_LABELS = (("pe", "P/E (market cap / net profit)"),
+MULTIPLE_LABELS =(("pe", "P/E (market cap / net profit)"),
                    ("ev_ebitda", "EV/EBITDA (EV = market cap + borrowings - cash - investments)"),
                    ("pb", "P/B (market cap / book equity)"))
 
@@ -2921,6 +3038,7 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
         span_h = f"$B${hr[k]}:${get_column_letter(1 + nh)}${hr[k]}"
         vs.cell(r, 1, label.split(" (")[0])
         cells = [f'=IF(COUNT({span_h})=0,"",{fn}({span_h}))' for fn in ("MEDIAN", "MIN", "MAX")]
+        ref[f"{k}_median"] = f"$B${r}"
         cells += [mult(cap, net, k, j, True) for cap in (cap_p, cap_v) for j in (nh - 1, nh)]
         if t:  # P/B has no TTM: book equity is a year-end figure
             cells.append({"pe": frac(cap_p, cap_p, q_ttm("net_profit")),
@@ -2931,6 +3049,155 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
     vs.column_dimensions["A"].width = 50
     for j in range(max(n, len(GRID_G), nh, len(heads))):
         vs.column_dimensions[get_column_letter(2 + j)].width = 12
+    return ref
+
+
+def _intrinsic_sheet(wb, n, nh, years, at, vref, book, formats, head_fill, cross=None):
+    """'DDM & RI' sheet: the dividend discount and residual income values of the scenario the selector picks, as
+    formulas over the statements. Mirrors intrinsic(). at(key, j) -> a line's cell (j = 0 is the first reported
+    year); vref: the Valuation sheet's cells (ke, g, price, shares; for cross also nci, borrowings, cash,
+    investments, pe_median); book(j) -> the closing book of column j, j = nh - 1 the forecast's opening book. With
+    cross, the cross-checks on the multiples (_cross)."""
+    ws = wb.create_sheet("DDM & RI")
+    ws["A1"] = "Dividend discount and residual income, for the scenario the selector picks"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = ("Two more ways to value the shares, at the cost of equity (Ke) and terminal growth on the Valuation sheet. "
+                "Rs crore; per share in Rs. Black = formula, green = link to another sheet.")
+    ws["A2"].font = Font(italic=True, color="808080")
+    green, bold, grey = Font(color="008000"), Font(bold=True), Font(italic=True, color="808080")
+    v = {k: f"Valuation!{x}" for k, x in vref.items()}
+    rs, r, ref = "#,##0.00;(#,##0.00);-", 3, {}
+
+    def put(key, label, value, fmt, font=None, note=None):
+        nonlocal r
+        r += 1
+        ref[key] = f"$B${r}"
+        ws.cell(r, 1, label)
+        c = ws.cell(r, 2, value)
+        c.number_format, c.font = formats.get(fmt, fmt), font or Font()
+        if note:
+            ws.cell(r, 3, note).font = grey
+
+    def head(title):
+        nonlocal r
+        r += 2
+        for j in range(max(n, RI_FADE) + 1):
+            ws.cell(r, 1 + j).fill = head_fill
+        ws.cell(r, 1, title).font = bold
+
+    r -= 1
+    head("INPUTS")
+    put("ke", "Cost of equity (Ke) = risk-free + beta x premium", f"={v['ke']}", "pct", green)
+    put("g", "Terminal growth", f"={v['g']}", "pct", green)
+    put("price", "Share price (Rs)", f'=IF(ISNUMBER({v["price"]}),{v["price"]},"")', rs, green)
+    put("shares", "Shares (crore)", f'=IF(ISNUMBER({v["shares"]}),{v["shares"]},"")', rs, green)
+    put("book0", "Opening book (share capital + reserves)", f"={book(nh - 1)}", "num", green)
+    put("fade", "Years over which the excess return fades to zero", RI_FADE, "0", None, "Fixed in the app")
+    has = lambda k: f"ISNUMBER({ref[k]})"  # noqa: E731
+
+    head("FORECAST YEARS")
+    for j, y in enumerate(years):
+        ws.cell(r, 2 + j, y).font = bold
+    rows, last = {}, col(n - 1)
+    lastc = lambda k: f"${last}${rows[k]}"  # noqa: E731
+    ddm_ok = (f"AND({has('shares')},{ref['ke']}>0,ROUND({ref['ke']}-{ref['g']},10)>={MIN_SPREAD},"
+              f"IF({last}{{pat}}>0,{last}{{div}}/{last}{{pat}},0)>={MIN_PAYOUT})")
+    ri_ok = f"AND({ref['ke']}>0,{ref['book0']}>0,{last}{{open}}>0)"
+    for key, label, fmt, f in (
+        ("pat", "Net profit", "num", lambda j: f"={at('pat', nh + j)}"),
+        ("div", "Dividend", "num", lambda j: f"={at('dividend', nh + j)}"),
+        ("dps", "Dividend per share (Rs)", rs, lambda j: f'=IF({has("shares")},{col(j)}{rows["div"]}/{ref["shares"]},"")'),
+        ("df", "Discount factor at Ke (year end)", "0.0000", lambda j: f"=1/(1+{ref['ke']})^{j + 1}"),
+        ("pv_div", "PV of dividend per share", rs,
+         lambda j: f'=IF({ddm_ok.format(**rows)},{col(j)}{rows["dps"]}*{col(j)}{rows["df"]},"")'),
+        ("open", "Opening book", "num", lambda j: f"={book(nh + j - 1)}"),
+        ("ri", "Residual income = net profit - Ke x opening book", "num",
+         lambda j: f"={col(j)}{rows['pat']}-{ref['ke']}*{col(j)}{rows['open']}"),
+        ("pv_ri", "PV of residual income", "num",
+         lambda j: f'=IF({ri_ok.format(**rows)},{col(j)}{rows["ri"]}*{col(j)}{rows["df"]},"")'),
+    ):
+        r += 1
+        rows[key] = r
+        ws.cell(r, 1, label)
+        for j in range(n):
+            ws.cell(r, 2 + j, f(j)).number_format = formats.get(fmt, fmt)
+    span = lambda k: f"$B${rows[k]}:{lastc(k)}"  # noqa: E731
+    ok_d, ok_r = ddm_ok.format(**{k: f"${rows[k]}" for k in rows}), ri_ok.format(**{k: f"${rows[k]}" for k in rows})
+
+    head("DIVIDEND DISCOUNT MODEL (DDM)")
+    put("payout", "Final-year payout (dividend / net profit)", f"=IF({lastc('pat')}>0,{lastc('div')}/{lastc('pat')},0)", "pct")
+    put("check", "", f'=IF(NOT({has("shares")}),"No share count, so there is no dividend per share",'
+                     f'IF({ref["payout"]}<{MIN_PAYOUT},"Almost no dividend in the final year: nothing to value",'
+                     f'IF(NOT(AND({ref["ke"]}>0,ROUND({ref["ke"]}-{ref["g"]},10)>={MIN_SPREAD})),'
+                     f'"Ke must be at least 0.5 pp above terminal growth","")))', "General", Font(bold=True, color="C00000"))
+    put("ddm_pv_sum", "PV of forecast dividends per share", f'=IF({ok_d},SUM({span("pv_div")}),"")', rs)
+    put("ddm_tv", "Terminal value = final DPS x (1 + g) / (Ke - g)",
+        f'=IF({ok_d},{lastc("dps")}*(1+{ref["g"]})/({ref["ke"]}-{ref["g"]}),"")', rs)
+    put("ddm_pv_tv", "PV of terminal value", f'=IF({ok_d},{ref["ddm_tv"]}*{lastc("df")},"")', rs)
+    put("ddm_ps", "Value per share (Rs)", f'=IF({ok_d},{ref["ddm_pv_sum"]}+{ref["ddm_pv_tv"]},"")', rs, bold)
+    put("ddm_up", "Upside / (downside) to the share price",
+        f'=IFERROR(IF(AND(ISNUMBER({ref["ddm_ps"]}),{has("price")}),{ref["ddm_ps"]}/{ref["price"]}-1,""),"")', "pct")
+    put("ddm_tvs", "Terminal value share of the value",
+        f'=IFERROR(IF(AND(ISNUMBER({ref["ddm_ps"]}),{ref["ddm_ps"]}>0),{ref["ddm_pv_tv"]}/{ref["ddm_ps"]},""),"")', "pct")
+
+    head("RESIDUAL INCOME (excess return fading to zero after the forecast)")
+    put("bvps", "Book value per share (Rs)", f'=IFERROR({ref["book0"]}/{ref["shares"]},"")', rs)
+    put("ri_pv_sum", "PV of forecast residual income", f'=IF({ok_r},SUM({span("pv_ri")}),"")', "num")
+    put("roe", "Steady return on book (final year's profit / its opening book)",
+        f'=IFERROR({lastc("pat")}/{lastc("open")},"")', "pct")
+    put("final", "Final-year closing book", f"={book(nh + n - 1)}", "num", green)
+    r += 1
+    fr = {}
+    for key, label, fmt, f in (
+        ("k", "Years after the forecast", "0", lambda k: k + 1),
+        ("w", "Share of the excess return left", "pct", lambda k: f"=MAX(0,({ref['fade']}-{k})/{ref['fade']})"),
+        ("book", "Book (grows at terminal growth)", "num", lambda k: f"={ref['final']}*(1+{ref['g']})^{k}"),
+        ("ri", "Residual income = (RoE - Ke) x share left x book", "num",
+         lambda k: f'=IF({ok_r},({ref["roe"]}-{ref["ke"]})*{col(k)}{fr["w"]}*{col(k)}{fr["book"]},"")'),
+        ("pv", "Value at the final year end", "num",
+         lambda k: f'=IF({ok_r},{col(k)}{fr["ri"]}/(1+{ref["ke"]})^{col(k)}{fr["k"]},"")'),
+    ):
+        r += 1
+        fr[key] = r
+        ws.cell(r, 1, label)
+        for k in range(RI_FADE):
+            ws.cell(r, 2 + k, f(k)).number_format = formats.get(fmt, fmt)
+    put("ri_tv", "Value of the fade at the final year end", f'=IF({ok_r},SUM($B${fr["pv"]}:${col(RI_FADE - 1)}${fr["pv"]}),"")', "num")
+    put("ri_pv_tv", "PV of the fade", f'=IF({ok_r},{ref["ri_tv"]}*{lastc("df")},"")', "num")
+    put("ri_value", "Equity value = book + PV of residual income + PV of the fade",
+        f'=IF({ok_r},{ref["book0"]}+{ref["ri_pv_sum"]}+{ref["ri_pv_tv"]},"")', "num", bold)
+    put("ri_ps", "Value per share (Rs)",
+        f'=IFERROR(IF(AND(ISNUMBER({ref["ri_value"]}),{ref["ri_value"]}>0,{has("shares")}),{ref["ri_value"]}/{ref["shares"]},""),"")',
+        rs, bold)
+    put("ri_up", "Upside / (downside) to the share price",
+        f'=IFERROR(IF(AND(ISNUMBER({ref["ri_ps"]}),{has("price")}),{ref["ri_ps"]}/{ref["price"]}-1,""),"")', "pct")
+
+    if cross:
+        head("CROSS-CHECKS ON THE MULTIPLES")
+        cap = f'IF(AND({has("price")},{has("shares")}),{ref["price"]}*{ref["shares"]},0)'
+        put("pe_next", "P/E at the share price on next year's profit",
+            f'=IFERROR(IF(AND({cap}>0,$B${rows["pat"]}>0),{cap}/$B${rows["pat"]},""),"")', "x")
+        put("growth", "Profit growth a year over the forecast",
+            f'=IFERROR(IF(AND({lastc("pat")}>0,{at("pat", nh - 1)}>0),({lastc("pat")}/{at("pat", nh - 1)})^(1/{n})-1,""),"")', "pct")
+        put("peg", "PEG = P/E / (growth in %)",
+            f'=IFERROR(IF(AND(ISNUMBER({ref["pe_next"]}),ISNUMBER({ref["growth"]}),{ref["growth"]}>0),'
+            f'{ref["pe_next"]}/({ref["growth"]}*100),""),"")', "0.00", bold, "Under 1: cheap for its growth; over 2: pricey")
+        put("ev", "EV at the share price", f'=IFERROR(IF(AND({cap}>0,{v["nci"]}<1),{cap}/(1-{v["nci"]})+{v["borrowings"]}'
+            f'-{v["cash"]}-{v["investments"]},""),"")', "num")
+        evs = lambda rev: f'=IFERROR(IF(AND(ISNUMBER({ref["ev"]}),{ref["ev"]}>0,{rev}>0),{ref["ev"]}/{rev},""),"")'  # noqa: E731
+        put("ev_sales_last", "EV/Sales, last reported year", evs(at("revenue", nh - 1)), "x")
+        put("ev_sales_next", "EV/Sales, next year", evs(at("revenue", nh)), "x")
+        put("pe_median", "Own median P/E at past year ends", f'=IF(ISNUMBER({v["pe_median"]}),{v["pe_median"]},"")', "x", green)
+        put("eps_next", "Next year's earnings per share (Rs)", f'=IFERROR($B${rows["pat"]}/{ref["shares"]},"")', rs)
+        put("at_median", "Price at the median P/E (Rs)",
+            f'=IFERROR(IF(AND(ISNUMBER({ref["pe_median"]}),ISNUMBER({ref["eps_next"]}),{ref["eps_next"]}>0),'
+            f'{ref["pe_median"]}*{ref["eps_next"]},""),"")', rs, bold)
+        put("at_median_up", "Upside / (downside) to the share price",
+            f'=IFERROR(IF(AND(ISNUMBER({ref["at_median"]}),{has("price")}),{ref["at_median"]}/{ref["price"]}-1,""),"")', "pct")
+    ws.column_dimensions["A"].width = 58
+    for j in range(max(n, RI_FADE)):
+        ws.column_dimensions[get_column_letter(2 + j)].width = 12
+    return ref
 
 
 # Quarters sheet rows: (label, key); "opm" is a formula row (operating profit / sales)
@@ -3557,8 +3824,12 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None, d
     projs = {s: project(co["hist"], ex[s], n) for s in SCENARIOS}
     v = valuation(projs, co["hist"], val, ex["base"], co.get("market"), inputs=ex, ttm_now=ttm_after(co))
     # the bridge's base year: less the moved-out business's assets and debt, and its EBITDA for the last-year multiples
-    _valuation_sheet(wb, co, n, v, src, cell_at, headers[nh:], formats, head_fill,
-                     {**adj(), **({"ebitda": f"Assumptions!${base_col}${out_row + 1}"} if moved else {})})
+    vref = _valuation_sheet(wb, co, n, v, src, cell_at, headers[nh:], formats, head_fill,
+                            {**adj(), **({"ebitda": f"Assumptions!${base_col}${out_row + 1}"} if moved else {})})
+    # the forecast opens on the base year less a moved-out business's net assets (base_row), as the Valuation bridge
+    book = lambda j: (f"{cell_at('share_cap', j)}+" + (f"({cell_at('reserves', j)}-{less['reserves']})"  # noqa: E731
+                                                       if j == nh - 1 and "reserves" in less else cell_at("reserves", j)))
+    _intrinsic_sheet(wb, n, nh, headers[nh:], cell_at, vref, book, formats, head_fill, cross=True)
     _schedules(wb, co["name"], headers, where, formats, cogs, head_fill)
     if co.get("analyst"):
         _analyst_sheet(wb, co, scenarios["base"], val, formats)

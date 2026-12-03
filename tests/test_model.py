@@ -255,8 +255,8 @@ def schedules_check(tmp, co, seeded, projs, ex):
     (tmp / "sched").mkdir()
     (tmp / "sched" / "model.xlsx").write_bytes(model.to_excel(co, seeded, n=5, active="bull"))
     wb = recalc(tmp / "sched" / "model.xlsx", tmp / "sched" / "calc").parent
-    assert wb.sheetnames[:7] == ["Assumptions", "Scenario Analysis", "Valuation", "Income Statement", "Balance Sheet",
-                                 "Cash Flow Statement", "Ratio Analysis"], wb.sheetnames
+    assert wb.sheetnames[:8] == ["Assumptions", "Scenario Analysis", "Valuation", "DDM & RI", "Income Statement",
+                                 "Balance Sheet", "Cash Flow Statement", "Ratio Analysis"], wb.sheetnames
     nh, c0 = len(co["hist"]), model.XL_COL0
     head = [wb["Income Statement"].cell(model.XL_TOP, c0 + j).value for j in range(nh + 5)]
     assert head[0] == model.labels(co["dates"])[0] + "A" and head[-1].endswith("E"), head
@@ -299,6 +299,7 @@ def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
         vt = model.valuation(projs, co["hist"], None, ex["base"], co["market"], ex, ttm_now=model.ttm_after(co))
         assert vt["ttm"] and vt["ttm"]["pe"], vt["ttm"]  # the TTM column is checked below
         _same_valuation(ws.parent["Valuation"], vt, s)
+        _same_intrinsic(ws.parent["DDM & RI"], vt, s)
         _same_quarters(ws.parent["Quarters"], co["quarters"])
     # a company built from filings exports the same live formulas; with peers, a Peers sheet of values beside them
     peer_t = model.peer_table(dict(peer_t["own"], metrics=model.peer_metrics(filed["hist"], 1650.0, 5.0)), peer_t["peers"])
@@ -326,6 +327,7 @@ def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
         (tmp / f"edge-{s}" / "model.xlsx").write_bytes(model.to_excel(co, edge, n=5, active=s, val=ve))
         wse = recalc(tmp / f"edge-{s}" / "model.xlsx", tmp / f"edge-{s}" / "calc")
         _same_valuation(wse.parent["Valuation"], vedge, s)
+        _same_intrinsic(wse.parent["DDM & RI"], vedge, s)
     dv = wse.parent["Valuation"].data_validations.dataValidation
     assert any("B" in str(d.sqref) and d.formula2 == "1" for d in dv), dv  # the mid-year cell takes 0 or 1 only
     for j, h in enumerate(co["hist"]):  # historical ratio formulas, incl. first year on closing balances
@@ -351,6 +353,10 @@ def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
     assert val0["scenarios"]["base"]["error"] and val0["scenarios"]["base"]["per_share"] is None, val0["scenarios"]
     assert {x for b in m0.values() for x in b.values()} == {None}, m0
     _same_valuation(ws0.parent["Valuation"], val0, "base")
+    # no price, a loss in the last year: no dividend to value, no PEG, no price multiples; book value still there
+    i0 = val0["intrinsic"]["scenarios"]["base"]
+    assert "almost no dividend" in i0["ddm"]["error"] and i0["cross"]["peg"] is None and i0["cross"]["ev_sales_next"] is None, i0
+    _same_intrinsic(ws0.parent["DDM & RI"], val0, "base")
     # debt faded to zero over 10 years: float residue (1e-14 cr) must read as no interest cover, in both
     payoff = {k: {"start": v, "end": None} for k, v in model.default_assumptions(co["hist"]).items()}
     payoff["debt_change"] = {"start": 0.0, "end": -50.0}
@@ -380,6 +386,7 @@ def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
                             dict.fromkeys(model.SCENARIOS, ep))
     assert "0.5 pp" in val10["error"] and val10["scenarios"]["base"]["ev"] is None and val10["e"] == 8000, val10
     _same_valuation(ws10.parent["Valuation"], val10, "base")
+    _same_intrinsic(ws10.parent["DDM & RI"], val10, "base")
     vs10 = ws10.parent["Valuation"]
     msg = vs10.cell(next(c.row for c in vs10["A"] if c.value == "WACC") + 1, 2).value  # the line under WACC
     assert msg.startswith("WACC must"), msg
@@ -2943,6 +2950,67 @@ def _same_valuation(vs, v, s):
                 s, vs.cell(r, 1).value, c, got, want)
 
 
+INTR_HEADS = ("INPUTS", "FORECAST YEARS", "DIVIDEND DISCOUNT MODEL (DDM)",
+              "RESIDUAL INCOME (excess return fading to zero after the forecast)", "CROSS-CHECKS ON THE MULTIPLES")
+INTR_CELLS = {  # (section, label) -> (group, key) in valuation()["intrinsic"]["scenarios"][s]; group None = the top level
+    ("INPUTS", "Cost of equity (Ke) = risk-free + beta x premium"): (None, "ke"), ("INPUTS", "Terminal growth"): (None, "g"),
+    ("INPUTS", "Opening book (share capital + reserves)"): (None, "book"),
+    ("DIVIDEND DISCOUNT MODEL (DDM)", "Final-year payout (dividend / net profit)"): ("ddm", "payout"),
+    ("DIVIDEND DISCOUNT MODEL (DDM)", "PV of forecast dividends per share"): ("ddm", "pv_sum"),
+    ("DIVIDEND DISCOUNT MODEL (DDM)", "Terminal value = final DPS x (1 + g) / (Ke - g)"): ("ddm", "tv"),
+    ("DIVIDEND DISCOUNT MODEL (DDM)", "PV of terminal value"): ("ddm", "pv_tv"),
+    ("DIVIDEND DISCOUNT MODEL (DDM)", "Value per share (Rs)"): ("ddm", "per_share"),
+    ("DIVIDEND DISCOUNT MODEL (DDM)", "Upside / (downside) to the share price"): ("ddm", "upside"),
+    ("DIVIDEND DISCOUNT MODEL (DDM)", "Terminal value share of the value"): ("ddm", "tv_share"),
+    (INTR_HEADS[3], "Book value per share (Rs)"): (None, "bvps"),
+    (INTR_HEADS[3], "PV of forecast residual income"): ("ri", "pv_sum"),
+    (INTR_HEADS[3], "Steady return on book (final year's profit / its opening book)"): ("ri", "roe"),
+    (INTR_HEADS[3], "Value of the fade at the final year end"): ("ri", "tv"),
+    (INTR_HEADS[3], "PV of the fade"): ("ri", "pv_tv"),
+    (INTR_HEADS[3], "Equity value = book + PV of residual income + PV of the fade"): ("ri", "value"),
+    (INTR_HEADS[3], "Value per share (Rs)"): ("ri", "per_share"),
+    (INTR_HEADS[3], "Upside / (downside) to the share price"): ("ri", "upside"),
+    **{(INTR_HEADS[4], label): ("cross", k) for label, k in (
+        ("P/E at the share price on next year's profit", "pe_next"), ("Profit growth a year over the forecast", "eps_growth"),
+        ("PEG = P/E / (growth in %)", "peg"), ("EV/Sales, last reported year", "ev_sales_last"),
+        ("EV/Sales, next year", "ev_sales_next"), ("Own median P/E at past year ends", "pe_median"),
+        ("Next year's earnings per share (Rs)", "eps_next"), ("Price at the median P/E (Rs)", "at_median_pe"),
+        ("Upside / (downside) to the share price", "upside_median_pe"))},
+}
+INTR_YEARS = {"Dividend per share (Rs)": ("ddm", "dps"), "Discount factor at Ke (year end)": ("ddm", "df"),
+              "PV of dividend per share": ("ddm", "pv"), "Residual income = net profit - Ke x opening book": ("ri", "ri"),
+              "PV of residual income": ("ri", "pv")}
+
+
+def _same_intrinsic(ws, v, s):
+    """Every number on the recalculated 'DDM & RI' sheet equals valuation()["intrinsic"] for scenario s (None = blank):
+    the inputs, each forecast year, the dividend discount, the residual income and (not for a lender) the cross-checks."""
+    top, x = v["intrinsic"], v["intrinsic"]["scenarios"][s]
+    sec, seen, cells = None, set(), []
+    for c in ws["A"]:
+        if c.value in INTR_HEADS:
+            sec = c.value
+        elif (sec, c.value) in INTR_CELLS:
+            g, k = INTR_CELLS[(sec, c.value)]
+            if g == "cross" and x["cross"] is None:
+                raise AssertionError(("a lender's sheet has no cross-checks", c.value))
+            cells.append((c.row, 2, (top if g is None else x[g])[k]))
+            seen.add((sec, c.value))
+        elif sec == "FORECAST YEARS" and c.value in INTR_YEARS:
+            g, k = INTR_YEARS[c.value]
+            cells += [(c.row, 2 + j, None if x[g][k] is None else x[g][k][j]) for j in range(len(x["ddm"]["df"]))]
+        elif sec == "FORECAST YEARS" and c.value == "Opening book":
+            cells += [(c.row, 2 + j, b) for j, b in enumerate(x["ri"]["books"][:-1])]
+    want = {key for key in INTR_CELLS if key[0] != INTR_HEADS[4] or x["cross"] is not None}
+    assert seen == want, want - seen
+    for r, col, w in cells:
+        got = ws.cell(r, col).value
+        if w is None:
+            assert got in (None, ""), (s, ws.cell(r, 1).value, col, got)
+        else:
+            assert isinstance(got, (int, float)) and abs(got - w) < 1e-6 * max(1, abs(w)), (s, ws.cell(r, 1).value, col, got, w)
+
+
 def _same(ws, rows, col, values, where):
     """Recalculated Excel column equals Python; Python None = blank cell. rows: {key: row} on ws, or {key: (sheet,
     row)} (model.excel_cells) on any sheet of ws's workbook."""
@@ -4210,6 +4278,7 @@ def lender_check(tmp, excel):
                             ("Market-implied steady-state RoE = g + P/B x (Ke - g)", v["implied_roe"])):
             got = vs.cell(at[label], 2).value
             assert isinstance(got, (int, float)) and abs(got - want) < 1e-6 * max(1, abs(want)), (s, label, got, want)
+        _same_intrinsic(ws.parent["DDM & RI"], v, s)
         top = next(r for label, r in at.items() if label.startswith("Fair value per share (Rs): Ke")) + 1
         for a, row in enumerate(w["grid"]):
             for k, x in enumerate(row):

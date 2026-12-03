@@ -119,9 +119,9 @@ def exit_multiple(scenario, wacc, ebitda_last, multiple, bridge, period):
     return out
 
 
-def football(dcf, comps_rows, precedent, hist_band, market, price):
-    """Football field: per method a low-high range per share, with the point used as its middle. DCF: bear to bull
-    (base the middle); comps and precedents: the implied lower to upper quartile (median the middle); historical
+def football(dcf, comps_rows, precedent, hist_band, market, price, intrinsic=None):
+    """Football field: per method a low-high range per share, with the point used as its middle. DCF, and the
+    dividend discount and residual income of model.intrinsic(): bear to bull (base the middle); comps and precedents: the implied lower to upper quartile (median the middle); historical
     multiples: the reported years' min to max EV/EBITDA on the last year's EBITDA; 52-week: the typed low and high.
     Ranges without both ends are left out."""
     bars = []
@@ -135,6 +135,12 @@ def football(dcf, comps_rows, precedent, hist_band, market, price):
     v = {s: x["per_share"] if (x := dcf.get(s) or {}).get("per_share") is not None and x["per_share"] > 0 and not x.get("error") else None
          for s in ("bear", "base", "bull")}
     add("DCF", "DCF, bear to bull", v["bear"], v["base"], v["bull"], "Scenario values per share; base in the middle")
+    sc = (intrinsic or {}).get("scenarios") or {}
+    for key, group, label, note in (
+            ("ddm", "Dividend discount", "Dividend discount, bear to bull", "Forecast dividends and a terminal value, at the cost of equity"),
+            ("ri", "Residual income", "Residual income, bear to bull", "Book value plus profit above the cost of equity, fading after the forecast")):
+        x = {s: ((sc.get(s) or {}).get(key) or {}).get("per_share") for s in ("bear", "base", "bull")}
+        add(group, label, x["bear"], x["base"], x["bull"], note)
     for r in comps_rows:
         if r["key"] in ("ev_ebitda", "ntm_ev_ebitda", "pe", "ntm_pe"):
             i = r["implied"]
@@ -189,7 +195,7 @@ def analyse(valuation, table, last, ntm, ebitda_final, deals_in, period, lbo_ops
     ex = {s: exit_multiple(x, valuation["wacc"], ebitda_final.get(s), exit_x, bridge, period)
           for s, x in valuation["scenarios"].items()} if not valuation.get("error") else {}
     band = history_band(valuation.get("multiples"), target, bridge)
-    ff = football(valuation["scenarios"], c, p, band, deals_in.get("market"), valuation["price"])
+    ff = football(valuation["scenarios"], c, p, band, deals_in.get("market"), valuation["price"], valuation.get("intrinsic"))
     lbo_out = None
     if lbo_ops is not None:
         from backend import lbo

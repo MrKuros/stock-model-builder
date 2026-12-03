@@ -502,16 +502,7 @@ def _ri(rows, b0, ke, g, roe=None):
     steady-state return (default: the last year's PAT on its opening book). -> {ri, pv, pv_sum, roe, tv, pv_tv, value}."""
     if not model._clears(ke, g):
         return None
-    books = [b0] + [r["equity"] for r in rows]
-    ri = [r["pat"] - ke * books[t] for t, r in enumerate(rows)]
-    pv = [x / (1 + ke) ** (t + 1) for t, x in enumerate(ri)]
-    n = len(rows)
-    roe = rows[-1]["pat"] / books[-2] if roe is None and books[-2] > 0 else roe
-    if roe is None:
-        return None
-    tv = (roe - ke) * books[-1] / (ke - g)
-    pv_tv = tv / (1 + ke) ** n
-    return {"ri": ri, "pv": pv, "pv_sum": sum(pv), "roe": roe, "tv": tv, "pv_tv": pv_tv, "value": b0 + sum(pv) + pv_tv}
+    return model.residual_income([r["pat"] for r in rows], [b0] + [r["equity"] for r in rows], ke, g, roe)
 
 
 def valuation(projs, hist, val, market, inputs=None, note=False):
@@ -572,7 +563,9 @@ def valuation(projs, hist, val, market, inputs=None, note=False):
             "implied_ke": g + (base_roe - g) / pb if pb and base_roe is not None and not error else None,
             # what the company bar's EV reads (lib.ts capOf): a lender has no EV, so market cap alone
             "borrowings": 0.0, "cash": 0.0, "investments": 0.0, "wacc": ke, "kd": None,
-            "steps": {"ke": GRID_KE, "roe": GRID_ROE}, "scenarios": out}
+            "steps": {"ke": GRID_KE, "roe": GRID_ROE}, "scenarios": out,
+            # the dividend discount and a residual income whose excess return fades, beside the one above (held forever)
+            "intrinsic": model.intrinsic(projs, b0, ke, g, shares, price)}
 
 
 def impact(hist, a, b0, ke, g, shares):
@@ -893,8 +886,9 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
     ws.freeze_panes = ws.cell(top + 1, 2)
     ex = {s: expand(scenarios[s], n) for s in SCENARIOS}
     v = valuation({s: project(co["hist"], ex[s], n) for s in SCENARIOS}, co["hist"], val, co.get("market"))
-    _valuation_sheet(wb, co, n, v, lambda k, j: f"Model!{get_column_letter(2 + j)}{rows[k]}", headers[nh:], formats,
-                     head_fill)
+    cell = lambda k, j: f"Model!{get_column_letter(2 + j)}{rows[k]}"  # noqa: E731
+    vref = _valuation_sheet(wb, co, n, v, cell, headers[nh:], formats, head_fill)
+    model._intrinsic_sheet(wb, n, nh, headers[nh:], cell, vref, lambda j: cell("equity", j), formats, head_fill)
     if peers:
         model._peers_sheet(wb, peers, at or model.datetime.now(), formats, PEERS)
     buf = io.BytesIO()
