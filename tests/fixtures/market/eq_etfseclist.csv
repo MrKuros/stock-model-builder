@@ -1,0 +1,4 @@
+Symbol,Underlying Asset,SecurityName,DateofListing,MarketLot,ISINNumber,FaceValue,ETF Underlying,Underlying Key
+NIFTYBEES,Nifty 50,NIPINDETFNIFTYBEES,08-Jan-02,1,INF204KB14I2,1,EQUITY,Nifty 50
+LIQUIDETF,Nifty1D rate index,DSPAMC-LIQUIDETF,20-Mar-18,1,INF740KA1EU7,1000,DEBT,Overnight ETFs and Liquid ETF
+ITBETA,UTI Nifty IT ETF,UTIAMC -ITBETA,01-Feb-24,1,INF789F1AZD8,10,EQUITY,Nifty IT

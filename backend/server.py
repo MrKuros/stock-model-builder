@@ -4066,27 +4066,14 @@ def market_bands(req: BandsRequest):
     return out
 
 
-BHAV = "https://nsearchives.nseindia.in/products/content/sec_bhavdata_full_{:%d%m%Y}.csv"  # NSE's published daily file
-BHAV_DAYS = 7  # calendar days back to look for the latest file (a weekend and a holiday or two)
-
-
 def _bhav_delivery(s, today=None):
-    """The symbol's delivery from the latest full bhavcopy NSE has published (one file for every security, fetched
-    once per day and kept: a dated file never changes). None when no file in BHAV_DAYS, or NSE refused."""
-    from datetime import timedelta, timezone
-    today = today or datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
-    for k in range(BHAV_DAYS):
-        day = today - timedelta(days=k)
-        if day.weekday() > 4:
-            continue
-        try:
-            data, _ = nse().get(BHAV.format(day), max_age=None, check=lambda b: b.lstrip().startswith(b"SYMBOL"))
-        except sources.NotFound:
-            continue  # not published yet today, or a holiday
-        except sources.Offline:
-            return None
-        return bands.bhav_delivery(data.decode("utf-8", "replace"), s) or {"missing": f"{s} has no delivery figure in NSE's bhavcopy of {day:%d %b %Y}."}
-    return None
+    """The symbol's delivery from the latest full bhavcopy NSE has published (market.latest: one file for every
+    security, only the latest day kept). None when no file in market.WALK days, or NSE refused."""
+    try:
+        day, text = market.latest(nse(), today)
+    except sources.Offline:
+        return None
+    return bands.bhav_delivery(text, s) or {"missing": f"{s} has no delivery figure in NSE's bhavcopy of {day:%d %b %Y}."}
 
 
 def market_delivery(req: SymbolRequest):
@@ -4214,6 +4201,36 @@ def indices_history(req: IndexHistoryRequest):
 app.post("/api/indices")(indices_today)
 app.post("/api/indices/history")(indices_history)
 # ---- end Indices ----
+
+# ---- Market today (top page) and the library's end-of-day figures: NSE's published daily files (market.py) ----
+from backend import market  # noqa: E402  kept with its endpoints
+
+
+class SymbolsRequest(BaseModel):
+    symbols: list[Annotated[str, Field(max_length=30)]] = Field(max_length=2000)  # NSE symbols, the library's
+
+
+def market_today():
+    """Gainers, losers, most traded, highest delivery %, near 52-week highs and lows, advances and declines on the
+    latest trading day (POST: only this app's pages make it go online)."""
+    try:
+        return market.snapshot(nse())
+    except sources.Offline as e:
+        raise HTTPException(503, str(e))
+
+
+def market_eod(req: SymbolsRequest):
+    """NSE's official close, delivery % and turnover for each symbol on the latest trading day: one file for the
+    whole library. NSE refusing is an `error`, never a failure (the library shows without them)."""
+    try:
+        return market.eod(nse(), req.symbols)
+    except sources.Offline as e:
+        return {"error": str(e), "date": None, "source": None, "rows": {}}
+
+
+app.post("/api/market/today")(market_today)
+app.post("/api/market/eod")(market_eod)
+# ---- end Market today ----
 
 # ---- Board & management (Diligence): governance report, change disclosures and auditor, by rules (governance.py) ----
 from backend import governance  # noqa: E402  kept with its endpoint

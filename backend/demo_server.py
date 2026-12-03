@@ -548,6 +548,21 @@ def indices_history(req: server.IndexHistoryRequest, request: Request):
         raise HTTPException(429, "Too many index requests from this connection. Wait a few minutes and try again.")
     return server.indices_history(req)
 
+
+# Market today and the library's end-of-day figures: NSE's published daily files, each kept a day in the scratch folder
+@app.post("/api/market/today")
+def market_today(request: Request):
+    if not pdf_ai.allow("market:" + _client(request), limit=int(os.environ.get("MARKET_LIMIT", "60"))):
+        raise HTTPException(429, "Too many market requests from this connection. Wait a few minutes and try again.")
+    return server.market_today()
+
+
+@app.post("/api/market/eod")
+def market_eod(req: server.SymbolsRequest, request: Request):
+    if not pdf_ai.allow("market:" + _client(request), limit=int(os.environ.get("MARKET_LIMIT", "60"))):
+        raise HTTPException(429, "Too many market requests from this connection. Wait a few minutes and try again.")
+    return server.market_eod(req)
+
 @app.post("/api/company/governance")
 def company_governance(req: server.GovernanceRequest, request: Request):
     """Board & management. Here no exchange list is read, so the answer is quick: links to the filings, and the
