@@ -53,7 +53,7 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = MAX_BODY if scope["path"] in ("/api/parse", "/api/xbrl", "/api/company/shareholding/files") else MAX_JSON
+        limit = MAX_BODY if scope["path"] in ("/api/parse", "/api/xbrl", "/api/company/shareholding/files", "/api/company/governance/files") else MAX_JSON
         body = bytearray()
         while True:
             message = await receive()
@@ -653,6 +653,18 @@ def indices_history(req: server.IndexHistoryRequest, request: Request):
     if not pdf_ai.allow("indices:" + _client(request), limit=int(os.environ.get("INDICES_LIMIT", "30"))):
         raise HTTPException(429, "Too many index requests from this connection. Wait a few minutes and try again.")
     return server.indices_history(req)
+
+@app.post("/api/company/governance")
+def company_governance(req: server.GovernanceRequest, request: Request):
+    """Board & management. Here no exchange list is read, so the answer is quick: links to the filings, and the
+    visitor's own files read on /files."""
+    server._sym(req.symbol)  # a bad symbol is refused before it counts against the limit
+    if not pdf_ai.allow("governance:" + _client(request), limit=int(os.environ.get("GOVERNANCE_LIMIT", "10"))):
+        raise HTTPException(429, "Too many board and management requests from this connection. Wait a few minutes and try again.")
+    return server.company_governance(req)
+
+
+app.post("/api/company/governance/files")(server.company_governance_files)  # the visitor's own files, never kept
 
 
 app.post("/api/peers/yahoo")(server.peers_yahoo)

@@ -4215,6 +4215,44 @@ app.post("/api/indices")(indices_today)
 app.post("/api/indices/history")(indices_history)
 # ---- end Indices ----
 
+# ---- Board & management (Diligence): governance report, change disclosures and auditor, by rules (governance.py) ----
+from backend import governance  # noqa: E402  kept with its endpoint
+
+GOVERNANCE_UPLOAD = 12 << 20  # a resignation's zip carries the letter as a PDF: a few MB
+
+
+class GovernanceRequest(BaseModel):
+    symbol: str = Field(max_length=40)
+
+
+def company_governance(req: GovernanceRequest):
+    """The board, committees, KMP, auditor, three years of changes and the four rules. Each part carries on when
+    another fails; what NSE refused is said in `error`."""
+    return governance.fetch(nse(), _sym(req.symbol))
+
+
+async def company_governance_files(files: list[UploadFile], symbol: str | None = Form(None)):
+    """Governance, change or results XBRL files (or a resignation's zip) the user downloaded, read in memory and
+    never kept: the same payload."""
+    if len(files) > governance.MAX_FILES:
+        raise HTTPException(422, f"Add at most {governance.MAX_FILES} files at a time.")
+    got, total = [], 0
+    for f in files:
+        data = await f.read(GOVERNANCE_UPLOAD + 1)
+        total += len(data)
+        if total > GOVERNANCE_UPLOAD:
+            raise HTTPException(413, f"The files are over {GOVERNANCE_UPLOAD >> 20} MB together; a governance or change XBRL file is under 200 KB.")
+        got.append(((f.filename or "filing.xml")[:200], data))
+    try:
+        return governance.uploaded(got, _sym(symbol) if symbol else None)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+app.post("/api/company/governance")(company_governance)
+app.post("/api/company/governance/files")(company_governance_files)
+# ---- end Board & management ----
+
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the install manifest
 
