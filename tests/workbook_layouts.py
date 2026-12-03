@@ -332,8 +332,40 @@ def provider_labels(sym):
     return wb
 
 
+def provider_raw(sym):
+    """A data provider's raw balance sheet, nested: Cash Financial + Cash Equivalents under Cash And Cash Equivalents,
+    under a cash-and-short-term-investments line; reserves as retained earnings, additional paid-in capital and other
+    equity interest under Stockholders Equity; debt parts under Total Debt; goodwill beside its sum with intangibles.
+    (A provider's "Construction In Progress" sits inside its Net PPE, so it isn't read as CWIP; the fixture keeps the two
+    apart, so CWIP is labelled the Ind AS way here.)"""
+    ds = list(DATA[sym])
+    head = [datetime(int(d[:4]), 3, 31) for d in ds]
+    ys = [statements(y) for y in years(sym)]
+    col = lambda f: [f(s) for s in ys]  # noqa: E731
+    a, li = (lambda k: col(lambda s: s[1][k])), (lambda k: col(lambda s: s[2][k]))  # noqa: E731
+    add = lambda *vs: [sum(x) for x in zip(*vs)]  # noqa: E731
+    part = lambda v, f: [x * f for x in v]  # noqa: E731
+    res = li("reserves")
+    bs = [("Cash Financial", part(a("cash"), .7)), ("Cash Equivalents", part(a("cash"), .3)), ("Cash And Cash Equivalents", a("cash")),
+          ("Other Short Term Investments", a("inv_c")), ("Cash Cash Equivalents And Short Term Investments", add(a("cash"), a("inv_c"))),
+          ("Accounts Receivable", a("receivables")), ("Inventory", a("inventory")), ("Net PPE", a("ppe")),
+          ("Capital Work In Progress", a("cwip")), ("Goodwill", a("goodwill")), ("Other Intangible Assets", a("intangibles")),
+          ("Goodwill And Other Intangible Assets", add(a("goodwill"), a("intangibles"))),
+          ("Long Term Equity Investment", a("inv_nc")), ("Other Non Current Assets", a("other_assets")),
+          ("Total Assets", col(lambda s: s[3])), ("Accounts Payable", li("payables")), ("Current Debt", li("std")),
+          ("Long Term Debt", li("ltd")), ("Total Debt", add(li("std"), li("ltd"))), ("Other Liabilities", li("other_liab")),
+          ("Common Stock", li("share_cap")), ("Additional Paid In Capital", part(res, .3)), ("Retained Earnings", part(res, .6)),
+          ("Other Equity Interest", part(res, .1)), ("Stockholders Equity", add(li("share_cap"), res)),
+          ("Minority Interest", li("minority")), ("Total Equity Gross Minority Interest", add(li("share_cap"), res, li("minority")))]
+    wb = provider_labels(sym)
+    ws = wb["BS"]
+    wb.remove(ws)
+    _write(wb.create_sheet("BS"), "Balance Sheet", head, bs, comment=False)
+    return wb
+
+
 LAYOUTS = {"separate sheets, A/E": separate_sheets, "broker one-pager, lakh, negatives": broker_one_pager,
            "standalone and consolidated": both_views, "mixed units, numbers as text": mixed_units, "bare years, notes column": bare_years,
            "December year end, restated column": december, "years down the rows": years_down, "revenue parts and total income": revenue_parts,
            "student template, typos, markers": student_template, "website paste, parents, date-formatted figures": web_paste,
-           "data-provider labels, Ann. suffix": provider_labels}
+           "data-provider labels, Ann. suffix": provider_labels, "data-provider raw balance sheet, nested lines": provider_raw}

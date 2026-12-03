@@ -15,6 +15,7 @@ read(wb, name) returns what model.parse_export builds from a Data Sheet, (name, 
 lines it found no row for."""
 import calendar
 import difflib
+import itertools
 import re
 from datetime import date, datetime
 
@@ -36,25 +37,29 @@ LINES = [
     ("tax", "pl", r"^(current tax|deferred tax|mat credit|tax (relating to|of|for) (earlier|prior)|excess short provision)", r"%|liabilit|asset", "sum"),
     ("pat", "pl", r"(attributable to (the )?(owners|equity holders|shareholders) of the (company|parent))", r"%|ratio|non controlling|minority", "first"),
     ("pat", "pl", r"^(profit after tax|pat\b|net profit|earnings? after tax|eat\b|profit for the (year|period)|net income|profit loss for the (year|period))", r"%|ratio|margin|per share|growth", "first"),
-    ("dividend", "pl", r"^(dividend amount|proposed dividend|dividend declared|equity dividend|dividend on equity|total dividend)", r"%|ratio|per share|payout|tax|rate", "first"),
+    ("dividend", "pl", r"^(dividend amount|proposed dividend|dividend declared|equity dividend|dividend on equity|total dividend)", r"%|ratio|per share|^dividend payout|tax|rate", "first"),  # a bare "Dividend Payout" is the ratio
     ("share_cap", "bs", r"^(equity share capital|share capital|paid up capital|common stock|capital stock|equity capital)\b", r"%|ratio|total share|bonus", "first"),
     ("reserves", "bs", r"^(other equity|reserves and surplus|reserves plus surplus|reserves|retained earnings)\b", r"%|ratio|total reserves", "sum"),
     ("equity_total", "bs", r"^(total shareholders? funds|shareholders? funds|total equity|stockholders equity|shareholders equity|net worth|total stockholders equity)\b", r"%|and liabilit|ratio|minority|non controlling", "first"),
-    ("borrowings", "bs", r"^(borrowings|long term borrowings|short term borrowings|current borrowings|non current borrowings|long term debt|short term debt|current debt|total debt|debt|loans? from banks|term loans?|lease liabilit)", r"%|ratio|current maturities|equity", "sum"),
+    ("minority", "bs", r"^(minority interests?|non controlling interests?)\b", r"%|ratio|share of|profit", "first"),
+    ("borrowings", "bs", r"^(borrowings|long term borrowings|short term borrowings|current borrowings|non current borrowings|long term debt|short term debt|current debt|total debt|debt|loans? from banks|term loans?|lease liab)", r"%|ratio|current maturities|equity", "sum"),
     ("total_liab", "bs", r"^(total equity and liabilities|total liabilities and equity|total liabilities and shareholders|total equity and liability|total sources)", r"%", "first"),
     ("total_assets", "bs", r"^(total assets?|total application)\b", r"%|non current|current assets", "first"),
-    ("net_block", "bs", r"^(property plant and equipment|net block|net fixed assets?|fixed assets?( net block)?|tangible assets|(other )?intangible assets|right of use|investment property|net ppe)", r"%|ratio|^(other )?intangible assets under development|gross|work in progress|goodwill", "sum"),
+    # a bare "Total" (the foot of each side of a balance sheet laid out without names): the largest, never a subtotal
+    ("total_assets", "bs", r"^total$", r"%", "max"),
+    ("net_block", "bs", r"^(propert[a-z]* plant and equipment|net block|net fixed assets?|fixed assets?( net block)?|tangible assets|(other )?intangible assets|right of use|investment property|(net )?(ppe|pp and e)\b)", r"%|ratio|^(other )?intangible assets under development|gross|work in progress|goodwill", "sum"),
     ("cwip", "bs", r"^(capital work in progress|cwip|intangible assets under development)", r"%", "sum"),
-    ("investments", "bs", r"^(investments|non current investments|current investments)\b", r"%|income", "sum"),
-    ("receivables", "bs", r"^(trade receivables|receivables|sundry debtors|debtors|accounts receivable)\b", r"%|days|turnover", "sum"),
+    ("investments", "bs", r"^(investments|non current investments|current investments|long term equity investments?|(other )?short term investments|investments? ?in financial assets)\b", r"%|income", "sum"),
+    ("receivables", "bs", r"^(trade receivables?|receivables|sundry debtors|debtors|accounts receivable)\b", r"%|days|turnover", "sum"),
     ("inventory", "bs", r"^(inventories|inventory|stock in trade)\b", r"%|days|turnover", "sum"),
-    ("cash", "bs", r"^(cash and cash equivalents|cash plus cash equivalents|cash equivalents|cash and bank|bank balances|other bank balances|cash)\b", r"%|flow|generated|beginning|end of", "sum"),
-    ("cfo", "cf", r"(net )?cash (flow )?(generated )?(from|used in|from used in|used in from|inflow from)? ?operating activities|^operating cash flow|^cash flow from continuing operating", r"before|%|margin", "first"),
+    ("cash", "bs", r"^(total )?(cash and cash equivalents|cash plus cash equivalents|cash equivalents|cash and bank|bank balances|other bank balances|cash)\b", r"%|flow|generated|beginning|end of|invest", "sum"),
+    ("cfo", "cf", r"(net )?cash (flow )?(generated )?(from|used in|from used in|used in from|inflow from)? ?operating activit(y|ies)|^operating cash flow|^cash flow from continuing operating", r"before|%|margin", "first"),
     ("cfo", "cf", r"^(net )?cash (flow )?from operations\b", r"before|%|margin", "first"),  # "Cash from Operations (CFO)"
     ("cfi", "cf", r"(net )?cash (flow )?(generated )?(from|used in|from used in|used in from)? ?investing( activities)?\b|^investing cash flow", r"%", "first"),
     ("cff", "cf", r"(net )?cash (flow )?(generated )?(from|used in|from used in|used in from)? ?financing( activities)?\b|^financing cash flow", r"%", "first"),
     ("dividend_paid", "cf", r"^dividends?( and dividend distribution tax)? paid|^dividend paid|^dividends? \(?including", r"received|income", "first"),
 ]
+NOT_LINE = r"%|\bratios?\b|\bdays\b|\byoy\b|\bcagr\b"  # an analysis row beside the statement ("Cash ratio", "Debtor days")
 EXPENSES = ("cogs", "rm", "dep", "interest", "tax")  # positive in the model, whatever the sheet's sign convention
 # The model's required lines; the rest fall back (tax = PBT - PAT, totals from each other, zeros for absent items).
 NEED = ("revenue", "pat", "dep")
@@ -241,7 +246,7 @@ def _heading(label):
 
 
 # A bare aggregate whose definition varies (gross or net): left out when the lines it would hold are there (PPE, tangible)
-AGGREGATE = {"net_block": (r"^fixed assets?$", r"^(property plant|tangible assets|net ppe|net block|fixed assets? net block|net fixed)")}
+AGGREGATE = {"net_block": (r"^fixed assets?$", r"^(propert[a-z]* plant|tangible assets|(net )?(ppe|pp and e)\b|net block|fixed assets? net block|net fixed)")}
 
 
 def _parent(rows, hit, key):
@@ -259,12 +264,29 @@ def _parent(rows, hit, key):
         parts = [h for h in hit if not re.search(agg, norm(rows[h[0]][0]))]
         has_core = any(re.search(core, norm(rows[h[0]][0])) for h in parts)
         return parts if has_core and len(parts) < len(hit) else None
+    # a row equal to the sum of others holds them ("Cash Financial" + "Cash Equivalents" = "Cash And Cash Equivalents"
+    # in a data provider's layout), or repeats one ("Interest Income" and "Interest Income Non Operating"): drop those,
+    # and repeat for nested levels
+    left = list(hit)
+    while (parts := _parts_of(left)):
+        left = [x for x in left if all(x is not p for p in parts)]
+    return left if len(left) < len(hit) else None
+
+
+def _parts_of(hit):
+    """Rows of hit that add up to (or, one row, equal) another row of it, in every column they share (two or more,
+    not all nil); else []."""
+    if len(hit) > 12:  # ponytail: 2^11 subsets per row at most; a longer list of one line's rows doesn't occur
+        return []
     for h in hit:
-        rest = [x for x in hit if x is not h]
-        cols = [c for c in h[1] if all(c in x[1] for x in rest)]
-        if len(cols) >= 2 and all(abs(h[1][c] - sum(x[1][c] for x in rest)) <= 0.005 * max(1.0, abs(h[1][c])) for c in cols):
-            return [h]
-    return None
+        rest = [x for x in hit if x is not h and any(abs(v) > 1e-9 for v in x[1].values())]
+        for k in range(len(rest), 0, -1):
+            for sub in itertools.combinations(rest, k):
+                cols = [c for c in h[1] if all(c in x[1] for x in sub)]
+                if len(cols) >= 2 and any(abs(h[1][c]) > 1e-9 for c in cols) and all(
+                        abs(h[1][c] - sum(x[1][c] for x in sub)) <= 0.005 * max(1.0, abs(h[1][c])) for c in cols):
+                    return list(sub)
+    return []
 
 
 # For a label no rule matched: close spellings of these names (typos such as "Depriciation", "Total Liablity").
@@ -285,14 +307,21 @@ def _match(rows, statement, src=None):
     """{key: {column: value}} for one statement's rows, by LINES, then close spellings (CANON) for keys still missing;
     src, when given, gets {key: [labels used]}."""
     got, used = {}, set()
+    # in a statement whose figures run into thousands, a row of values all under 1 is a ratio whatever its label
+    # ("Tax Expense" holding the rate 0.25); a real line that small is under 0.1% of the statement either way
+    big = max((abs(x) for _, v in rows for x in v.values()), default=0.0) > 1000
+    ratio = lambda v: big and v and all(abs(x) < 1 for x in v.values()) and any(x for x in v.values())  # noqa: E731
     for key, st, pat, excl, how in LINES:
         if st != statement or key in got:
             continue
-        hit = [(i, v) for i, (lb, v) in enumerate(rows) if i not in used and re.search(pat, n := norm(lb)) and not re.search(excl, n)]
+        hit = [(i, v) for i, (lb, v) in enumerate(rows) if i not in used and re.search(pat, n := norm(lb)) and not re.search(excl, n)
+               and not re.search(NOT_LINE, n) and not ratio(v)]
         if not hit:
             continue
         if how == "first":
             hit = hit[:1]
+        elif how == "max":
+            hit = [max(hit, key=lambda x: sum(abs(v) for v in x[1].values()))]
         else:
             hit = _parent(rows, hit, key) or hit
         used.update(i for i, _ in hit)
@@ -387,8 +416,12 @@ def read(wb, name=None, today=None):
         h["tax"] = g("tax") if g("tax") is not None else h["pbt"] - h["pat"]
         h["total_assets"] = g("total_assets") or g("total_liab")
         h["total_liab"] = g("total_liab") or h["total_assets"]
-        if g("equity_total") is not None and g("reserves") is None:
-            h["reserves"] = g("equity_total") - h["share_cap"]  # only the total of shareholders' funds is given
+        if (et := g("equity_total")) is not None:
+            gap = et - h["share_cap"] - h["reserves"]
+            # only the total of shareholders' funds is given, or the reserve rows found miss a part of it (additional
+            # paid-in capital, a reserve with its own name); a gap that is the minority interest isn't the owners'
+            if g("reserves") is None or (abs(gap) > 0.01 * abs(et) and abs(gap - g("minority", 0.0)) > max(1.0, 0.001 * abs(et))):
+                h["reserves"] = et - h["share_cap"]
         eq = h["share_cap"] + h["reserves"]
         if h["total_assets"] and abs(h["total_liab"] - h["total_assets"]) > 0.01 * h["total_assets"] and abs(h["total_liab"] + eq - h["total_assets"]) <= 0.01 * h["total_assets"]:
             h["total_liab"] += eq  # "Total liabilities" without equity
@@ -397,7 +430,7 @@ def read(wb, name=None, today=None):
         h["other_assets"] = h["total_assets"] - h["net_block"] - h["cwip"] - h["investments"]
         h["other_liab"] = h["total_liab"] - h["share_cap"] - h["reserves"] - h["borrowings"]
         div = g("dividend") if g("dividend") is not None else anywhere.get("dividend", {}).get(d)
-        h["dividend"] = div if div is not None else abs(g("dividend_paid", 0.0))
+        h["dividend"] = abs(div) if div is not None else abs(g("dividend_paid", 0.0))  # "Total dividend payout" may be negative
         for k in ("cfo", "cfi", "cff"):
             h[k] = g(k)
         rm = g("rm")
@@ -405,8 +438,11 @@ def read(wb, name=None, today=None):
         rows.append(h)
     missing = {"borrowings": "No borrowings line in the balance sheet, so debt reads as nil",
                "cash": "No cash line in the balance sheet, so cash reads as nil",
-               "cfo": "No cash flow from operating activities, so cash conversion can't be checked"}
-    notes = [f"{why}. Check the workbook if that's wrong." for k, why in missing.items() if not any(d in series.get(k, {}) for d in dates)]
+               "cfo": "No cash flow from operating activities, so cash conversion can't be checked",
+               "dividend": "No dividend line (declared or paid), so the payout reads as nil"}
+    found = lambda k: any(d in series.get(k, {}) for d in dates) or (k == "dividend" and (  # noqa: E731
+        any(d in series.get("dividend_paid", {}) for d in dates) or set(anywhere["dividend"]) & set(dates)))
+    notes = [f"{why}. Check the workbook if that's wrong." for k, why in missing.items() if not found(k)]
     return _named(wb) or name or "Company", dates, rows, _market(blocks, dates), notes
 
 

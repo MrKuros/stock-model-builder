@@ -36,7 +36,7 @@ YEARS_AE = ["FY 20-21 A", "FY 21-22 A", "FY 22-23 A", "FY 23-24 E", "FY 24-25 E"
 def sheet(ws, title, head, lines, scale=1.0, first=0):
     ws.append([title])
     ws.append(["Particulars", "Comment", *head])
-    for label, vals in lines.items():
+    for label, vals in (lines.items() if isinstance(lines, dict) else lines):
         ws.append([label, None, *[None if v is None else v * scale for v in vals]])
 
 
@@ -172,6 +172,46 @@ class Workbooks(unittest.TestCase):
         self.check(make(pl={k: [-x for x in v] if k.startswith(costs) else v for k, v in PL.items()}))
         checks = model.data_checks(make(pl={**PL, "Profit After Tax": [x * 10 for x in PL["Profit After Tax"]]}))
         self.assertTrue(any("PBT - tax vs net profit" in c for c in checks), checks)
+
+    def test_labels_seen_in_real_models(self):
+        """Wordings from real analyst models: PP&E (net) or a typo'd "Propert, Plant & Equipment", singular
+        "Trade receivable", "Lease Liablities", a total cash line, a "Cash ratio" row beside it, both sides of the
+        balance sheet footed by a bare "TOTAL", a "Tax Expense" row holding the rate with the tax in its parts, the
+        dividend as a negative "Total Dividend payout", and "Cash from Operating Activity"."""
+        pl = {**PL, "Tax Expense": [.25] * 5, "Current Tax": [40, 46, 56, 66, 75], "Deferred Tax": [10, 12, 14, 16, 19],
+              "Total Dividend payout": [-30, -35, -40, -45, -50]}
+        pl = {k: pl[k] for k in [*PL, "Current Tax", "Deferred Tax", "Total Dividend payout"]}  # parts after the rate row
+        cf = {("Cash from Operating Activity" if k.startswith("Net Cash Generated") else k): v for k, v in CF.items() if k != "Dividend Paid"}
+        for ppe in ("PP&E (net)", "Propert, Plant & Equipment"):
+            names = {"Property, Plant and Equipment": ppe, "Trade Receivables": "Trade receivable", "Long-term Borrowings": "Lease Liablities",
+                     "Total Assets": "TOTAL", "Total Equity and Liabilities": "TOTAL"}
+            bs = []  # rows, as "TOTAL" appears twice
+            for k, v in BS.items():
+                if k == "Cash and Cash Equivalents":
+                    bs += [("Total Cash and Bank Balances", [a + b for a, b in zip(v, BS["Other Bank Balances"])]), ("Cash ratio", [.4, .5, .6, .7, .8])]
+                elif k != "Other Bank Balances":
+                    bs.append((names.get(k, k), v))
+            wb = openpyxl.Workbook()
+            sheet(wb.active, "Income Statement", YEARS_AE, pl)
+            sheet(wb.create_sheet("Balance Sheet"), "Balance Sheet", YEARS_AE, bs)
+            sheet(wb.create_sheet("Cash Flow"), "Cash Flow", YEARS_AE, cf)
+            with self.subTest(ppe=ppe):
+                co = read(wb)
+                self.assertAlmostEqual(co["hist"][-1]["tax"], 70)
+                self.check(co)
+
+    def test_nested_lines_and_equity_parts(self):
+        """A data provider's nested lines are read once (cash and its parts, debt and its total), and reserves from
+        total equity when the reserve rows found miss a part of it (additional paid-in capital)."""
+        bs = {"Cash Financial": [21, 28, 42, 60, 80], "Cash Equivalents": [9, 12, 18, 30, 40], "Cash And Cash Equivalents": [30, 40, 60, 90, 120],
+              "Other Bank Balances": [10, 10, 10, 10, 10], **{k: v for k, v in BS.items() if k not in ("Cash and Cash Equivalents", "Other Bank Balances", "Other Equity")},
+              "Additional Paid In Capital": [100, 100, 100, 100, 100], "Retained Earnings": [400, 520, 670, 850, 1050],
+              "Stockholders Equity": [520, 640, 790, 970, 1170], "Total Debt": [230, 190, 150, 110, 70]}
+        wb = openpyxl.Workbook()
+        sheet(wb.active, "Income Statement", YEARS_AE, PL)
+        sheet(wb.create_sheet("Balance Sheet"), "Balance Sheet", YEARS_AE, bs)
+        sheet(wb.create_sheet("Cash Flow"), "Cash Flow", YEARS_AE, CF)
+        self.check(read(wb))
 
     def test_real_companies_in_every_layout(self):
         """Ten companies' real statements (tests/fixtures/statements.json) in each analyst layout of

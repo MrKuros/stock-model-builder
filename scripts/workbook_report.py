@@ -7,7 +7,7 @@ from pathlib import Path
 import openpyxl
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend import model, workbook  # noqa: E402
+from backend import lender, model, workbook  # noqa: E402
 
 
 def report(path):
@@ -34,9 +34,12 @@ def report(path):
         print(f"REFUSED: {e}")
         return
     print(f"Imported: {co['name']}, {', '.join(model.labels(co['dates']))}")
-    for k in ("revenue", "ebitda", "pat", "borrowings", "cash", "net_block", "total_assets", "cfo", "dividend"):
+    bank = co.get("kind") == "lender"
+    keys = (("advances", "deposits", "nii", "pat", "investments_lender", "total_assets") if bank else
+            ("revenue", "ebitda", "pat", "borrowings", "cash", "net_block", "total_assets", "cfo", "dividend"))
+    for k in keys:
         print(f"   {k:13} " + "  ".join("–" if h.get(k) is None else f"{h[k]:,.1f}" for h in co["hist"]))
-    print("Checks:", model.data_checks(co) or "clean")
+    print("Checks:", (lender if bank else model).data_checks(co) or "clean")
 
 
 if __name__ == "__main__":
