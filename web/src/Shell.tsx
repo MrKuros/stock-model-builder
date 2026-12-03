@@ -262,6 +262,9 @@ const LIBRARY: [Top | 'watching', string, string][] = [['home', 'Coverage', '/']
 const library = (count: number | null, watching: number | null) => LIBRARY.filter(([k]) => !(HOSTED && k === 'watching'))
   .map(([k, label, href]) => ({ k, label, href, n: k === 'home' ? count : k === 'watching' ? watching : null }))
 
+/** The library pages in the phone's bottom bar; the rest are in the ⋯ menu on top (PhoneTop). */
+const IN_BAR: string[] = ['home', 'watching', 'portfolio', 'screens', 'add']
+
 /** Rail on Coverage, Portfolio, Screens and Add company. */
 export function HomeRail({ here, count, watching = null, foot }: { here: Top; count: number | null; watching?: number | null; foot?: ReactNode }) {
   return (
@@ -294,7 +297,7 @@ export function PhoneTop({ short, menu }: { short?: string; menu: MenuItem[] }) 
         : <><Brand short /><b className="mtop-name">Stock Model Builder</b></>}
       <AlertBell className="bell m-bell" />
       <button type="button" className="kebab" onClick={() => openFinder('goto')} aria-label="Go to a page, tool or company">{SEARCH_ICON}</button>
-      <Menu label="More: theme and keys" items={[...menu, { label: 'Switch light or dark theme', onClick: toggleTheme }, { label: 'Keyboard keys', onClick: openKeys }]} />
+      <Menu label={short != null ? 'More: theme and keys' : 'More: library pages, theme and keys'} items={[...menu, ...(short != null ? [] : library(null, null).filter(it => !IN_BAR.includes(it.k)).map(it => ({ label: it.label, href: it.href }))), { label: 'Switch light or dark theme', onClick: toggleTheme }, { label: 'Keyboard keys', onClick: openKeys }]} />
     </div>
   )
 }
@@ -303,7 +306,7 @@ export function BottomBar({ here }: { here: Here | Top }) {
   const [all, setAll] = useState(false)
   if (typeof here === 'string') return (
     <nav className="bnav" aria-label="Library">
-      {library(null, null).filter(it => it.k !== 'funds' && it.k !== 'indices' && it.k !== 'ipos' && it.k !== 'market' && it.k !== 'economy' && it.k !== 'compare').map(it => <a key={it.k} href={it.href} aria-current={here === it.k ? 'page' : undefined}>
+      {library(null, null).filter(it => IN_BAR.includes(it.k)).map(it => <a key={it.k} href={it.href} aria-current={here === it.k ? 'page' : undefined}>
         {ICON[it.k === 'home' ? 'companies' : it.k]}{it.k === 'add' ? 'Add' : it.label}</a>)}
     </nav>
   )
