@@ -5,8 +5,9 @@
 import type { ModelSummary } from './lib'
 import { cagr, latestRows, valueOf } from './screens'
 
-/** rs: rupees a share; pct: a fraction shown as %; x: times; d: days; n: a count; num: a plain number. */
-export type Unit = 'rs' | 'pct' | 'x' | 'd' | 'n' | 'num'
+/** rs: rupees a share; pct: a fraction shown as %; pp: a change in percentage points (0.012 = +1.2 pp); x: times; d: days;
+ * n: a count; num: a plain number. */
+export type Unit = 'rs' | 'pct' | 'pp' | 'x' | 'd' | 'n' | 'num'
 /** all: every company; co: companies other than banks and NBFCs; lender: banks and NBFCs only. */
 export type Kind = 'all' | 'co' | 'lender'
 export interface Row {
@@ -33,6 +34,8 @@ const s = (key: string, years?: number) => (r: ModelSummary) => valueOf(r, key, 
 const growth = (k: string) => (r: ModelSummary) => cagr(line(r, k), last(r), 1)
 
 const VAL = 'Valuation', GRO = 'Growth', RET = 'Profitability and returns', BS = 'Balance sheet', RISK = 'Quality and risk'
+// the shareholding kept with each model (the latest filing its Shareholding page read), as Screens reads it
+const OWN = 'Shareholding'
 const CHEAP = '↓ cheaper', UP = '↑ better', FAST = '↑ faster', SAFE = '↓ safer'
 export const ROWS: Row[] = [
   { key: 'cmp', label: 'CMP (current market price), Rs', group: VAL, unit: 'rs', kind: 'all', dir: 0, of: r => fin(r.price) ? r.price : null },
@@ -74,8 +77,13 @@ export const ROWS: Row[] = [
     same: r => r.quality?.altman?.model ?? null, of: r => r.quality?.altman?.z ?? null },
   { key: 'rsi', label: 'RSI, 14 days (0 to 100)', group: RISK, unit: 'num', kind: 'all', dir: 0, of: s('rsi') },
   { key: 'px_sma200', label: 'Price against its 200-day average', group: RISK, unit: 'pct', kind: 'all', dir: 0, of: s('px_sma200') },
+  { key: 'promoter', label: 'Promoter stake, % of shares', group: OWN, unit: 'pct', kind: 'all', dir: 0, of: s('promoter') },
+  { key: 'promoter_chg', label: 'Change in promoter stake over a year', group: OWN, unit: 'pp', kind: 'all', dir: 1, better: '↑ more', of: s('promoter_chg') },
+  { key: 'pledge', label: 'Promoter shares pledged, % of their holding', group: OWN, unit: 'pct', kind: 'all', dir: -1, better: SAFE, of: s('pledge') },
+  { key: 'fpi', label: 'FPI stake (foreign portfolio investors)', group: OWN, unit: 'pct', kind: 'all', dir: 0, of: s('fpi') },
+  { key: 'dii', label: 'DII stake (domestic institutions)', group: OWN, unit: 'pct', kind: 'all', dir: 0, of: s('dii') },
 ]
-export const GROUPS = [VAL, GRO, RET, BS, RISK]
+export const GROUPS = [VAL, GRO, RET, BS, RISK, OWN]
 
 /** The rows that mean something for every picked company: a bank or NBFC mixed with other companies gets only the
  * common rows (mixed: true), lenders alone add their own, other companies theirs. */
@@ -136,8 +144,8 @@ export const indexed = (v: (number | null)[]) => { const b = v.find(fin); return
 export function toCsv(cos: ModelSummary[], names: string[]): string {
   const { rows } = rowsFor(cos)
   const q = (x: string) => /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x
-  const unit = (u: Unit) => ({ rs: 'Rs', pct: '%', x: 'times', d: 'days', n: 'count', num: '' })[u]
-  const num = (v: number | null, u: Unit) => v == null ? '' : String(+(u === 'pct' ? v * 100 : v).toFixed(u === 'd' || u === 'n' ? 0 : 2))
+  const unit = (u: Unit) => ({ rs: 'Rs', pct: '%', pp: 'pp', x: 'times', d: 'days', n: 'count', num: '' })[u]
+  const num = (v: number | null, u: Unit) => v == null ? '' : String(+(u === 'pct' || u === 'pp' ? v * 100 : v).toFixed(u === 'd' || u === 'n' ? 0 : 2))
   const lines = [['Group', 'Measure', 'Unit', 'Better', ...names], ...rows.map(r => [r.group, r.label, unit(r.unit), r.better ?? '', ...cos.map(c => num(r.of(c), r.unit))])]
   return lines.map(l => l.map(q).join(',')).join('\r\n') + '\r\n'
 }

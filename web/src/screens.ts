@@ -1,7 +1,7 @@
 /** Screens and the sector scorecard, by rules, in the browser: the same on this computer and on the shared site. Every
  * number comes from the library list (/api/models): the reported lines server.screen_history sends, the CMP, the
  * bear/base/bull fair values and the multiples at CMP. Pure functions only (tests/test_screens.mjs). */
-import type { ModelSummary, Technicals } from './lib'
+import type { HeldKey, ModelSummary, Technicals } from './lib'
 
 export type Unit = 'cr' | 'pct' | 'pp' | 'x' | 'n' | 'd' | 'num'
 export type Op = '>' | '>=' | '<' | '<='
@@ -76,6 +76,17 @@ const tech = (key: keyof Technicals, label: string, short: string, unit: Unit): 
  * whole library): delivery % is the share of traded shares actually delivered, not squared off the same day. */
 const EOD = 'NSE, last trading day'
 const EOD_HINT = 'on NSE’s last trading day'
+/** The shareholding kept with each model when its Shareholding page reads it (or the scheduled checks do): the latest
+ * quarter's filing and the change against the same quarter a year earlier. Stakes are % of all shares; pledge is the
+ * promoter shares pledged, as % of the promoter holding. A company never read has no value (never 0). */
+export const HOLD = 'Shareholding (latest filing)'
+const HOLD_HINT = 'in the latest shareholding filing read'
+const pc = (v: number | null | undefined) => fin(v) ? v / 100 : null
+const held = (key: HeldKey, label: string, short: string): Metric[] => [
+  { key, label, short, group: HOLD, unit: 'pct', cmp: true, hint: HOLD_HINT, of: c => pc(c.row.holding?.latest[key]) },
+  { key: `${key}_chg`, label: `Change in ${label[0].toLowerCase()}${label.slice(1)} over a year`, short: `Δ ${short}`, group: HOLD, unit: 'pp', cmp: true,
+    hint: 'against the same quarter a year earlier', of: c => pc(c.row.holding?.change?.[key]) },
+]
 export const METRICS: Metric[] = [
   { key: 'revenue', label: 'Revenue', short: 'Revenue', group: 'Reported lines', unit: 'cr', of: (c, i) => c.line('revenue')[i] ?? null },
   { key: 'ebitda', label: 'EBITDA', short: 'EBITDA', group: 'Reported lines', unit: 'cr', lender: false, of: (c, i) => c.line('ebitda')[i] ?? null },
@@ -121,10 +132,15 @@ export const METRICS: Metric[] = [
     of: c => c.row.eod?.delivery ?? null },
   { key: 'turnover', label: 'Traded value (turnover)', short: 'Turnover', group: EOD, unit: 'cr', cmp: true, hint: EOD_HINT,
     of: c => c.row.eod?.turnover ?? null },
-  { key: 'pledge', label: 'Promoter shares pledged', short: 'Pledged', group: 'Shareholding', unit: 'pct', pending: 'Coming with shareholding data', of: () => null },
-  { key: 'promoter_chg', label: 'Change in promoter stake', short: 'Δ promoter', group: 'Shareholding', unit: 'pp', years: [1, 3], pending: 'Coming with shareholding data', of: () => null },
+  ...held('promoter', 'Promoter stake', 'Promoter'),
+  ...held('pledge', 'Promoter shares pledged, % of promoter holding', 'Pledged'),
+  ...held('fpi', 'FPI stake (foreign portfolio investors)', 'FPI'),
+  ...held('dii', 'DII stake (domestic institutions: mutual funds, insurers, banks, others)', 'DII'),
+  ...held('mf', 'Mutual fund stake', 'MF'),
 ]
 export const metric = (key: string) => METRICS.find(m => m.key === key)
+/** A shareholding condition on a company whose shareholding hasn't been read yet (its Shareholding page reads it). */
+export const notRead = (row: ModelSummary, key: string) => metric(key)?.group === HOLD && !row.holding
 /** The value in the page's unit (15 for 15%) as the line's own (0.15). */
 const raw = (v: number, u: Unit) => u === 'pct' || u === 'pp' ? v / 100 : v
 /** A column per distinct metric and window: "rev_cagr:5". */
@@ -200,10 +216,18 @@ export const PRESETS: (Omit<Screen, 'id'> & { why: string; pending?: string })[]
     groups: [{ join: 'and', conditions: [{ metric: 'from_high', op: '>=', value: -5 }] }] },
   { name: 'High delivery %', why: 'More than half the shares traded on the last trading day taken for delivery', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'delivery', op: '>', value: 50 }] }] },
-  { name: 'High promoter pledge', why: 'Promoter shares pledged above 20%', pending: 'Coming with shareholding data', join: 'and', year: null,
+  { name: 'Promoter stake up over a year', why: 'Promoters hold more than in the same quarter a year earlier', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'promoter_chg', op: '>', value: 0 }] }] },
+  { name: 'Falling promoter stake', why: 'Promoters hold less than in the same quarter a year earlier', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'promoter_chg', op: '<', value: 0 }] }] },
+  { name: 'Pledge falling', why: 'A smaller share of the promoter holding pledged than a year earlier', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'pledge_chg', op: '<', value: 0 }] }] },
+  { name: 'High promoter pledge', why: 'Promoter shares pledged above 20% of their holding', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'pledge', op: '>', value: 20 }] }] },
-  { name: 'Falling promoter stake', why: 'Promoter holding down over the last year', pending: 'Coming with shareholding data', join: 'and', year: null,
-    groups: [{ join: 'and', conditions: [{ metric: 'promoter_chg', op: '<', value: 0, years: 1 }] }] },
+  { name: 'Mutual funds buying', why: 'Mutual funds hold more than a year earlier', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'mf_chg', op: '>', value: 0 }] }] },
+  { name: 'FPIs selling', why: 'Foreign portfolio investors hold less than a year earlier', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'fpi_chg', op: '<', value: 0 }] }] },
 ]
 
 // ---------- sector scorecard ----------

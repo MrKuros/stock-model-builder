@@ -49,6 +49,8 @@ function hash(text: string) {
   return (n >>> 0).toString(16).padStart(8, '0')
 }
 const folder = (id: string) => id.slice(0, id.indexOf('/'))
+/** Shareholding snapshots compare by their latest quarter, then by when they were read (server._holding_key). */
+const heldKey = (h: ModelDoc['holding']) => h?.latest?.date && h.read_at ? `${h.latest.date} ${h.read_at}` : ''
 const fiscal = (date: string) => `FY${new Date(date).getFullYear()}`
 function validateDoc(doc: ModelDoc) {
   if (!doc || doc.version !== 6 || !doc.company || typeof doc.company.name !== 'string' || !doc.company.name.trim() || !Array.isArray(doc.company.hist) || !doc.company.hist.length || doc.company.hist.length !== doc.company.dates?.length || !Number.isInteger(doc.n) || doc.n < 1 || doc.n > 15 || !SCENARIOS.includes(doc.active)) throw new ApiError('The model is incomplete and cannot be saved. Check the company, scenarios and forecast horizon.')
@@ -98,7 +100,7 @@ async function detail(id: string, saved: ModelDoc, fetcher: typeof fetch, prices
   // ticker model's saved CMP is that fetch's price); opening the model still reads its saved CMP.
   const ticker = tickerOf(saved), quote = ticker ? prices?.[ticker] : undefined, live = typeof quote?.price === 'number' ? quote : undefined
   const doc = live ? { ...saved, valuation: { ...saved.valuation, price: live.price } } : saved
-  const raw = JSON.stringify([doc, live?.at]) // the quote's time too: a refresh at an unchanged price still marks the row live
+  const raw = JSON.stringify([{ ...doc, holding: undefined }, live?.at]) // the quote's time too: a refresh at an unchanged price still marks the row live
   const kept = cache.get(id)
   if (kept?.raw === raw) return kept.result
   const result = (async () => {
@@ -161,7 +163,7 @@ async function summaries(fetcher: typeof fetch): Promise<Summary[]> {
   const rows: Summary[] = []
   // Avoid a large browser library creating a burst of hundreds of function calls.
   for (let i = 0; i < entries.length; i += 3) rows.push(...await Promise.all(entries.slice(i, i + 3).map(async ([id, doc]) => {
-    try { return (await detail(id, doc, fetcher, store.prices)).summary }
+    try { return { ...(await detail(id, doc, fetcher, store.prices)).summary, holding: doc.holding ?? null } }
     catch (error) {
       // Keep a failed model visible and recoverable; never let one bad assumption hide the library.
       return { id, company: doc.company?.name ?? 'Saved company', active: doc.active ?? 'base', n: doc.n, saved_at: doc.saved_at,
@@ -300,8 +302,21 @@ export function installDemoApi() {
           if (slot > 9999) throw new ApiError('Too many saved copies for this day. Export the model before replacing it.')
           data.models[`${id}-${String(slot).padStart(4, '0')}`] = copy(old)
         }
-        data.models[id] = { ...doc, saved_at }; write(data); cache.delete(id)
+        // the shareholding read after this doc was opened is a fact about the company: carried into the save (server.save_model)
+        const held = Object.entries(data.models).filter(([k]) => folder(k) === name).map(([, d]) => d.holding)
+          .reduce((a, b) => heldKey(b) > heldKey(a) ? b : a, doc.holding)
+        data.models[id] = { ...doc, ...(held ? { holding: held } : {}), saved_at }; write(data); cache.delete(id)
         return response({ id, saved_at })
+      }
+      if (path === '/api/models/holding' && method === 'POST') {
+        // what the Shareholding page just read, kept in the company's newest version in this browser (server.keep_holding)
+        const { slug: s, holding } = await body() as { slug: string; holding: ModelDoc['holding'] }
+        if (!heldKey(holding)) throw new ApiError('That isn’t a shareholding snapshot.')
+        const data = read(), found = latest(data).find(([id]) => folder(id) === s)
+        if (!found) throw new ApiError('No saved model for that company in this browser.', 404)
+        if (heldKey(holding) <= heldKey(found[1].holding)) return response({ kept: false })
+        data.models[found[0]] = { ...found[1], holding }; write(data)
+        return response({ kept: true })
       }
       if (path.startsWith('/api/models/')) {
         const id = decodeURIComponent(path.slice('/api/models/'.length))

@@ -31,10 +31,16 @@ const seen = new Map<string, Shareholding>() // per symbol, while the app is ope
 /** Promoter-stake and pledge alerts, on the filings just read (newest first). */
 const holdingAlerts = (symbol: string, d: Shareholding) => symbol && checkAlerts({ facts: { [symbol]: { holding: d.quarters.map(r => (
   { date: r.date, promoter: r.shares?.promoter ?? r.promoter, pledge: r.pledge ? { pledged_pct_promoter: r.pledge.pledged_pct_promoter } : null })) } } })
+/** Keep the read in brief with the company's model (no new version), for Screens, Compare and the alerts on Coverage:
+ * only the company's own shareholding (a symbol typed to look at another company's is not kept). */
+const keep = (slug: string, own: string, d: Shareholding) => {
+  if (d.snapshot && (!own || !d.symbol || d.symbol === own))
+    api('/api/models/holding', postJson({ slug, holding: d.snapshot })).catch(() => { /* the page still shows it; the next read keeps it */ })
+}
 
 /** Diligence · Shareholding: NSE's quarterly shareholding pattern for the company's symbol, holders above 1%,
  * promoter pledge and three fixed rules. Every column links the XBRL filing it was read from. */
-export function OwnershipPage({ parsed }: { parsed: Parsed }) {
+export function OwnershipPage({ parsed, slug }: { parsed: Parsed; slug: string }) {
   const href = useHref()
   const own = parsed.company.source?.symbol ?? ''
   const [sym, setSym] = useState(own)
@@ -47,7 +53,7 @@ export function OwnershipPage({ parsed }: { parsed: Parsed }) {
     setBusy(true); setError(null)
     try {
       const d = await api<Shareholding>('/api/company/shareholding', postJson({ symbol, ...(quarters ? { quarters } : {}) }))
-      seen.set(symbol, d); setData(d); holdingAlerts(symbol, d)
+      seen.set(symbol, d); setData(d); holdingAlerts(symbol, d); keep(slug, own, d)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
   /** Shareholding XBRL files downloaded from NSE or BSE, read on the server in memory (the online app's way in). */
@@ -58,7 +64,7 @@ export function OwnershipPage({ parsed }: { parsed: Parsed }) {
     setBusy(true); setError(null)
     try {
       const d = await api<Shareholding>('/api/company/shareholding/files', { method: 'POST', body })
-      setData(d); holdingAlerts(d.symbol || sym, d)
+      setData(d); holdingAlerts(d.symbol || sym, d); keep(slug, own, d)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
   useEffect(() => {

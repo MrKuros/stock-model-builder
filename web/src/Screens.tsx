@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { PageHead, slugOf } from './Shell'
 import { pathOf, placed } from './route'
 import { api, fmt, money, postJson, properName, rs, signed, type ModelSummary } from './lib'
-import { METRICS, OPS, PRESETS, colKey, metric, run, type Condition, type Group, type Hit, type Metric, type Screen } from './screens'
+import { METRICS, OPS, PRESETS, colKey, metric, notRead, run, type Condition, type Group, type Hit, type Metric, type Screen } from './screens'
 import { T } from './Term'
 import { EmptyState } from './ui/EmptyState'
 import { TableWrap } from './ui/Table'
@@ -92,7 +92,7 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
   return (
     <main id="main" className="page screens" tabIndex={-1}>
       <PageHead label="Library" title="Screens"
-        purpose={<>Find companies in your library by reported lines, margins, returns, leverage, growth, valuation at <T k="cmp" /> and price technicals (moving averages, RSI, 52-week range), combined with
+        purpose={<>Find companies in your library by reported lines, margins, returns, leverage, growth, valuation at <T k="cmp" /> and price technicals (moving averages, RSI, 52-week range) and shareholding (promoter stake, pledge, FPI, DII and mutual fund stakes), combined with
           AND and OR. {HOSTED ? 'Saved screens stay in this browser.' : <>Saved screens are kept in <code>models/screens.json</code>.</>} Rules only; analysis, not a recommendation.</>}
         loading={models == null} answer={answer}
         next={<a className="btn" href="/add">Add company</a>} />
@@ -178,19 +178,27 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
                 <td className="mkt">{h.row.price != null ? rs(h.row.price) : '–'}</td>
                 <td className="ours">{h.row.values?.base != null ? rs(h.row.values.base) : '–'}</td>
                 <td className="ours">{fmt(upside(h.row), 'pct')}</td>
-                {cols.map(c => <td key={colKey(c)}>{show(h.values[colKey(c)] ?? null, c)}</td>)}
+                {cols.map(c => <td key={colKey(c)}>{h.values[colKey(c)] == null && notRead(h.row, c.metric)
+                  ? <a href={pathOf(slugOf(h.row.id), 'ownership')}>Not read yet</a> : show(h.values[colKey(c)] ?? null, c)}</td>)}
               </tr>)}</tbody>
             </table>
           </TableWrap>}
         {untested.length > 0 && <details className="fold"><summary>Not tested on every condition for lack of data ({untested.length})</summary>
-          <ul className="kpi-list">{untested.map(h => <li key={h.row.id}><span><a href={pathOf(slugOf(h.row.id), 'financials')}>{name(h.row)}</a>: no{' '}
-            {cols.filter(c => h.values[colKey(c)] == null).map(c => metric(c.metric)!.short).join(', ')}{yearOk ? ` for ${yearOk}` : ''}</span></li>)}</ul></details>}
+          <ul className="kpi-list">{untested.map(h => {
+            const gap = cols.filter(c => h.values[colKey(c)] == null), unread = gap.some(c => notRead(h.row, c.metric)), rest = gap.filter(c => !notRead(h.row, c.metric))
+            return <li key={h.row.id}><span><a href={pathOf(slugOf(h.row.id), rest.length ? 'financials' : 'ownership')}>{name(h.row)}</a>:{' '}
+              {rest.length > 0 && <>no {rest.map(c => metric(c.metric)!.short).join(', ')}{yearOk ? ` for ${yearOk}` : ''}{unread ? '; ' : ''}</>}
+              {unread && <>shareholding not read yet: <a href={pathOf(slugOf(h.row.id), 'ownership')}>open its Shareholding page</a></>}</span></li>
+          })}</ul></details>}
         <p className="small-note">Each company is read at its latest saved version: reported figures for {yearOk ?? 'its latest reported year'} (consolidated where filed;
           ROE, ROCE and net debt/EBITDA as the model computes them), CMP and bear/base/bull fair values as on Coverage, and P/E, EV/EBITDA and P/B at CMP on the last
           reported year. A CAGR needs both ends positive; “years grew” counts the years with growth in the window; CFO/PAT is cumulative over the window.
           Technicals (moving averages, RSI, crosses, 52-week range, relative strength against the Nifty 50, traded value)
           are read on the daily prices saved with each model, as of their last day; fetch prices on Price &amp; market risk to add or refresh them.
           Delivery % (the share of traded shares actually delivered, not bought and sold again the same day) and turnover are NSE’s own figures for the last trading day, from its published end-of-day file.
+          Shareholding (promoter, FPI, DII and mutual fund stakes as % of all shares; pledge as % of the promoter holding) is the latest quarter’s filing read for each company,
+          against the same quarter a year earlier; it is kept when you open a company’s Shareholding page{HOSTED ? '' : ' and refreshed by the scheduled checks once a quarter'}.
+          A company whose shareholding hasn’t been read yet is not counted as zero: it fails the condition and is listed above with a link to read it.
           A company without a value for a condition fails it. EBITDA, ROCE, debt and net cash are not tested for banks and NBFCs.</p>
       </section>
     </main>

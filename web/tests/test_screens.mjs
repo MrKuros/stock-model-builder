@@ -51,7 +51,7 @@ try {
   assert.equal(S.valueOf(bank, 'ebitda_margin', null), null)
   assert.equal(S.valueOf(bank, 'net_cash', null), null, 'a lender has no net debt')
   assert.ok(Math.abs(S.valueOf(bank, 'roe', null) - 10 * 1.15 ** 5 / 100) < 1e-12, 'a lender’s ROE from PAT on net worth')
-  assert.equal(S.valueOf(A, 'pledge', null), null, 'shareholding is not here yet')
+  assert.equal(S.valueOf(A, 'pledge', null), null, 'shareholding not read: no value')
   // a chosen year: that year for every company; one it didn't report has no value
   assert.equal(S.valueOf(B, 'pat', 'FY2022'), -2)
   assert.equal(S.valueOf(B, 'pat', 'FY2015'), null)
@@ -109,6 +109,37 @@ try {
   assert.deepEqual(names(S.run(preset('High delivery %'), E)), ['alpha'], 'more than 50% delivered')
   assert.equal(S.run(preset('High delivery %'), E).find(h => h.row.company === 'gamma').missing, true, 'no delivery figure (a BE share): not tested')
   assert.equal(S.valueOf(E[1], 'turnover', 'FY2020'), 900, 'turnover in Rs crore, whatever year is chosen')
+
+  // shareholding: the snapshot kept with each model (shareholding.snapshot); stakes in %, changes in pp, read as fractions
+  const q = (date, promoter, fpi, dii, mf, pledge) => ({ date, promoter, fpi, dii, mf, retail: 5, pledge })
+  const held = (now, ago) => ({ latest: now, previous: null, year_ago: ago, source: 'https://x', read_at: '2026-11-01T10:00:00',
+    change: ago && Object.fromEntries(['promoter', 'fpi', 'dii', 'mf', 'retail', 'pledge'].map(k => [k, now[k] == null || ago[k] == null ? null : +(now[k] - ago[k]).toFixed(2)])) })
+  const SH = [
+    { ...A, holding: held(q('2026-09-30', 72, 9, 14, 6, 0), q('2025-09-30', 71, 10, 13, 5, 0)) }, // promoter up, FPI selling, MF buying
+    { ...B, holding: held(q('2026-09-30', 60, 20, 8, 3, 12), q('2025-09-30', 62, 18, 9, 4, 25)) }, // pledge falling, MF selling
+    { ...C, holding: held(q('2026-09-30', 50, 15, 10, 4, null), null) }, // no year-earlier filing read: no changes
+    bank, // never read
+  ]
+  assert.equal(S.valueOf(SH[0], 'promoter', 'FY2020'), 0.72, 'the latest filing, whatever year is chosen')
+  assert.equal(S.valueOf(SH[1], 'pledge_chg', null), -0.13, '−13 pp as a fraction')
+  assert.equal(S.valueOf(SH[0], 'mf_chg', null), 0.01)
+  assert.equal(S.valueOf(SH[2], 'promoter_chg', null), null, 'no year-earlier quarter: no change')
+  assert.equal(S.valueOf(SH[2], 'pledge', null), null, 'pledge not filed: no value')
+  assert.equal(S.valueOf(bank, 'promoter', null), null, 'not read yet: no value, never 0')
+  assert.equal(S.notRead(bank, 'promoter_chg'), true)
+  assert.equal(S.notRead(SH[2], 'promoter_chg'), false, 'read, the change just isn’t there')
+  assert.equal(S.notRead(bank, 'roce'), false)
+  assert.ok(['promoter', 'promoter_chg', 'pledge', 'pledge_chg', 'fpi', 'fpi_chg', 'dii', 'dii_chg', 'mf', 'mf_chg'].every(k => S.metric(k) && !S.metric(k).pending))
+  assert.ok(!S.PRESETS.some(p => p.pending), 'no screen waits on shareholding any more')
+  assert.deepEqual(names(S.run(preset('Promoter stake up over a year'), SH)), ['alpha'])
+  assert.deepEqual(names(S.run(preset('Falling promoter stake'), SH)), ['beta'])
+  assert.deepEqual(names(S.run(preset('Pledge falling'), SH)), ['beta'], '0% a year ago and now is not falling')
+  assert.deepEqual(names(S.run(preset('Mutual funds buying'), SH)), ['alpha'])
+  assert.deepEqual(names(S.run(preset('FPIs selling'), SH)), ['alpha'])
+  assert.deepEqual(names(S.run(preset('High promoter pledge'), SH)), [])
+  const notYet = S.run(screen([{ join: 'and', conditions: [{ metric: 'pledge', op: '<', value: 5 }] }]), SH)
+  assert.deepEqual(names(notYet), ['alpha'], 'pledge under 5%: an unread company is not taken as 0% pledged')
+  assert.equal(notYet.find(h => h.row.company === 'bank').missing, true, 'listed as not tested, with the link to read it')
 
   // scorecard: cohort by industry (latest versions), medians, ranks with direction, ties share the better rank
   const it = S.cohort(rows, A, 'industry')

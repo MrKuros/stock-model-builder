@@ -278,6 +278,7 @@ export interface ModelDoc {
   reviewed_at: string | null // "Mark as reviewed"; cleared when the model changes
   peers?: PeersDoc | null // 5.2, optional: documents saved before it have none
   track?: TrackRecord[] // 5.3, optional: the base forecast as it stood each time new annual results came in
+  holding?: HoldingSnapshot | null // the latest shareholding read, kept with the model (server.keep_holding)
 }
 /** server.track_record: what the base case said before new results replaced the company (rules only). */
 export interface TrackRecord {
@@ -407,6 +408,7 @@ export interface ModelSummary {
   mcap?: number | null // market cap at CMP, Rs crore (Compare: dividend yield)
   // the Credit & scores page's Piotroski F and Altman Z (server.screen_quality); null for a lender
   quality?: { piotroski: { score: number; tested: number } | null; altman: { z: number; zone: 'safe' | 'grey' | 'distress'; model: string } | null } | null
+  holding?: HoldingSnapshot | null // the shareholding kept with the model; null: not read yet (open its Shareholding page)
 }
 /** One share on NSE's last trading day, from its full bhavcopy (backend/market.py). change_pct and delivery are
  * fractions; turnover in Rs crore; date ISO; source the file's link. */
@@ -820,6 +822,16 @@ export interface Shareholding {
   error: string | null; cut: string | null
   links: { label: string; url: string }[] // the company's shareholding filings on NSE and BSE
   published: boolean; notice: string | null // false on the online app: it reads no exchange data interface, only files you add
+  snapshot: HoldingSnapshot | null // what the library keeps of this read (POST /api/models/holding)
+}
+/** shareholding.snapshot: a quarter in brief. Stakes are % of all shares (71.77); pledge is % of the promoter holding. */
+export type HeldKey = 'promoter' | 'fpi' | 'dii' | 'mf' | 'retail' | 'pledge'
+export type HeldQuarter = { date: string } & Record<'promoter', number> & Partial<Record<Exclude<HeldKey, 'promoter'>, number | null>>
+/** The shareholding a model keeps for Screens, Compare and the alerts: the latest filing, the one before, the one a
+ * year earlier and the change over that year in percentage points; where and when it was read. */
+export interface HoldingSnapshot {
+  latest: HeldQuarter; previous: HeldQuarter | null; year_ago: HeldQuarter | null
+  change: Record<HeldKey, number | null> | null; source: string | null; read_at: string
 }
 /** POST /api/company/segments and /files (segments.py): each business segment's revenue, result (profit before interest
  * and tax), assets and liabilities from the results XBRL filings, read by rules. Rs crore; share, margin, ROCE and

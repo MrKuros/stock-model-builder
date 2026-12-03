@@ -381,7 +381,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     case 'qoe': page = lender ? <LenderNA page="qoe" what="Quality of earnings" /> : <QoePage {...common} />; break
     case 'market': page = <RiskPage {...common} />; break
     case 'events': page = <EventsPage parsed={parsed} doc={doc} />; break
-    case 'ownership': page = <OwnershipPage parsed={parsed} />; break
+    case 'ownership': page = <OwnershipPage parsed={parsed} slug={slug} />; break
     case 'board': page = <GovernancePage parsed={parsed} />; break
     case 'segments': page = <SegmentsPage parsed={parsed} />; break
     case 'montecarlo': page = lender ? <LenderNA page="montecarlo" what="The Monte Carlo" /> : <MonteCarloPage parsed={parsed} doc={doc} projection={proj} />; break

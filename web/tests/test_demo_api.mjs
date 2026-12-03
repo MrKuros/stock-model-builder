@@ -74,6 +74,18 @@ try {
   await fetch('/api/models')
   assert.equal(calls.filter(p => p === '/api/project').length, 1, 'Unchanged coverage reuses its derived result')
   assert.equal(browserCompanies()[0].symbol, 'TEST-INDUSTRIES-LTD')
+  assert.equal(list[0].holding, null, 'shareholding not read yet')
+  // shareholding read on the Ownership page: kept in the browser's newest version, no new version, no recalculation
+  const held = { latest: { date: '2026-09-30', promoter: 60, fpi: 10, dii: 12, mf: 5, retail: 8, pledge: 2 }, previous: null, year_ago: null, change: null, source: null, read_at: '2026-11-01T10:00:00' }
+  assert.deepEqual(await (await fetch('/api/models/holding', json({ slug: 'test-industries-ltd', holding: held }))).json(), { kept: true })
+  assert.deepEqual(await (await fetch('/api/models/holding', json({ slug: 'test-industries-ltd', holding: { ...held, latest: { ...held.latest, date: '2026-06-30' } } }))).json(), { kept: false }, 'an older quarter never replaces it')
+  assert.equal((await fetch('/api/models/holding', json({ slug: 'nobody', holding: held }))).status, 404)
+  const withHolding = await (await fetch('/api/models')).json()
+  assert.equal(withHolding.length, 1)
+  assert.equal(withHolding[0].holding.latest.promoter, 60)
+  assert.equal(calls.filter(p => p === '/api/project').length, 1, 'keeping shareholding does not recalculate the model')
+  await fetch('/api/models', json(doc)) // the page's open doc never had it: the save carries it
+  assert.equal((await (await fetch('/api/models')).json())[0].holding.latest.date, '2026-09-30')
   await fetch('/api/models?keep=1', json({ ...doc, notes: { thesis: 'new' } }))
   const versions = await (await fetch('/api/models')).json()
   assert.equal(versions.length, 2)

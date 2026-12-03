@@ -1,10 +1,10 @@
 import { useEffect, useId, useState } from 'react'
 import { DL, PageHead, slugOf } from './Shell'
 import { pathOf, placed } from './route'
-import { fmt, properName, rs, type ModelSummary } from './lib'
+import { fmt, properName, rs, signed, type ModelSummary } from './lib'
 import { LineChart } from './Risk'
 import { GROUPS, MAX, best, compareHref, indexed, marginAt, picked, revenueAt, rowsFor, series, slugsOf, toCsv, type Row } from './compare'
-import { latestRows } from './screens'
+import { latestRows, notRead } from './screens'
 import { TableWrap } from './ui/Table'
 
 const name = (r: ModelSummary) => properName(r.company).replace(/\s+(ltd\.?|limited)$/i, '')
@@ -18,6 +18,7 @@ function show(row: Row, v: number | null, r: ModelSummary): string {
   switch (row.unit) {
     case 'rs': return rs(v)
     case 'pct': return fmt(v, 'pct')
+    case 'pp': return signed(v, 'pp')
     case 'x': return fmt(v, 'x')
     case 'd': return `${Math.round(v)} days`.replace('-', '−')
     case 'n': return String(v)
@@ -42,7 +43,8 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
   const cos = models ? picked(models, slugs) : []
   const names = cos.map(name)
   const { rows, mixed } = rowsFor(cos)
-  const shown = rows.filter(r => cos.some(c => r.of(c) != null)) // a measure none of them has (no saved prices: RSI) is left out
+  // a measure none of them has (no saved prices: RSI) is left out; shareholding stays, to link the pages that read it
+  const shown = rows.filter(r => cos.some(c => r.of(c) != null || notRead(c, r.key)))
   const wins = cos.map((_, i) => rows.filter(r => best(r, cos).has(i)).length)
   const ranked = rows.filter(r => best(r, cos).size > 0).length
   const lead = wins.indexOf(Math.max(...wins))
@@ -63,7 +65,7 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
   return (
     <main id="main" className="page cmp-page" tabIndex={-1}>
       <PageHead label="Library" title="Compare companies"
-        purpose={<>Put two to five companies from your library side by side: valuation, growth, returns, balance sheet and risk, with the better value on each row
+        purpose={<>Put two to five companies from your library side by side: valuation, growth, returns, balance sheet, risk and shareholding, with the better value on each row
           marked. Rules only, from each company’s saved model; analysis, not a recommendation.</>}
         loading={models == null} answer={answer}
         next={cos.length > 1 ? <button type="button" className="btn" onClick={download}>{DL}Download for Excel (CSV)</button> : <a className="btn" href="/add">Add company</a>} />
@@ -87,7 +89,8 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
                   {inG.map(r => {
                     const top = best(r, cos)
                     return <tr key={r.key}><th scope="row">{r.label}{r.better && <span className="col-dir">{r.better}</span>}</th>
-                      {cos.map((c, i) => <td key={c.id} className={top.has(i) ? 'cmp-best' : undefined}>{show(r, r.of(c), c)}{top.has(i) && <span className="sr"> (best)</span>}</td>)}</tr>
+                      {cos.map((c, i) => <td key={c.id} className={top.has(i) ? 'cmp-best' : undefined}>{r.of(c) == null && notRead(c, r.key)
+                        ? <a href={pathOf(slugOf(c.id), 'ownership')}>Not read yet</a> : show(r, r.of(c), c)}{top.has(i) && <span className="sr"> (best)</span>}</td>)}</tr>
                   })}
                 </tbody>
               })}
@@ -97,7 +100,8 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
             direction (a price, RSI) marks none. Reported figures are each company’s last reported year (a bank’s or NBFC’s revenue is its total income). P/E, EV/EBITDA
             and P/B at CMP on that year; a multiple on a loss reads –. Dividend yield: dividends paid in that year over today’s market cap. Interest cover: profit before
             interest and tax over interest. Altman’s Z (manufacturers) and Z’’ (others) use different scales, so they are ranked only against the same kind.
-            Technicals from the daily prices saved with each model. Promoter holding and pledges: each company’s{' '}
+            Technicals from the daily prices saved with each model. Shareholding: the latest quarter’s filing read on each company’s Shareholding page (stakes as %
+            of all shares, pledge as % of the promoter holding, change against the same quarter a year earlier, in percentage points); “Not read yet” links that page. More on each company’s{' '}
             {cos.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<a href={pathOf(slugOf(c.id), 'ownership')}>{names[i]}</a></span>)} Ownership page.</p>
         </section>
         <Charts cos={cos} names={names} chart={chart} setChart={setChart} />

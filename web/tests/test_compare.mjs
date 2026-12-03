@@ -70,6 +70,20 @@ try {
   assert.deepEqual([...C.best(row('ev_ebitda'), [A, { ...B, multiples: { pe: 15, ev_ebitda: null, pb: 2 } }])], [], 'one value: nothing to compare')
   assert.deepEqual([...C.best(row('nim'), [H, I])], [1])
 
+  // ---- shareholding: the snapshot kept with each model ----
+  const held = (promoter, change, pledge) => ({ latest: { date: '2026-09-30', promoter, fpi: 10, dii: 12.5, mf: 6, retail: 5, pledge }, previous: null,
+    year_ago: null, change: { promoter: change, fpi: null, dii: null, mf: null, retail: null, pledge: null }, source: null, read_at: '2026-11-01T10:00:00' })
+  const HA = { ...A, holding: held(72, 1.5, 0) }, HB = { ...B, holding: held(55, -2, 18) }
+  assert.ok(['promoter', 'promoter_chg', 'pledge', 'fpi', 'dii'].every(k => keys([A, B]).includes(k) && keys([H, I]).includes(k) && keys([A, H]).includes(k)), 'for every kind of company')
+  assert.equal(val('promoter', HA), 0.72)
+  assert.equal(val('promoter_chg', HB), -0.02, 'percentage points as a fraction')
+  assert.equal(val('dii', HA), 0.125)
+  assert.equal(val('pledge', A), null, 'not read yet: no value, never 0')
+  assert.deepEqual([...C.best(row('pledge'), [HA, HB])], [0], 'less pledged is safer')
+  assert.deepEqual([...C.best(row('promoter_chg'), [HA, HB])], [0], 'promoters adding is better')
+  assert.deepEqual([...C.best(row('promoter'), [HA, HB])], [], 'a stake has no better direction')
+  assert.ok(C.toCsv([HA, HB], ['A', 'B']).includes('Shareholding,Change in promoter stake over a year,pp,↑ more,1.5,-2'), 'pp in the CSV as 1.5')
+
   // ---- the address and the library ----
   assert.deepEqual(C.slugsOf('?c=tcs,infosys,tcs,../x,a,b,c,d'), ['tcs', 'infosys', 'a', 'b', 'c'], 'each once, nothing odd, at most five')
   assert.deepEqual(C.slugsOf(''), [])
