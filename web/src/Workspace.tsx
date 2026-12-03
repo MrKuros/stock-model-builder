@@ -24,7 +24,7 @@ import Scorecard from './Scorecard'
 import { LenderFinancials, LenderImpliedPage, LenderValuationPage, isLender, lenderOf } from './Lender'
 import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, type Here, type MenuItem, type RailNote } from './Shell'
 import { ago, pendingMerge, streamFetch } from './Fetch'
-import { Accuracy, Changed, QuarterCard, ResultsReview, latestScored, quarterWords, unreviewed } from './Tracking'
+import { Accuracy, Changed, QuarterCard, ResultsReview, VarianceSheet, latestScored, quarterWords, unreviewed } from './Tracking'
 import { path } from './Draft'
 import { HrefCtx, PAGES, REPORTED, STATEMENTS, pathOf, placed, type Href, type Page, type Route } from './route'
 import type { SaveState } from './App'
@@ -357,7 +357,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   switch (route.page) {
     case 'financials': page = lender ? <LenderFinancials parsed={parsed} />
       : <Fundamentals parsed={parsed} tracking={tracking} notes={doc.notes} hasAnnual={doc.reports.some(isAnnual)} />; break
-    case 'statements': page = <StatementsPage parsed={parsed} doc={doc} projection={proj} sub={route.sub} excel={excelButton('primary', 'Download Excel')} />; break
+    case 'statements': page = <StatementsPage parsed={parsed} doc={doc} projection={proj} sub={route.sub} slug={slug} excel={excelButton('primary', 'Download Excel')} />; break
     case 'forecast': page = <ModelView {...common} anchor={route.anchor} upgrades={upgrades} onApply={applyUpgrades} onKeep={() => setUpgrades([])} />; break
     case 'valuation': page = lender ? <LenderValuationPage {...common} /> : <ValuationPage {...common} />; break
     case 'reverse-dcf': page = lender ? <LenderImpliedPage {...common} /> : <PricedIn {...common} />; break
@@ -397,12 +397,13 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
       const scored = latestScored(tracking)
       const qt = proj?.quarter
       const qline = qt && quarterWords({ ...qt, rev: qt.lines.find(l => l.key === 'revenue')?.gap ?? null, pat: qt.lines.find(l => l.key === 'pat')?.gap ?? null, lines: qt.lines })
-      page = <>
+      page = <div className="trk-page">
         <PageHead page="tracking" purpose={`Reported results vs this model’s forecast: ${lender ? 'annual' : 'quarters against the current year’s run-rate,'} variance by line and driver${scored ? ', forecast hit rate, and the effect on fair value' : ''}.`}
           answer={scored ? <><Changed doc={doc} setDoc={setDoc} projection={proj} answerOnly />{qline ? ` ${qline}.` : ''}</>
             : qline ? <>{qline}.</>
             : <>No new results since the model was built{since ? ` (${when(since).replace(/ \d{4}$/, '')})` : ''}. Latest filed: {lastQ ? qfy(lastQ) : fy(histYears[nHist - 1])}.</>} />
         <ResultsReview doc={doc} setDoc={setDoc} projection={proj} />
+        {!lender && company.quarters?.dates.length ? <VarianceSheet name={company.name} quarters={company.quarters} /> : null}
         {qt && <QuarterCard q={qt} />}
         {scored
           ? <><Changed doc={doc} setDoc={setDoc} projection={proj} full />
@@ -412,7 +413,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
               <p>{import.meta.env.VITE_DEMO === '1' ? 'To add a new year, upload the next annual report from Add company and choose “Update financials”.' : lender ? 'Checking fetches CMP and new annual results. Forecasts are recorded before new years replace the history; quarterly lender tracking is not available yet.' : 'Quarterly results are due within 45 days of quarter-end (60 for Q4). Checking fetches CMP and any results filed since.'}</p>
               <p className="chk-line">{checkButton('primary')} {chk.msg && <span className="small" role="status">{chk.msg}</span>}</p>
             </div>}
-        <Next lead="Earlier versions of this model, one per day it changed."><a className="btn" href={href('versions')}>Versions</a></Next></>
+        <Next lead="Earlier versions of this model, one per day it changed."><a className="btn" href={href('versions')}>Versions</a></Next></div>
       break
     }
     case 'versions': page = <Versions versions={versions} slug={slug} open={route.version} name={shortName(company.name)} onRestore={onRestore} href={href} />; break

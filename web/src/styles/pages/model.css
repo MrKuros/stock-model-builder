@@ -309,3 +309,11 @@ section.draft h2 { font: 700 18px/1.3 var(--ui); display: flex; flex-wrap: wrap;
 .t-need.at-l span { transform: none; }
 /* a chart inside a closed fold keeps its first-guess width until the fold opens and it is measured: never wider than its card */
 .plot svg { max-width: 100%; }
+
+/* Statements · Refresh in Excel: table addresses with a copy button */
+.xlr-steps { margin: 8px 0 12px; padding-left: 20px; display: grid; gap: 4px; }
+.xlr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.xlr-list li { display: grid; gap: 4px; }
+.xlr-name { font-size: 13px; font-weight: 600; }
+.xlr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.xlr-url { flex: 1 1 18em; min-width: 0; font: 12px/1.4 var(--mono); padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--r); background: var(--panel); color: var(--ink); }

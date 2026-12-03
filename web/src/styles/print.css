@@ -1,9 +1,10 @@
-/* Printing: the page only, no menus or controls. */
+/* Printing: the page only, no menus or controls. The one-page sheets (tear sheet, variance sheet) are laid out for A4. */
+@page { size: A4; margin: 12mm; }
 @media print {
   /* printing (the research note, mostly): the page only, no menus or controls; cited numbers print as plain figures.
    ponytail: tuned for the note page; other pages print readable but untuned */
   .app > .side, .mtop, .bnav, .skip, header.bar, .sheet, .menu, .next-box, .eff-wrap, .notice-bar { display: none !important; }
-  .app { display: block; }
+  .app { display: block; min-height: 0; }
   .page { max-width: none; padding: 0; }
   .cite-b { border: 0; background: none; padding: 0; color: inherit; text-decoration: none; }
   button:not(.cite-b) { display: none; }
@@ -13,4 +14,14 @@
   .tear-page { border: 0; padding: 0; max-width: none; background: #fff; color: #000; }
   .tear-page * { color: #000 !important; }
   .tear-page .deal-table th, .tear-page .deal-table td { border-color: #ccc; }
+  .tear-page { gap: 10px; font-size: 11px; }
+  .tear-page h1 { font-size: 18px; }
+  .tear-page .table-wrap { overflow: visible; border: 0; }
+  .tear-page .deal-table th, .tear-page .deal-table td { padding: 2px 6px; font-size: 10.5px; }
+  .tear-page .tear-ten th, .tear-page .tear-ten td { padding: 2px 3px; font-size: 9px; }
+  .tear-risks { font-size: 10.5px; }
+  /* Results tracking prints as the variance sheet: the latest quarter (#variance) and the year so far against the forecast (#quarter) */
+  .trk-page > :not(.var-sheet, #quarter) { display: none !important; }
+  .var-print-head { display: block; margin-bottom: 6px; }
+  .trk-page .table-wrap { overflow: visible; }
 }

@@ -3,10 +3,11 @@ import { useHref } from './route'
 import { useAi } from './Sources'
 import {
   NAMES, SCENARIOS, api, fmt, fy, money, postJson, qfy, rs, signed, when,
-  type ModelDoc, type Projection, type QStatus, type QuarterLine, type QuarterTrack, type Scenario, type ThesisNote, type Tracking, type TrackProposal,
+  type ModelDoc, type Projection, type QStatus, type Quarters, type QuarterLine, type QuarterTrack, type Scenario, type ThesisNote, type Tracking, type TrackProposal,
 } from './lib'
 import { T } from './Term'
 import { TableWrap } from './ui/Table'
+import { ago, growth } from './Statements'
 export { ResultsReview } from './Guidance'
 
 const HOSTED = import.meta.env.VITE_DEMO === '1'
@@ -89,6 +90,43 @@ export function QuarterCard({ q }: { q: QuarterTrack }) {
       </TableWrap>
       <p className="small-note">In line: revenue within 2%, PAT within 5%, EBITDA margin within 100 bps of the run-rate. Quarterly PAT is
         the owners’ share as filed. Assumptions unchanged; to revise, open <a href={href('forecast', 'growth')}>Forecast</a>.</p>
+    </section>
+  )
+}
+
+/** Results tracking: the latest quarter against the one before and the same quarter a year earlier, as filed. With the
+ * year so far against the forecast (QuarterCard) under it, this is the variance sheet: Print gives the two on one A4
+ * page (styles/print.css hides the rest of the page). */
+export function VarianceSheet({ name, quarters }: { name: string; quarters: Quarters }) {
+  const { dates, rows: q } = quarters
+  const i = dates.length - 1, p = ago(dates, i, 1), y = ago(dates, i, 4)
+  const at = (k: string, j: number) => (j < 0 ? null : q[k]?.[j] ?? null)
+  const opm = (j: number) => { const o = at('op_profit', j), s = at('sales', j); return o != null && s ? o / s : null }
+  const lines: [string, (j: number) => number | null][] = [['Revenue', j => at('sales', j)], ['EBITDA', j => at('op_profit', j)],
+    ['EBITDA margin', opm], ['PAT', j => at('net_profit', j)]]
+  // a margin moves in basis points (1 bp = 0.01%); an amount in percent of the earlier quarter
+  const change = (label: string, a: number | null, b: number | null) =>
+    label === 'EBITDA margin' ? (a != null && b != null ? signed(a - b, 'bps') : '–') : signed(growth(a, b), 'pct')
+  const show = (label: string, v: number | null) => (label === 'EBITDA margin' ? fmt(v, 'pct') : money(v))
+  const col = (j: number) => (j < 0 ? 'not filed' : qfy(dates[j]))
+  return (
+    <section className="provenance trk var-sheet" id="variance" aria-labelledby="var-h" tabIndex={-1}>
+      <p className="var-print-head"><b>{name}</b> · Quarterly variance sheet · printed {when(new Date().toISOString())}</p>
+      <div className="var-top">
+        <h2 id="var-h">Latest quarter: {qfy(dates[i])} <span className="cnt">vs the quarter before and a year earlier</span></h2>
+        <button type="button" className="btn" onClick={() => window.print()}>Print variance sheet</button>
+      </div>
+      <TableWrap label={`${qfy(dates[i])} against ${col(p)} and ${col(y)}`}>
+        <table className="mini-t trk-t">
+          <thead><tr><th scope="col">Rs cr</th><th scope="col" className="r">{qfy(dates[i])}</th><th scope="col" className="r">{col(p)}</th>
+            <th scope="col" className="r">QoQ</th><th scope="col" className="r">{col(y)}</th><th scope="col" className="r"><T k="yoy" /></th></tr></thead>
+          <tbody>{lines.map(([label, f]) => <tr key={label}><th scope="row">{label}</th>
+            <td className="r num">{show(label, f(i))}</td><td className="r num">{show(label, f(p))}</td><td className="r num">{change(label, f(i), f(p))}</td>
+            <td className="r num">{show(label, f(y))}</td><td className="r num">{change(label, f(i), f(y))}</td></tr>)}</tbody>
+        </table>
+      </TableWrap>
+      <p className="small-note">As filed, Rs crore. QoQ: against the quarter before. YoY: against the same quarter a year earlier. Margin changes in
+        basis points (100 bps = 1%). Growth off a loss is left blank.</p>
     </section>
   )
 }

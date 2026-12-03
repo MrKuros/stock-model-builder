@@ -3,6 +3,7 @@ import { Next, PageHead } from './Shell'
 import { STATEMENTS, navigate, useHref } from './route'
 import { fmt, fy, money, properName, qfy, type LayoutLine, type LineKind, type ModelDoc, type Parsed, type Projection, type Quarters, type Row, type Ttm } from './lib'
 import { T } from './Term'
+import { ExcelRefresh } from './ExcelRefresh'
 
 const TOTALS = new Set(['ebitda', 'pat', 'total_liab', 'total_assets', 'net_cf', 'fcf', 'fcff', 'nii', 'ppop', 'equity'])
 
@@ -13,7 +14,7 @@ import { NAMES } from './lib'
 
 /** Statements: one address per statement (/statements/profit-and-loss ...), history in ink and the active case's
  * forecast in blue. A row named in a link (#revenue) is focused and highlighted on arrival. */
-export default function StatementsPage({ parsed, doc, projection, sub, excel }: { parsed: Parsed; doc: ModelDoc; projection: Projection | null; sub: string; excel: ReactNode }) {
+export default function StatementsPage({ parsed, doc, projection, sub, excel, slug }: { parsed: Parsed; doc: ModelDoc; projection: Projection | null; sub: string; excel: ReactNode; slug: string }) {
   const href = useHref()
   const { company, years: histYears, layout } = parsed
   const lender = parsed.kind === 'lender' || company.kind === 'lender'
@@ -102,6 +103,7 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel }: 
           </p>
         )}
       </section>
+      <ExcelRefresh slug={slug} tables={tabs.filter(t => t[0] !== 'quarters' || quarterly).map(([id, name]) => [id, name] as const)} />
       <Next lead="Full model in Excel, with live formulas.">{excel}</Next>
     </>
   )
@@ -201,6 +203,10 @@ function StatementTable({ layout, section, years, rows, nPl, nHist: nRep, hide, 
 
 const SHOW = 10 // an export has ten quarters
 const DAY = 86_400_000
+/** The quarter n back from i (1: the one before, 4: a year earlier) when it really is that far back (~91 days a quarter,
+ * within 15), else -1: a missing quarter shifts the index. */
+export const ago = (dates: string[], i: number, n: 1 | 4) =>
+  i >= n && Math.abs((Date.parse(dates[i]) - Date.parse(dates[i - n])) / DAY - (n === 4 ? 365 : 91)) <= 15 ? i - n : -1
 /** a / b - 1, blank when the base isn't positive (growth off a loss means nothing) */
 export const growth = (a: number | null | undefined, b: number | null | undefined) =>
   a != null && b != null && b > 0 ? a / b - 1 : null
@@ -212,11 +218,7 @@ function QuarterTable({ quarters, ttm, ttmPrev, year, last, prev }: QuarterProps
   const { dates, rows: q } = quarters
   const from = Math.max(0, dates.length - SHOW)
   const idx = dates.map((_, i) => i).slice(from)
-  // same quarter a year earlier: four back, and really ~365 days back (a missing quarter shifts the index)
-  const yearAgo = (i: number) =>
-    i >= 4 && Math.abs((Date.parse(dates[i]) - Date.parse(dates[i - 4])) / DAY - 365) <= 15 ? i - 4 : -1
-  // the previous quarter: one back, and really ~91 days back
-  const qAgo = (i: number) => (i >= 1 && Math.abs((Date.parse(dates[i]) - Date.parse(dates[i - 1])) / DAY - 91) <= 15 ? i - 1 : -1)
+  const yearAgo = (i: number) => ago(dates, i, 4), qAgo = (i: number) => ago(dates, i, 1)
   const at = (k: string, i: number) => (i < 0 ? null : q[k]?.[i] ?? null)
   const t = ttm?.values, tp = ttmPrev?.values
   const lines: [string, LineKind, (i: number) => number | null, number | null, number | null][] = [
