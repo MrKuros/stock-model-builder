@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import unicodedata
+from collections import Counter
 from datetime import date
 
 from backend import pdf_ai
@@ -158,13 +159,16 @@ def pdf_pages(data: bytes):
     return list(zip(raw, lay))
 
 
-_PUNCT = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
-                        "−": "-", "­": None, " ": " "})
+_PUNCT = (("‘", "'"), ("’", "'"), ("“", '"'), ("”", '"'), ("–", "-"), ("—", "-"), ("−", "-"), ("\xad", ""), ("\xa0", " "))
 
 
 def norm(s):
     """Case, whitespace, curly quotes, dashes and ligatures (NFKC) don't count when matching a quote."""
-    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", s).translate(_PUNCT)).strip().lower()
+    s = unicodedata.normalize("NFKC", s)
+    for a, b in _PUNCT:  # str.replace: several times faster than str.translate on a long page (Search filings reads every page)
+        if a in s:
+            s = s.replace(a, b)
+    return " ".join(s.split()).lower()
 
 
 def year_re(end: date):
@@ -1341,7 +1345,7 @@ ASK_AI_PAGES, ASK_CHARS = 4, 12_000  # what one answer reads: the 4 best pages, 
 ASK_LEN = 900  # characters in an answer: four sentences or so
 BM25_K1, BM25_B = 1.5, 0.75
 _ASK_STOP = _STOP | set("how why the and for are was were has had does did its our you your any all can could should "
-                        "company management what's give tell said says about".split())
+                        "company companies management mention mentions mentioned what's give tell said says about".split())
 
 
 # ponytail: a hand-kept list of analyst synonyms, applied to the question only; not stemming or embeddings
@@ -1356,40 +1360,52 @@ def question_terms(question):
     return q + [x for w in q for x in SYNONYMS.get(w, ())]
 
 
+_WORD, _JOIN = re.compile(r"[a-z0-9]+(?:[&-][a-z0-9]+)*"), re.compile("[&-]")
+
+
 def terms(text):
-    """Search terms: lower-case words and numbers (norm), stop words out, a plural's trailing s dropped.
+    """Search terms: lower-case words and numbers (norm), stop words out, a plural's trailing s dropped. A joined word
+    counts whole and as its parts ("lithium-ion" is found by "lithium", "lithium-ion" and "ion").
     ponytail: no stemming past plurals; "margins" finds "margin" but "expanding" doesn't find "expansion"."""
     out = []
-    for w in re.findall(r"[a-z0-9]+(?:[&-][a-z0-9]+)*", norm(text)):
-        if w in _ASK_STOP or (len(w) < 3 and not w.isdigit()):
-            continue
-        out.append(w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w)
+    for whole in _WORD.findall(norm(text)):
+        for w in (whole, *_JOIN.split(whole)) if "-" in whole or "&" in whole else (whole,):
+            if w in _ASK_STOP or (len(w) < 3 and not w.isdigit()):
+                continue
+            out.append(w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w)
     return out
 
 
-def search_pages(docs, question, k=ASK_PAGES):
-    """docs [(label, pages)] -> [(score, label, page number)], best first: BM25 over every page of every document.
-    A page must hold at least one of the question's terms."""
-    q = set(question_terms(question))
-    if not q:
-        return []
-    rows = []
-    for lb, pages in docs:
-        for i, (raw, _) in enumerate(pages):
-            ws = terms(raw)
-            rows.append((lb, i + 1, len(ws), {w: c for w in q if (c := ws.count(w))}))
+def page_terms(text):
+    """(how many search terms a page holds, {term: count}): what bm25() reads of a page."""
+    ws = terms(text)
+    return len(ws), Counter(ws)
+
+
+def bm25(rows, q, k=ASK_PAGES):
+    """rows [(key, length, counts)] as page_terms() gives them -> [(score, key)], best first (ties by key), at most k
+    (None: all). The one ranking both Ask the filings (one company) and Search filings (every company) use. A page
+    must hold at least one of the terms q."""
     n = len(rows)
-    if not n:
+    if not n or not q:
         return []
-    avg = sum(r[2] for r in rows) / n or 1.0
-    df = {w: sum(1 for r in rows if w in r[3]) for w in q}
+    avg = sum(r[1] for r in rows) / n or 1.0
+    tfs = [{w: c for w in q if (c := r[2].get(w))} for r in rows]
+    df = {w: sum(1 for tf in tfs if w in tf) for w in q}
     idf = {w: math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5)) for w in q}
     scored = []
-    for lb, p, ln, tf in rows:
-        s = sum(idf[w] * c * (BM25_K1 + 1) / (c + BM25_K1 * (1 - BM25_B + BM25_B * ln / avg)) for w, c in tf.items())
-        if s > 0:
-            scored.append((round(s, 3), lb, p))
-    return sorted(scored, key=lambda x: (-x[0], x[1], x[2]))[:k]
+    for (key, ln, _), tf in zip(rows, tfs):
+        if tf:
+            s = sum(idf[w] * c * (BM25_K1 + 1) / (c + BM25_K1 * (1 - BM25_B + BM25_B * ln / avg)) for w, c in tf.items())
+            scored.append((round(s, 3), key))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return scored if k is None else scored[:k]
+
+
+def search_pages(docs, question, k=ASK_PAGES):
+    """docs [(label, pages)] -> [(score, label, page number)], best first: BM25 over every page of every document."""
+    rows = [((lb, i + 1), *page_terms(raw)) for lb, pages in docs for i, (raw, _) in enumerate(pages)]
+    return [(s, lb, p) for s, (lb, p) in bm25(rows, set(question_terms(question)), k)]
 
 
 def window(text, question, share):
@@ -1428,8 +1444,9 @@ def snippet(text, question, width=260):
     return s if len(s) <= width else s[:width].rsplit(" ", 1)[0] + " …"
 
 
-def ask_prompt(name, question, pages, drivers=(), why=None):
-    """pages [(doc label, title, page number, text)]; drivers [(key, label, unit)] an answer may give a figure for."""
+def ask_prompt(name, question, pages, drivers=(), why=None, across=False):
+    """pages [(doc label, title, page number, text)]; drivers [(key, label, unit)] an answer may give a figure for.
+    across: the pages come from several companies (Search filings), each title naming its company."""
     text = "\n\n".join(f"=== {lb} ({title}) PAGE {n} ===\n{t[:MAX_PAGE_CHARS]}" for lb, title, n, t in pages)
     drv = ""
     if drivers:
@@ -1437,10 +1454,12 @@ def ask_prompt(name, question, pages, drivers=(), why=None):
                "as \"driver\": {\"key\": ..., \"value\": number in the driver's unit, \"citation\": index (0-based) of the "
                "citation whose quote prints that figure}; otherwise \"driver\": null. Drivers: "
                + "; ".join(f"{k} ({lb}, unit {_pct_unit(kind)})" for k, lb, kind in drivers) + ".")
-    return (f"An equity analyst asks about {name}, an Indian listed company: {question}\n\n"
-            f"Pages from its filings (only these were read):\n{text}\n\n"
+    return ((f"An equity analyst asks about the Indian listed companies they follow: {question}\n\n"
+             f"Pages from their filings, each headed by its company (only these were read):\n{text}\n\n" if across else
+             f"An equity analyst asks about {name}, an Indian listed company: {question}\n\n"
+             f"Pages from its filings (only these were read):\n{text}\n\n") +
             "Answer from these pages only, in a sell-side analyst's register: at most four sentences, under 140 words, "
-            "the direct answer first. Write every figure exactly as it is printed on a page you cite (same number, same "
+            "the direct answer first." + (" Name the company each point is about." if across else "") + " Write every figure exactly as it is printed on a page you cite (same number, same "
             "unit); don't convert or compute. Cite every page you rely on, each with a quote of 3 to 60 words copied "
             "character for character from that page (from a table, the row's label and figures as printed; '...' may skip columns between them). If the pages don't answer the question, set \"answer\" to null "
             "and \"citations\" to []. Set \"complete\" to false when the pages answer only part of the question (say "

@@ -230,9 +230,12 @@ class AskAnswerRequest(BaseModel):
     company: str = Field(min_length=1, max_length=200)
     reports: list[server.Report] = Field(min_length=1, max_length=ai.ASK_PAGES)
     pages: list[AskPage] = Field(min_length=1, max_length=ai.ASK_PAGES)
+    across: bool = False  # Search filings: the pages come from several companies, each report naming its `company`
 
     @model_validator(mode="after")
     def _limits(self):
+        if self.across and not all(isinstance(getattr(r, "company", None), str) and 0 < len(r.company) <= 200 for r in self.reports):
+            raise ValueError("Each document needs its company's name.")
         if sum(len(p.text) for p in self.pages) > ASK_CHARS:
             raise ValueError(f"Send at most {ASK_CHARS:,} characters of page text.")
         known = {r.id: r.pages for r in self.reports}
@@ -272,7 +275,8 @@ def import_extract(req: ExtractRequest, request: Request):
 def ask_answer(req: AskAnswerRequest, request: Request):
     """Ask the filings on the shared site. The browser ranks its own documents' pages and sends the best ones; the
     model answers from those only, and the local app's rules check every quote and number (server.answer_pages, one
-    retry). Nothing is kept here: the browser saves the answer. No driver proposal: that needs the full model."""
+    retry). Nothing is kept here: the browser saves the answer. No driver proposal: that needs the full model.
+    Search filings sends `across` with pages from several companies' documents (the browser's own library)."""
     if not pdf_ai.available():
         raise HTTPException(503, "AI answers are not configured on this site.")
     if not pdf_ai.allow("ask:" + _client(request), limit=int(os.environ.get("AI_ASK_LIMIT", "10"))):
@@ -283,8 +287,9 @@ def ask_answer(req: AskAnswerRequest, request: Request):
         docs[labels[p.report]][1][p.page - 1] = (p.text, p.text)  # only the sent pages: the checks read nothing else
     picks = [(0, labels[p.report], p.page) for p in req.pages]
     hits = [{"report": p.report, "file": docs[lb][0].file, "year": docs[lb][0].year, "kind": docs[lb][0].kind,
-             "date": getattr(docs[lb][0], "date", None), "page": n} for (_, lb, n), p in zip(picks, req.pages)]
-    return server.answer_pages(req.company, " ".join(req.question.split()), docs, picks, hits)[0]
+             "date": getattr(docs[lb][0], "date", None), "page": n, "company": getattr(docs[lb][0], "company", None)}
+            for (_, lb, n), p in zip(picks, req.pages)]
+    return server.answer_pages(req.company, " ".join(req.question.split()), docs, picks, hits, across=req.across)[0]
 
 
 @app.post("/api/changes/files")

@@ -1417,19 +1417,21 @@ def _ask_proposal(req, reply, docs, sent):
     return p
 
 
-def answer_pages(name, question, docs, picks, hits, drivers=()):
+def answer_pages(name, question, docs, picks, hits, drivers=(), across=False):
     """The model answers from the picked pages only; rules check every quote and number, with one retry fed what
     failed (a retry the service refuses keeps the first answer and its failed checks). docs {label: (Report, pages)},
-    pages[n - 1] page n's texts; picks [(score, label, page)]. (entry without a proposal, reply, sent, ok)."""
+    pages[n - 1] page n's texts; picks [(score, label, page)]. across (Search filings): each Report carries its
+    `company`, named on its pages and on each citation. (entry without a proposal, reply, sent, ok)."""
     picks = picks[:ai.ASK_AI_PAGES]
     share = ai.ASK_CHARS // max(1, len(picks))
     sent = {lb: sorted(n for _, b, n in picks if b == lb) for lb in docs}
-    pages = [(lb, doc_title(docs[lb][0]), n, ai.window(docs[lb][1][n - 1][0], question, share)) for _, lb, n in picks]
+    title = lambda r: f"{r.company}: {doc_title(r)}" if across else doc_title(r)  # noqa: E731
+    pages = [(lb, title(docs[lb][0]), n, ai.window(docs[lb][1][n - 1][0], question, share)) for _, lb, n in picks]
     page_of = {lb: pages_ for lb, (_, pages_) in docs.items()}
     why, checks, rounds, reply = None, [], 0, None
     for rounds in (1, 2):
         try:
-            got = ai.ask_filings(ai.ask_prompt(name, question, pages, drivers, why))
+            got = ai.ask_filings(ai.ask_prompt(name, question, pages, drivers, why, across))
         except ai.LLMError as e:
             if reply is None:
                 raise HTTPException(502, str(e))
@@ -1447,7 +1449,7 @@ def answer_pages(name, question, docs, picks, hits, drivers=()):
     ok = answered and all(c["pass"] is not False for c in checks)
     cites = [{"report": docs[c["doc"]][0].id, "file": docs[c["doc"]][0].file, "year": docs[c["doc"]][0].year,
               "kind": docs[c["doc"]][0].kind, "date": getattr(docs[c["doc"]][0], "date", None), "page": c["page"],
-              "quote": c["quote"].strip()[:600]}
+              "quote": c["quote"].strip()[:600], **({"company": docs[c["doc"]][0].company} if across else {})}
              for c in reply.get("citations") or [] if c["doc"] in docs]
     now = datetime.now().isoformat(timespec="seconds")
     entry = {"id": os.urandom(6).hex(), "question": question,
@@ -1456,7 +1458,7 @@ def answer_pages(name, question, docs, picks, hits, drivers=()):
              else "failed" if answered else "not_found",
              "answer": reply["answer"].strip()[:ai.ASK_LEN * 2] if answered else None,
              "citations": cites if answered else [], "checks": checks, "rounds": rounds, "asked_at": now,
-             "pages": [{k: h[k] for k in ("report", "file", "year", "kind", "date", "page")} for h in hits],
+             "pages": [{k: h.get(k) for k in ("report", "file", "year", "kind", "date", "page", *("company",) * across)} for h in hits],
              "proposal": None, "ai": True}
     return entry, reply, sent, ok
 
@@ -1666,6 +1668,51 @@ async def changes_text(f: UploadFile):
     if not isinstance(pages, list) or not 0 < len(pages) <= CHANGES_PAGES or not all(isinstance(p, str) for p in pages):
         raise HTTPException(422, "A document's text didn't arrive whole, or it is too large to compare. Attach it again.")
     return pages
+
+
+# ---------- Search filings: one question over every company's documents (search.py); rules rank, AI optional ----------
+from backend import search as filings  # noqa: E402
+
+
+class SearchRequest(BaseModel):
+    query: str = Field("", max_length=400)
+    kind: Literal["annual", "transcript", "presentation"] | None = None
+    year: str | None = Field(None, max_length=20)
+    slugs: list[str] | None = Field(None, max_length=1000)  # companies to search (the page's company and sector filters); None: all
+    answer: bool = False  # with LLM_CMD: an answer from the best pages across companies, checked as Ask's
+
+
+def answer_across(question, hits):
+    """search.picks of the hits answered by the model as Ask the filings answers (answer_pages, across): each claim
+    cites a company's page with a quote, and rules check every quote and number on the cited pages. Not saved."""
+    chosen, docs, labels = filings.picks(hits), {}, {}
+    for h in chosen:
+        if (h["slug"], h["report"]) not in labels:
+            lb = labels[(h["slug"], h["report"])] = f"D{len(labels) + 1}"
+            r = Report(id=h["report"], file=h["file"], year=h["year"], pages=1, kind=h["kind"], date=h["date"], company=h["company"])
+            docs[lb] = (r, report_pages(r))
+    picks = [(h["score"], labels[(h["slug"], h["report"])], h["page"]) for h in chosen]
+    return answer_pages("", question, docs, picks, chosen, across=True)[0]
+
+
+@app.post("/api/search")
+def search_filings(req: SearchRequest):
+    """Every company's attached documents searched at once (search.search), best pages grouped by company. A call
+    without words lists what the filters offer and starts reading the documents' words in the background. answer:
+    the model answers from the best pages across companies when LLM_CMD is set; else, or when it fails, results only."""
+    question = " ".join(req.query.split())
+    out = filings.search(MODELS, question, req.kind, req.year, None if req.slugs is None else set(req.slugs))
+    if not question:
+        filings.warm(MODELS)
+    elif req.answer and out["hits"]:
+        if not ai.available():
+            out["message"] = "AI is off, so these are the pages that use your words. " + ai.NOT_SET
+        else:
+            try:
+                out["answer"] = answer_across(question, out["hits"])
+            except HTTPException as e:  # the service failed or a cited document's text is gone: the results stand
+                out["message"] = f"No AI answer this time: {e.detail}"
+    return out
 
 
 # ---------- annual-report notes (3.3): rules pick pages per topic, the LLM extracts, rules check, the user approves ----------
