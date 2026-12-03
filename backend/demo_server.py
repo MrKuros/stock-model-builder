@@ -10,8 +10,6 @@ import tempfile
 from pathlib import Path
 import zipfile
 import xml.etree.ElementTree as ET
-from datetime import date, datetime
-from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
@@ -158,113 +156,9 @@ class PortfolioRequest(BaseModel):
     portfolio: dict
 
 
-IMPORT_KEYS = set(model.PL.values()) | set(model.BS.values()) | set(model.CF.values()) | {"cogs"}
-IMPORT_REQUIRED = (set(model.PL.values()) | set(model.BS.values())) - {"other_liab", "other_assets"}
-IMPORT_UNITS = {"crore": 1.0, "million": 0.1, "lakh": 0.01, "rupees": 0.0000001, "thousand": 0.0001, "billion": 100.0}
-
-
-class FinancialImportRequest(BaseModel):
-    """User-reviewed reported figures, independent of any PDF/Excel layout.
-
-    Amounts in rows use ``unit``. Market price/face value remain rupees per share;
-    market share count is always in crore shares, just as elsewhere in the app.
-    """
-    name: str = Field(min_length=1, max_length=200)
-    basis: Literal["consolidated", "standalone"]
-    unit: Literal["crore", "million", "lakh", "rupees", "thousand", "billion"]
-    dates: list[date] = Field(min_length=2, max_length=30)
-    rows: list[dict[str, FiniteFloat | None]] = Field(min_length=2, max_length=30)
-    market: server.Market = Field(default_factory=server.Market)
-    # An update of a saved company: its earlier years, already in crore and accepted when first saved, so that the
-    # new statement's first year is derived against them (capex, cash flow, average-balance ratios).
-    history_dates: list[date] = Field(default_factory=list, max_length=30)
-    history: list[dict[str, FiniteFloat | None]] = Field(default_factory=list, max_length=30)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _numbers_not_switches(cls, value):
-        if isinstance(value, dict) and isinstance(value.get("rows"), list):
-            if any(isinstance(v, bool) for row in value["rows"] if isinstance(row, dict) for v in row.values()):
-                raise ValueError("Financial figures must be numbers, not true/false values.")
-        return value
-
-    @model_validator(mode="after")
-    def _reviewed(self):
-        self.name = self.name.strip()
-        if not self.name:
-            raise ValueError("Enter the company name.")
-        if len(self.dates) != len(self.rows):
-            raise ValueError("Each reporting date needs one column of financial figures.")
-        if any(not 1900 <= value.year <= 2100 for value in self.dates):
-            raise ValueError("Reporting years must be between 1900 and 2100.")
-        if any(not 330 <= (b - a).days <= 400 for a, b in zip(self.dates, self.dates[1:])):
-            raise ValueError("Use distinct annual reporting dates, oldest first; do not mix quarters or duplicate years.")
-        for index, row in enumerate(self.rows):
-            missing = sorted(k for k in IMPORT_REQUIRED if row.get(k) is None)
-            if missing:
-                raise ValueError(f"{self.dates[index].isoformat()}: enter reported values for {', '.join(missing)}. Enter zero only when appropriate; blanks are not zero.")
-            if set(row) - IMPORT_KEYS:
-                raise ValueError(f"Unrecognised financial fields: {', '.join(sorted(set(row) - IMPORT_KEYS))}.")
-            if row["revenue"] <= 0 or row["total_assets"] <= 0 or row["total_liab"] <= 0:
-                raise ValueError("Revenue, total assets and total equity/liabilities must be positive for each year.")
-            for key in ("share_cap", "borrowings", "net_block", "cwip", "investments", "receivables", "inventory", "cash"):
-                if row[key] < 0:
-                    raise ValueError(f"{key} cannot be negative. Review the sign and statement mapping.")
-            if any(abs(v * IMPORT_UNITS[self.unit]) > 1e15 for v in row.values() if v is not None):
-                raise ValueError("The figures are too large for this model. Review the printed unit.")
-        if len(self.history) != len(self.history_dates) or len(self.history) + len(self.rows) > 30:
-            raise ValueError("Each earlier year needs one column of figures, up to 30 years in all.")
-        if any(set(row) - IMPORT_KEYS for row in self.history):
-            raise ValueError("Unrecognised financial fields in the saved history.")
-        if any(row.get(k) is None for row in self.history for k in IMPORT_REQUIRED):  # a saved lender's years have other lines
-            raise ValueError("The saved years lack statement lines this import needs. Import every year from the statements instead.")
-        if any(not 330 <= (b - a).days <= 400 for a, b in zip(self.history_dates, [*self.history_dates[1:], self.dates[0]][:len(self.history_dates)])):
-            raise ValueError("The saved years and the new statement must be consecutive annual years.")
-        for key in ("price", "shares", "face_value"):
-            if (value := getattr(self.market, key)) is not None and value <= 0:
-                raise ValueError(f"Market {key} must be positive or left blank.")
-        return self
-
-
-def _reviewed_company(req: FinancialImportRequest):
-    factor = IMPORT_UNITS[req.unit]
-    rows, derived = [], set()
-    for source in [*req.history, *req.rows]:
-        saved = len(rows) < len(req.history)
-        row = {key: value * (1 if saved else factor) if value is not None else None for key, value in source.items()}
-        for key in (*model.CF.values(), "cogs"):
-            row.setdefault(key, None)
-        if row.get("other_liab") is None:
-            row["other_liab"] = row["total_liab"] - row["share_cap"] - row["reserves"] - row["borrowings"]
-            derived.add("other_liab")
-        if row.get("other_assets") is None:
-            row["other_assets"] = row["total_assets"] - row["net_block"] - row["cwip"] - row["investments"]
-            derived.add("other_assets")
-        for key in ("other_liab", "other_assets"):
-            if not saved and row[key] < -max(1.0, row["total_assets"] * .01):
-                raise HTTPException(422, f"The mapped {key.replace('_', ' ')} balance is negative. Review the totals and classifications.")
-        rows.append(row)
-    dates = [datetime.combine(d, datetime.min.time()) for d in [*req.history_dates, *req.dates]]
-    labels = model.labels(dates)
-    notes = ["Figures were imported from uploaded financial statements; no live market data was fetched. Source figures and calculated classifications remain available for inspection."]
-    if derived:
-        notes.append("Other liabilities = total equity/liabilities minus share capital, reserves and borrowings; other assets = total assets minus net block, capital work in progress and investments. These are balancing classifications, not separately reported figures.")
-    co = {"name": req.name, "dates": dates, "hist": model._derive(rows), "market": req.market.model_dump(),
-          "quarters": None, "source": {"symbol": "", "exchange": "Uploaded statements", "basis": req.basis,
-            "fetched_at": datetime.now().isoformat(timespec="seconds"), "price_at": None,
-            "years": {year: "Imported financial statement" for year in labels}, "missing": [], "from": "Uploaded financial statements",
-            "mismatches": [], "notes": notes, "documents": []}}
-    try:
-        model._not_lender(co["hist"])
-    except model.Lender:
-        if not lender.is_lender_export(co["hist"]):
-            raise HTTPException(422, "These figures do not fit the industrial or lender model. Insurers need a separate model.")
-        if req.basis != "standalone":
-            raise HTTPException(422, "The lender model requires standalone statements. Choose standalone financials for a bank or NBFC.")
-        co = lender.from_export(co)
-    # Reuse the same structural validation used for every model calculation.
-    checked = server.Company.model_validate(co)
-    return server._company_payload(checked.model_dump()) | {"import_review": {"basis": req.basis, "input_unit": req.unit, "derived_fields": sorted(derived)}}
+# The reviewed import (a PDF statement's figures, checked by the user) lives with the local app's endpoints.
+FinancialImportRequest, _reviewed_company = server.FinancialImportRequest, server.reviewed_company
+IMPORT_KEYS, IMPORT_UNITS = server.IMPORT_KEYS, server.IMPORT_UNITS
 
 
 def _pages(page_text, report):
@@ -686,6 +580,14 @@ def company_ratings(req: server.RatingsRequest, request: Request):
     if not pdf_ai.allow("ratings:" + _client(request), limit=int(os.environ.get("RATINGS_LIMIT", "20"))):
         raise HTTPException(429, "Too many rating lookups from this connection. Wait a few minutes and try again.")
     return server.company_ratings(req)
+
+@app.get("/api/ipos")
+def ipos(request: Request):
+    """SEBI's lists of offer documents, a few loads per visitor (kept an hour in the scratch folder). The offer
+    document itself isn't downloaded here: the visitor uploads the PDF from SEBI's page, read in their browser."""
+    if not pdf_ai.allow("ipos:" + _client(request), limit=int(os.environ.get("IPO_LIMIT", "20"))):
+        raise HTTPException(429, "Too many IPO list loads from this connection. Wait a few minutes and try again.")
+    return server.ipos()
 
 
 app.post("/api/peers/yahoo")(server.peers_yahoo)
