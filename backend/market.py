@@ -8,7 +8,11 @@ trading day, after the close:
   splits and rights;
 - the ETF list (nsearchives.nseindia.in/content/equities/eq_etfseclist.csv, about 40 KB, kept a week): exchange-traded
   funds trade like shares, but they are funds, so they are left out of the lists (a liquid ETF is always near 100%
-  delivered and barely moves). Rights entitlements (symbols ending -RE) are left out too.
+  delivered and barely moves). Rights entitlements (symbols ending -RE) are left out too;
+- NSE's list of the Nifty Total Market index (nsearchives.nseindia.in/content/indices/ind_niftytotalmarket_list.csv,
+  about 50 KB, kept a week: it changes twice a year): about 750 companies, the Nifty 500 and the Microcap 250, each
+  with its NSE sector (the same sectors NSE's sectoral indices are built from). One file covers every sector, so the
+  sector view costs one small file, not one per sectoral index.
 
 No file on a weekend or a holiday: the reader walks back to the last day that has one. Only the latest day is kept;
 older days' copies are deleted when a newer day is found (never an archive). Delivery % is the share of traded shares
@@ -16,8 +20,9 @@ actually taken for delivery (moved to the buyer's demat account), not bought and
 
 From these: the day's gainers and losers (with a turnover floor, so tiny thinly traded shares don't fill the list),
 the most traded, the highest delivery % (with a higher floor), shares at or within 2% of their 52-week high or low,
-and how many rose, fell or stayed flat. One symbol's figures (eod) serve the library. Plain dicts; parse_bhav(),
-parse_high_low() and lists() need no network."""
+and how many rose, fell or stayed flat. By sector: the average move, the turnover-weighted move (big trades count
+more), how many rose and fell, and the best and worst share. One symbol's figures (eod) serve the library. Plain
+dicts; parse_bhav(), parse_high_low(), parse_sectors(), lists() and sectors() need no network."""
 import csv
 import functools
 import io
@@ -30,6 +35,8 @@ BHAV = "https://nsearchives.nseindia.in/products/content/sec_bhavdata_full_{:%d%
 HIGH_LOW = "https://nsearchives.nseindia.in/content/CM_52_wk_High_low_{:%d%m%Y}.csv"
 ETF_LIST = "https://nsearchives.nseindia.in/content/equities/eq_etfseclist.csv"
 ETF_AGE = 7 * 24 * 3600  # the ETF list changes a few times a month
+SECTOR_LIST = sources.SECTOR_LIST  # the Nifty Total Market list: symbol and NSE sector
+SECTOR_AGE = 7 * 24 * 3600  # index lists change twice a year (and on the odd merger or delisting)
 SERIES = ("EQ", "BE")  # main board: EQ trades normally, BE trade-for-trade (every trade must be delivered)
 LIBRARY_SERIES = ("EQ", "BE", "SM", "ST")  # a library company may be on the SME board (SM, ST): first found wins
 WALK = 7  # calendar days back to look for a file (a weekend and a holiday or two)
@@ -105,6 +112,44 @@ def parse_etfs(text):
     """The ETF list -> the set of ETF symbols."""
     return frozenset(s for r in csv.DictReader(io.StringIO(text.lstrip("\ufeff")), skipinitialspace=True)
                      if (s := (r.get("Symbol") or "").strip()))
+
+
+def is_sector_list(data):
+    """Is this one of NSE's index lists (not a block page)?"""
+    return data.lstrip(b"\xef\xbb\xbf").startswith(b"Company Name,Industry,Symbol")
+
+
+def parse_sectors(text):
+    """An NSE index list -> {symbol: sector}. NSE heads the sector column "Industry"."""
+    return {s: (r.get("Industry") or "").strip() or "Not classified"
+            for r in csv.DictReader(io.StringIO(text.lstrip("\ufeff")), skipinitialspace=True) if (s := (r.get("Symbol") or "").strip())}
+
+
+def sectors(rows, by_sector):
+    """Per NSE sector, from parse_bhav rows and parse_sectors: [{sector, listed (companies on NSE's list), count (of them
+    traded that day), average and weighted (turnover-weighted) change, advances, declines, unchanged, turnover (Rs
+    crore), best and worst {symbol, change_pct}}], the best day first. A company that didn't trade is left out."""
+    seen, groups = set(), {}
+    for r in rows:
+        sec = by_sector.get(r["symbol"])
+        if sec and r["change_pct"] is not None and r["symbol"] not in seen:  # one row a symbol: EQ comes first in the file
+            seen.add(r["symbol"])
+            groups.setdefault(sec, []).append(r)
+    listed = {}
+    for sec in by_sector.values():
+        listed[sec] = listed.get(sec, 0) + 1
+    out = []
+    for sec, rs in groups.items():
+        t = sum(r["turnover"] or 0 for r in rs)
+        best, worst = max(rs, key=lambda r: r["change_pct"]), min(rs, key=lambda r: r["change_pct"])
+        out.append({"sector": sec, "listed": listed[sec], "count": len(rs),
+                    "average": round(sum(r["change_pct"] for r in rs) / len(rs), 6),
+                    "weighted": round(sum(r["change_pct"] * (r["turnover"] or 0) for r in rs) / t, 6) if t else None,
+                    "advances": sum(r["change_pct"] > 0 for r in rs), "declines": sum(r["change_pct"] < 0 for r in rs),
+                    "unchanged": sum(r["change_pct"] == 0 for r in rs), "turnover": round(t, 2),
+                    "best": {"symbol": best["symbol"], "change_pct": best["change_pct"]},
+                    "worst": {"symbol": worst["symbol"], "change_pct": worst["change_pct"]}})
+    return sorted(out, key=lambda x: -(x["weighted"] if x["weighted"] is not None else x["average"]))
 
 
 def lists(rows, high_low=None, etfs=frozenset(), top=TOP):
@@ -205,9 +250,18 @@ def snapshot(c, today=None):
             note = (note or "") + f"NSE's 52-week high/low file for {d:%d %b %Y} isn't out yet."
     except sources.Offline as e:
         note = (note or "") + f"Couldn't read NSE's 52-week high/low file: {e}"
+    rows, by_sector = parse_bhav(text), None
+    try:
+        got, _ = c.get(SECTOR_LIST, max_age=SECTOR_AGE, check=is_sector_list)
+        if not is_sector_list(got):  # a block page cached before pages were checked
+            c.path(SECTOR_LIST).unlink(missing_ok=True)
+            raise sources.Offline("NSE sent a page instead of its list.")
+        by_sector = parse_sectors(got.decode("utf-8-sig", "replace"))
+    except sources.Offline as e:  # incl. NotFound: the day's lists still show
+        note = (note or "") + f" Couldn't read NSE's list of companies by sector, so there is no sector view: {e}"
     return {"error": None, "date": d.isoformat(), "source": BHAV.format(d), "high_low_source": HIGH_LOW.format(d),
-            "etf_source": ETF_LIST,
-            "note": note, **lists(parse_bhav(text), hl, etfs)}
+            "etf_source": ETF_LIST, "sector_source": SECTOR_LIST,
+            "note": note and note.strip(), **lists(rows, hl, etfs), "sectors": sectors(rows, by_sector) if by_sector else None}
 
 
 def eod(c, symbols, today=None):

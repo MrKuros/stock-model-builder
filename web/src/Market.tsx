@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { PageHead, slugOf } from './Shell'
 import { pathOf, placed } from './route'
 import { api, fmt, money, postJson, px, signed, type Eod, type ModelSummary } from './lib'
@@ -12,8 +12,15 @@ interface Row {
   turnover: number | null; delivery: number | null; high52?: number; low52?: number; high52_on?: string | null; low52_on?: string | null
 }
 interface Near { count: number; rows: Row[] }
+/** One NSE sector on the day (backend/market.py sectors): changes are fractions, turnover Rs crore. */
+interface Sector {
+  sector: string; listed: number; count: number; average: number; weighted: number | null
+  advances: number; declines: number; unchanged: number; turnover: number
+  best: { symbol: string; change_pct: number }; worst: { symbol: string; change_pct: number }
+}
 interface Today {
   error: string | null; date: string; source: string; high_low_source: string; etf_source: string; note: string | null
+  sector_source: string; sectors: Sector[] | null
   breadth: { advances: number; declines: number; unchanged: number; total: number }
   gainers: Row[]; losers: Row[]; turnover: Row[]; delivery: Row[]; near_high: Near | null; near_low: Near | null
   floors: { move: number; delivery: number }; near: number; top: number
@@ -69,8 +76,10 @@ export default function Market({ models }: { models: ModelSummary[] | null }) {
     <Explain />
     {ok && <>
       <nav className="ix-jump" aria-label="Lists">
+        {ok.sectors && <a className="chip-b" href="#mk-sectors">Sectors<span className="cnt">{ok.sectors.length}</span></a>}
         {sections.map(([k, label, , , n]) => <a key={k} className="chip-b" href={`#mk-${k}`}>{label}{n != null && <span className="cnt">{n}</span>}</a>)}
       </nav>
+      {ok.sectors && <Sectors rows={ok.sectors} source={ok.sector_source} />}
       {sections.map(([k, label, rows, note, n]) => <List key={k} id={k} label={label} note={note} rows={rows} count={n} lib={lib} near={k === 'high' ? 'high' : k === 'low' ? 'low' : null} />)}
       <p className="small-note">From NSE’s <a href={ok.source} target="_blank" rel="noreferrer">full bhavcopy of {when(ok.date)}</a> and
         its <a href={ok.high_low_source} target="_blank" rel="noreferrer">52-week high and low file</a>, published each trading day after the close.
@@ -89,10 +98,59 @@ function Explain() {
       <li><b>Delivery %</b>: the share of traded shares actually delivered to the buyer, not bought and sold again the same day.
         A high delivery % means more buyers are keeping the shares rather than trading within the day.
         BE-series shares must always be delivered, so NSE shows no figure for them.</li>
+      <li><b>Sector move</b>: how a sector’s companies moved together. The <b>average</b> counts each company the same;
+        the <b>turnover-weighted</b> change counts each by the value traded that day, so the big, busy shares count most.</li>
       <li><b>52-week high and low</b>: the highest and lowest prices of the past year, adjusted by NSE for bonus issues, splits and rights.</li>
       <li>Small, thinly traded shares can jump on a few trades, so gainers, losers and delivery count only shares above a turnover floor.</li>
     </ul>
   </details>
+}
+
+const move = (x: Sector) => x.weighted ?? x.average
+type Key = 'sector' | 'count' | 'weighted' | 'average' | 'advances' | 'declines' | 'turnover'
+const KEYS: [Key, ReactNode][] = [['sector', 'Sector'], ['count', 'Companies'], ['weighted', 'Turnover-weighted change'],
+  ['average', 'Average change'], ['advances', 'Rose'], ['declines', 'Fell'], ['turnover', 'Turnover']]
+
+/** NSE's sectors on the day: a heatmap (colour and the number, so it reads without colour) and a sortable table. */
+function Sectors({ rows, source }: { rows: Sector[]; source: string }) {
+  const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: 'weighted', dir: -1 })
+  const val = (x: Sector) => sort.key === 'weighted' ? move(x) : x[sort.key]
+  const sorted = [...rows].sort((a, b) => { const p = val(a), q = val(b); return (typeof p === 'string' ? p.localeCompare(q as string) : p - (q as number)) * sort.dir })
+  const tag = (x: { symbol: string; change_pct: number }) => <><a href={quote(x.symbol)} target="_blank" rel="noreferrer" title={`${x.symbol} on NSE`}>{x.symbol}</a> {signed(x.change_pct, 'pct')}</>
+  return <section className="blk" aria-labelledby="mk-sectors">
+    <h2 id="mk-sectors">Sectors<span className="small muted"> · {rows.length} NSE sectors</span></h2>
+    <p className="small muted">How each sector’s companies moved, best day first. Green rose and red fell; the deeper the colour, the bigger the move (full colour at 3% or more).
+      The big number is the turnover-weighted change.</p>
+    <ul className="sec-heat" aria-label="Sectors by turnover-weighted change">
+      {rows.map(x => { const m = move(x)
+        // tint 6% to 35%: light enough for body ink on it in both themes; full at a 3% move
+        const tint = m ? `color-mix(in srgb, var(${m > 0 ? '--clear' : '--flag'}) ${(6 + Math.min(1, Math.abs(m) / 0.03) * 29).toFixed(0)}%, var(--panel))` : undefined
+        return <li key={x.sector} style={{ background: tint }}>
+          <span className="sec-name">{x.sector}</span>
+          <b className="num">{signed(m, 'pct')}</b>
+          <span className="small">{x.advances} rose · {x.declines} fell</span>
+        </li> })}
+    </ul>
+    <TableWrap label="Sectors" units="Changes against the day before; turnover Rs crore">
+      <table className="deal-table ix-table sec-table">
+        <thead><tr>{KEYS.map(([k, h]) => { const on = sort.key === k
+          return <th key={k} scope="col" className={k === 'sector' ? 'txt' : undefined} aria-sort={on ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+            <button type="button" className="scr-sort" onClick={() => setSort({ key: k, dir: on ? (sort.dir === 1 ? -1 : 1) : k === 'sector' ? 1 : -1 })}>
+              {h}<span aria-hidden="true">{on ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}</span></button></th> })}
+          <th scope="col" className="txt">Best</th><th scope="col" className="txt">Worst</th></tr></thead>
+        <tbody>{sorted.map(x => <tr key={x.sector}>
+          <th scope="row" className="txt">{x.sector}</th>
+          <td title={`${x.count} of the ${x.listed} on NSE’s list traded`}>{x.count}{x.count < x.listed && <span className="small muted"> of {x.listed}</span>}</td>
+          <td className={move(x) <= -0.0005 ? 'bad' : undefined}>{signed(x.weighted, 'pct')}</td>
+          <td className={x.average <= -0.0005 ? 'bad' : undefined}>{signed(x.average, 'pct')}</td>
+          <td>{x.advances}</td><td>{x.declines}</td><td>{money(x.turnover)}</td>
+          <td className="txt">{tag(x.best)}</td><td className="txt">{tag(x.worst)}</td>
+        </tr>)}</tbody>
+      </table>
+    </TableWrap>
+    <p className="small-note">Sectors are NSE’s own, from its <a href={source} target="_blank" rel="noreferrer">Nifty Total Market list</a> (the Nifty 500
+      and Microcap 250, about 750 companies; checked once a week). A company that didn’t trade that day is left out.</p>
+  </section>
 }
 
 function List({ id, label, note, rows, count, lib, near }: { id: string; label: string; note: string; rows: Row[]; count?: number; lib: Map<string | null, string>; near: 'high' | 'low' | null }) {

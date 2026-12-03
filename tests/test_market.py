@@ -1,7 +1,8 @@
 """Market today: NSE's full bhavcopy and 52-week high/low files read by rules, the market-wide lists, the walk back over
 a weekend or holiday, only the latest day kept, and the library's end-of-day figures from one file. Fixtures are two
 trading days' real files (2 Dec and 27 Nov 2026) trimmed to about 40 rows each, with a BE-series share, an SME share,
-a rights entitlement, ETFs and the 52-week file's disclaimer lines. Run: .venv/bin/python -m tests.test_market"""
+a rights entitlement, ETFs and the 52-week file's disclaimer lines; NSE's Nifty Total Market list (symbol and sector)
+trimmed to those days' companies and one that traded on neither (WIPRO). Run: .venv/bin/python -m tests.test_market"""
 import tempfile
 import unittest
 from datetime import date, datetime
@@ -25,6 +26,7 @@ FIX = Path(__file__).parent / "fixtures" / "market"
 DAYS = ("02122026", "27112026")
 text = lambda name: (FIX / name).read_text()  # noqa: E731
 ETFS = market.parse_etfs(text("eq_etfseclist.csv"))
+SECTORS = market.parse_sectors(text("ind_niftytotalmarket_list.csv"))
 
 
 def published(asked=None):
@@ -90,6 +92,25 @@ class Parse(unittest.TestCase):
         self.assertIsNone(o["near_high"], "no 52-week lists without the 52-week file")
 
 
+    def test_sectors_two_days(self):
+        self.assertEqual((len(SECTORS), SECTORS["TCS"], SECTORS["M&M"]), (38, "Information Technology", "Automobile and Auto Components"))
+        for d, best, worst in (("02122026", "INFY", "TCS"), ("27112026", "TCS", "INFY")):
+            rows = market.parse_bhav(text(f"sec_bhavdata_full_{d}.csv"))
+            got = market.sectors(rows, SECTORS)
+            it = next(x for x in got if x["sector"] == "Information Technology")
+            mine = [r for r in rows if SECTORS.get(r["symbol"]) == "Information Technology"]
+            self.assertEqual((it["listed"], it["count"], it["declines"]), (3, 2, 2), f"{d}: WIPRO didn't trade, so it isn't counted")
+            self.assertEqual((it["best"]["symbol"], it["worst"]["symbol"]), (best, worst), d)
+            self.assertAlmostEqual(it["average"], sum(r["change_pct"] for r in mine) / 2, places=5)
+            self.assertAlmostEqual(it["weighted"], sum(r["change_pct"] * r["turnover"] for r in mine) / sum(r["turnover"] for r in mine), places=5)
+            self.assertEqual([x["weighted"] for x in got], sorted((x["weighted"] for x in got), reverse=True), "the best day first")
+            for x in got:
+                self.assertEqual(x["advances"] + x["declines"] + x["unchanged"], x["count"])
+                self.assertLessEqual(x["count"], x["listed"])
+        self.assertEqual(got[0]["sector"], "Capital Goods")
+        self.assertNotIn("NIFTYBEES", {x["best"]["symbol"] for x in got}, "only companies on NSE's list")
+
+
 class Fetch(unittest.TestCase):
     def setUp(self):
         local_mode(self)
@@ -110,6 +131,8 @@ class Fetch(unittest.TestCase):
             self.assertIsNone(s["note"])
             self.assertEqual(s["gainers"][0]["symbol"], "THOMASCOTT")
             self.assertEqual(s["near_high"]["count"], 6)
+            self.assertEqual(s["sectors"][0]["sector"], "Capital Goods")
+            self.assertTrue(s["sector_source"].endswith("/content/indices/ind_niftytotalmarket_list.csv"))
             self.assertFalse(old.exists(), "an older day's copy is deleted: never an archive")
             self.assertFalse([u for u in asked if "05122026" in u or "06122026" in u], "no file asked for on a weekend")
             n = len(asked)
@@ -130,6 +153,18 @@ class Fetch(unittest.TestCase):
             s = market.snapshot(self.c, today=date(2026, 12, 2))
         self.assertIsNone(s["near_high"])
         self.assertIn("isn't out yet", s["note"])
+
+    def test_no_sector_list(self):
+        def fetch(url, limit):
+            if "ind_nifty" in url:
+                return b"<html>Access denied</html>"
+            return published()(url, limit)
+        with patch.object(sources.Client, "fetch", side_effect=fetch):
+            s = market.snapshot(self.c, today=date(2026, 12, 2))
+        self.assertIsNone(s["sectors"])
+        self.assertIn("no sector view", s["note"])
+        self.assertEqual(s["gainers"][0]["symbol"], "THOMASCOTT", "the day's lists still show")
+        self.assertFalse(self.c.path(market.SECTOR_LIST).exists(), "a block page is never kept")
 
     def test_refused(self):
         with patch.object(sources.Client, "fetch", side_effect=sources.Offline("refused")):

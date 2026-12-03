@@ -2,3 +2,9 @@
 .mkt-day .ix-jump { margin: 14px 0; }
 .mkt-day .ix-jump .cnt { margin-left: 6px; }
 .mkt-day .blk { scroll-margin-top: 12px; }
+/* Sectors: a heatmap of tiles, the move always printed; the tint stays light enough (35% at most) for body ink on it */
+.sec-heat { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.sec-heat li { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r); background: var(--panel); color: var(--ink); }
+.sec-heat .sec-name { font-size: var(--t-small); line-height: 1.25; min-height: 2.5em; }
+.sec-heat b { font-size: var(--fs-18); }
+.sec-table tbody td.txt { white-space: nowrap; }
