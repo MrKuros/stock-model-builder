@@ -68,3 +68,24 @@
 main.page::after { content: ''; display: block; height: 64px; }
 /* the last content scrolls clear of the Ask button */
 .ask-dock .ask-form { margin-top: 10px; }
+/* What changed (WhatChanged.tsx): two documents compared, one difference per row */
+.wc-pick { display: grid; gap: 12px; }
+.wc-sel, .wc-filters { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; }
+.wc-sel .field { flex: 1 1 260px; min-width: 0; }
+.wc-sel .sel { width: 100%; max-width: 100%; }
+.wc-filters .seg { flex-wrap: wrap; max-width: 100%; }
+.wc-list { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--rule); }
+.wc-item { display: grid; gap: 6px; padding: 12px 0 12px 12px; border-bottom: 1px solid var(--rule); border-left: 2px solid var(--ours-tint); }
+.wc-item.is-dropped { border-left-color: var(--rule-2); }
+.wc-item p { margin: 0; max-width: 80ch; overflow-wrap: anywhere; }
+.wc-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wc-old { color: var(--ink-2); }
+.wc-item del { color: var(--flag); text-decoration-thickness: 1px; }
+.wc-item ins { text-decoration: none; background: var(--ours-soft); border-radius: 2px; }
+.wc-nums { display: flex; flex-wrap: wrap; gap: 4px 14px; font-variant-numeric: tabular-nums; }
+.wc-pages { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.wc-pages .link { min-height: 24px; font-weight: 600; }
+.wc-points li { gap: 4px; }
+.wc-secs { margin: 8px 0 12px; border-collapse: collapse; font-size: 13px; }
+.wc-secs th, .wc-secs td { padding: 4px 10px 4px 0; text-align: left; border-bottom: 1px solid var(--rule); }
+.wc-secs .num { text-align: right; }

@@ -17,6 +17,7 @@ import { OwnershipPage } from './Ownership'
 import { DividendsPage } from './Dividends'
 import { GovernancePage } from './Governance'
 import { SegmentsPage } from './Segments'
+import { WhatChangedPage } from './WhatChanged'
 import { MonteCarloPage, TearSheetPage } from './Outputs'
 import Fundamentals from './Fundamentals'
 import StatementsPage from './Statements'
@@ -386,6 +387,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     case 'dividends': page = <DividendsPage parsed={parsed} doc={doc} projection={proj} />; break
     case 'board': page = <GovernancePage parsed={parsed} />; break
     case 'segments': page = <SegmentsPage parsed={parsed} />; break
+    case 'what-changed': page = <WhatChangedPage parsed={parsed} doc={doc} setDoc={setDoc} />; break
     case 'montecarlo': page = lender ? <LenderNA page="montecarlo" what="The Monte Carlo" /> : <MonteCarloPage parsed={parsed} doc={doc} projection={proj} />; break
     case 'tearsheet': page = lender ? <LenderNA page="tearsheet" what="The tear sheet" /> : <TearSheetPage parsed={parsed} doc={doc} projection={proj} />; break
     case 'peers': {

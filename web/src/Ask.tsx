@@ -8,7 +8,7 @@ import { docLabel, NAMES, api, postJson, when, type Check, type DocKind, type Dr
 import { isLender } from './Lender'
 
 /** A page of an attached document: what the answer cites, or a page the rules picked. */
-interface Cite { report: string; file: string; year: string; kind: DocKind; date?: string | null; page: number; quote?: string }
+export interface Cite { report: string; file: string; year: string; kind: DocKind; date?: string | null; page: number; quote?: string }
 interface Hit extends Cite { score: number; snippet: string }
 export interface Answer {
   id: string; question: string; status: 'answered' | 'partial' | 'failed' | 'not_found'; answer: string | null; citations: Cite[]
@@ -248,7 +248,7 @@ function Driver({ p, doc, setDoc, toForecast }: { p: Proposal; doc: ModelDoc; se
 }
 
 /** The cited page's text, the quote marked where it can be found as written. */
-function PageText({ cite, onClose }: { cite: Cite | null; onClose: () => void }) {
+export function PageText({ cite, onClose }: { cite: Cite | null; onClose: () => void }) {
   const [page, setPage] = useState<{ text: string; pages: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {

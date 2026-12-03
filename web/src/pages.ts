@@ -75,6 +75,8 @@ export const PAGE_META: Record<Page, PageMeta> = {
     keywords: 'annual report filings sources lineage pdf audit trail documents' },
   ask: { label: 'Ask the filings', group: 'Sources', purpose: 'Questions answered only from the documents attached to this model, with page citations.',
     keywords: 'ask question search filings citations' },
+  'what-changed': { label: 'What changed', group: 'Sources', purpose: 'Two documents of one kind side by side, such as this year’s and last year’s annual report: new and dropped sentences, changed figures and risk words, each with its pages.',
+    keywords: 'what changed compare documents year over year annual report transcript diff new risks dropped guidance changed numbers md&a redline' },
 }
 
 /** Pages in rail order, grouped (Ask the filings is listed: the rail may still leave it to the floating button). */

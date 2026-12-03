@@ -305,6 +305,25 @@ async function search(body: Body, fallbackFetch?: typeof fetch, signal?: AbortSi
   return response({ hits, answer: null, missing, message: `No AI answer this time: ${why} ${pagesOnly}` })
 }
 
+/** What changed: both documents' page text from this browser, gzipped, to the stateless API, which compares them by
+ * rules and keeps nothing. */
+async function compareDocuments(body: { old?: Report; new?: Report; company?: string; summary?: boolean }, fallbackFetch: typeof fetch, signal?: AbortSignal | null) {
+  const form = new FormData()
+  for (const side of ['old', 'new'] as const) {
+    const ref = body[side], stored = ref && await read<StoredReport>('reports', ref.id)
+    if (!ref || !stored) return response({ detail: `${ref?.file ?? 'A document'} is not stored in this browser. Attach it again.` }, 404)
+    const gz = await new Response(new Blob([JSON.stringify(stored.pages)]).stream().pipeThrough(new CompressionStream('gzip'))).blob()
+    form.append(side, JSON.stringify(ref))
+    form.append(`${side}_text`, gz, `${side}.json.gz`)
+  }
+  form.append('company', (body.company || 'the company').slice(0, 200))
+  form.append('summary', body.summary ? 'true' : 'false')
+  let size = 0
+  form.forEach(v => { size += typeof v === 'string' ? v.length : v.size })
+  if (size > 4_000_000) return response({ detail: 'These two documents are too large to compare on the shared site. Use the app on your computer.' }, 413)
+  return fallbackFetch('/api/changes/files', { method: 'POST', body: form, signal })
+}
+
 /** Only document-specific endpoints; all other requests remain with the browser library/API adapter. */
 export async function handleDemoDocumentRequest(url: URL, init: RequestInit, fallbackFetch?: typeof fetch): Promise<Response | null> {
   const path = url.pathname, method = (init.method ?? 'GET').toUpperCase()
@@ -319,6 +338,7 @@ export async function handleDemoDocumentRequest(url: URL, init: RequestInit, fal
     return response({ file: report.file, text: report.pages[index], page: index + 1, pages: report.pages.length })
   }
   if (path === '/api/ask' && method === 'POST') return search(await jsonBody(init), fallbackFetch, init.signal)
+  if (path === '/api/changes' && method === 'POST' && fallbackFetch) return compareDocuments(await jsonBody(init), fallbackFetch, init.signal)
   const answers = /^\/api\/answers\/([^/]+)(?:\/([^/]+))?$/.exec(path)
   if (answers) {
     const saved = await read<{ id: string }[]>('answers', answers[1]) ?? []

@@ -78,6 +78,7 @@ const ICON: Record<string, ReactNode> = {
   statements: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M2 6h12M2 10h12M7 2.5v11" stroke="currentColor" strokeWidth="1.1" /></svg>,
   documents: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h5l1.5 2H14v7.5H2zM2 4V2.5h5l1.5 2H14V6" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
   ask: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5h12v9H7l-3.5 2v-2H2zM6.5 5.5a1.5 1.5 0 1 1 2.3 1.3c-.6.3-.8.6-.8 1.2M8 9.3v.2" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
+  'what-changed': <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 1.5h5v13H2zM9 1.5h5v13H9zM3.5 5h2M3.5 8h2M10.5 5h2M10.5 8h2M10.5 11h2" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
   versions: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3v4h4M2.5 6a5.5 5.5 0 1 1 .7 5M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,
 }
 

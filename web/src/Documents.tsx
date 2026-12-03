@@ -106,6 +106,8 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
         {ai && (ai.available || ai.ask) && <p className="small doc-ask">{doc.reports.length > 0
           ? <><button type="button" className="link" onClick={openAsk}>Ask a question about these documents</button>, answered from their pages with citations.</>
           : 'Attach a document below to ask questions about it in Ask the filings, answered from its pages with citations.'}</p>}
+        {(annual.length > 1 || talk.filter(r => r.kind === 'transcript').length > 1) && <p className="small doc-ask">
+          <a href={href('what-changed')}>What changed</a>: compare two of these documents of the same kind, such as this year’s and last year’s annual report.</p>}
         <div className="attach">
           <h3 className="h3">Attach a document</h3>
           <AttachReport years={years} ai={ai} onReports={onReports} />
