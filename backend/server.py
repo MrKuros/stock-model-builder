@@ -4269,7 +4269,7 @@ def funds_holders(data, name, companies):
         by_isin, why = {}, f"Matched by company name only: {e}"
     return {"fund_house": p["fund_house"], "month": p["month"], "file": name, "schemes": len(p["schemes"]),
             "holdings": sum(len(s["holdings"]) for s in p["schemes"]), "holders": funds.holders(p, cover, by_isin),
-            "note": why}
+            "tops": funds.tops(p), "note": why}
 
 
 @app.post("/api/funds/holders")
@@ -4278,6 +4278,71 @@ async def funds_upload(file: UploadFile, companies: str = Form("[]")):
     if len(data) > FUNDS_MAX:
         raise HTTPException(413, "That file is over 12 MB. A fund house's monthly portfolio is usually a few MB.")
     return funds_holders(data, Path(file.filename or "portfolio.xlsx").name, companies)
+
+# ---- Mutual funds: NAVs and returns from AMFI's NAV files (backend/mfnav.py); the local app only (AMFI's terms) ----
+from backend import mfnav  # noqa: E402  kept with its endpoints
+
+
+def amfi(root=None):
+    """AMFI's polite client: its own cache folder (files kept a few days at most, mfnav.prune)."""
+    root = root or MODELS
+    with _clients_lock:
+        key = (root, "amfi")
+        if key not in _clients:
+            _clients[key] = mfnav.client(_cache(root, "amfi"))
+        return _clients[key]
+
+
+class MfSearchRequest(BaseModel):
+    q: str = Field(max_length=80)
+
+
+class MfReturnsRequest(BaseModel):
+    codes: list[Annotated[str, Field(pattern=r"^\d{1,7}$")]] = Field(min_length=1, max_length=4)
+
+
+class MfSeriesRequest(BaseModel):
+    code: str = Field(pattern=r"^\d{1,7}$")
+    years: Literal[1, 3, 5] = 1
+
+
+def _mf_rows():
+    try:
+        return mfnav.today_rows(amfi())
+    except sources.Offline as e:
+        raise HTTPException(503, str(e))
+
+
+@app.post("/api/mf/search")
+def mf_search(req: MfSearchRequest):
+    """Schemes by name, scheme code or ISIN, from today's NAV file."""
+    rows, age = _mf_rows()
+    return {"results": mfnav.search(rows, req.q), "as_of": max((r["date"] or "" for r in rows), default=None),
+            "at": _ago(age), "source": mfnav.HOME}
+
+
+@app.post("/api/mf/returns")
+def mf_returns(req: MfReturnsRequest):
+    """Each scheme's NAV, returns, benchmark and category median (up to four, for comparing)."""
+    rows, _ = _mf_rows()
+    out = []
+    for code in dict.fromkeys(req.codes):
+        try:
+            out.append(mfnav.returns(amfi(), rows, code, nse()))
+        except sources.Offline as e:
+            out.append({"code": code, "error": str(e)})
+    return {"schemes": out}
+
+
+@app.post("/api/mf/series")
+def mf_series(req: MfSeriesRequest):
+    """A scheme's NAV a month apart over 1, 3 or 5 years, its benchmark beside it, volatility, drawdown, rolling returns."""
+    rows, _ = _mf_rows()
+    try:
+        return mfnav.series(amfi(), rows, req.code, req.years, nse())
+    except sources.Offline as e:
+        raise HTTPException(503, str(e))
+# ---- end Mutual funds ----
 
 
 # ---------- tables for Excel (F10): read-only, from the saved library, for Data > Get Data > From Web ----------

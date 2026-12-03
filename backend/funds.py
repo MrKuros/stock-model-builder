@@ -149,3 +149,10 @@ def holders(portfolio, companies, by_isin):
         f["value_cr"] = round(sum(s["value_cr"] or 0 for s in f["schemes"]), 2)
         out.append(f)
     return sorted(out, key=lambda f: -f["value_cr"])
+
+
+def tops(portfolio, n=10):
+    """Each scheme's largest holdings by % of NAV: [{scheme, holdings: [{name, isin, industry, pct_nav}]}], at most n
+    each (any kind: shares, bonds, cash). The Mutual funds page shows them on the scheme's card."""
+    return [{"scheme": sc["scheme"], "holdings": [{k: h[k] for k in ("name", "isin", "industry", "pct_nav")} for h in
+             sorted(sc["holdings"], key=lambda h: -(h["pct_nav"] or 0))[:n]]} for sc in portfolio["schemes"]]
