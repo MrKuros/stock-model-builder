@@ -3737,9 +3737,87 @@ def portfolio_excel(p, at=None):
     ws.column_dimensions["B"].width = 30
     ws.column_dimensions["C"].width = 24
     ws.freeze_panes = "B5"
+    if p.get("transactions") or p.get("ledger"):
+        _ledger_sheets(wb, p.get("transactions") or [], p.get("ledger") or {}, num, rs_, pct)
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
+
+
+def _ledger_sheets(wb, txns, led, num, rs_, pct):
+    """The transactions and what backend/ledger.py works out from them (ledger.summary): realised gains by financial
+    year, dividends, and money in and out with the XIRR. Values only, in Rs; dates as Excel dates."""
+    from openpyxl.styles import Font  # noqa: PLC0415
+    qty, day = "#,##0.####", "dd-mmm-yyyy"
+    when = lambda v: _day.fromisoformat(v) if isinstance(v, str) else v  # noqa: E731
+
+    def table(ws, r, cols, rows):
+        """Headers on row r, then the rows; returns the row after the last."""
+        for j, (_, h, _) in enumerate(cols, 1):
+            ws.cell(r, j, h).font = Font(bold=True)
+        for r, row in enumerate(rows, r + 1):
+            for j, (k, _, f) in enumerate(cols, 1):
+                c = ws.cell(r, j, row.get(k))
+                if isinstance(c.value, str):
+                    c.data_type = "s"  # text from an upload stays text, even if it starts with '='
+                if f:
+                    c.number_format = f
+        return r + 1
+
+    def sheet(title, note, widths):
+        ws = wb.create_sheet(title)
+        ws["A1"] = title
+        ws["A1"].font = Font(bold=True, size=14)
+        ws["A2"] = note
+        ws["A2"].font = Font(italic=True, color="808080")
+        for j, w in enumerate(widths):
+            ws.column_dimensions[chr(65 + j)].width = w
+        ws.freeze_panes = "A5"
+        return ws
+
+    ws = sheet("Transactions", "Every transaction as entered, oldest first, in Rs. Net amount: a buy's cost with charges; a "
+               "sale's or dividend's money received after charges (for a dividend, the tax deducted).", (13, 14, 10, 12, 12, 12, 10, 16))
+    rows = []
+    for t in sorted(txns, key=lambda t: str(t["date"])):
+        gross = (t.get("qty") or 0) * (t.get("price") or 0)
+        net = gross + (t.get("charges") or 0) if t["type"] == "buy" else gross - (t.get("charges") or 0) \
+            if t["type"] in ("sell", "dividend") else None
+        rows.append({**t, "date": when(t["date"]), "type": t["type"].capitalize(), "net": net,
+                     "ratio": f"{t['ratio'][0]:g}:{t['ratio'][1]:g}" if t.get("ratio") else None})
+    table(ws, 4, [("date", "Date", day), ("symbol", "Symbol", None), ("type", "Type", None), ("qty", "Quantity", qty),
+                  ("price", "Price (Rs)", rs_), ("charges", "Charges (Rs)", rs_), ("ratio", "Ratio", None),
+                  ("net", "Net amount (Rs)", rs_)], rows)
+
+    ws = sheet("Realised gains", "Gains on shares sold, by Indian financial year (April to March), in Rs. Short term: held "
+               "12 months or less; long term: more than 12 months. Shares with no buy date (opening holdings) are not "
+               "split; for a sale of more shares than were held, that column has the sale value, as its cost is unknown. "
+               "The tax is a rough estimate on the rules shown in the app, not tax advice.", (14, 14, 14, 14, 14, 12, 16, 14, 14))
+    r = table(ws, 4, [("fy", "Financial year", None), ("sales", "Lots sold", "0"), ("short", "Short-term gain", num),
+                      ("long", "Long-term gain", num), ("unknown", "No buy date", num), ("exempt", "LTCG exemption", num),
+                      ("estimate", "Estimated tax", num)], led.get("tax") or [])
+    ws.cell(r + 1, 1, "Each sale (first bought, first sold)").font = Font(bold=True, size=12)
+    table(ws, r + 2, [("sold", "Sold on", day), ("symbol", "Symbol", None), ("qty", "Quantity", qty), ("bought", "Bought on", day),
+                      ("term", "Term", None), ("cost", "Cost (Rs)", rs_), ("proceeds", "Sale value (Rs)", rs_),
+                      ("gain", "Gain (Rs)", rs_), ("fy", "Financial year", None)],
+          [{**x, "sold": when(x["sold"]), "bought": when(x["bought"]),
+            "term": {"short": "Short", "long": "Long"}.get(x["term"], "No buy date")} for x in led.get("realised") or []])
+
+    ws = sheet("Dividends", "Dividends received, after any tax deducted, in Rs.", (13, 14, 16, 14))
+    divs = led.get("dividends") or []
+    r = table(ws, 4, [("date", "Date", day), ("symbol", "Symbol", None), ("amount", "Amount (Rs)", rs_), ("fy", "Financial year", None)],
+              [{**x, "date": when(x["date"])} for x in divs])
+    ws.cell(r, 1, "Total").font = Font(bold=True)
+    ws.cell(r, 3, sum(x["amount"] for x in divs)).number_format = rs_
+
+    ws = sheet("Returns", "Money put in and taken out of each company, in Rs, with the XIRR: the yearly return that fits "
+               "the dates of every buy, sale and dividend, as Excel's XIRR. Value at the CMP used in the app.",
+               (14, 12, 14, 14, 14, 14, 12, 14, 14, 12, 10, 34))
+    cols = [("symbol", "Symbol", None), ("qty", "Quantity held", qty), ("invested", "Cost of shares held", num),
+            ("value", "Value at CMP", num), ("unrealised", "Unrealised gain", num), ("realised", "Realised gain", num),
+            ("dividends", "Dividends", num), ("put_in", "Money put in", num), ("taken_out", "Money taken out", num),
+            ("absolute", "Absolute return", pct), ("xirr", "XIRR", pct), ("why", "Why no XIRR", None)]
+    r = table(ws, 4, cols, [*(led.get("rows") or []), {**(led.get("total") or {}), "symbol": "Total"}])
+    ws.cell(r - 1, 1).font = Font(bold=True)
 
 
 # ---------- screens: saved queries over the library (evaluated in the browser, web/src/screens.ts) ----------

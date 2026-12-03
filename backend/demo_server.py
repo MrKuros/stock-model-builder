@@ -662,9 +662,11 @@ def portfolio_export(req: PortfolioRequest):
     p = req.portfolio
     if not isinstance(p.get("holdings"), list) or len(p["holdings"]) > 500:
         raise HTTPException(422, "A portfolio export needs a list of holdings, at most 500.")
+    if not isinstance(p.get("transactions") or [], list) or len(p.get("transactions") or []) > server.TXNS_MAX:
+        raise HTTPException(422, f"A portfolio export takes a list of at most {server.TXNS_MAX:,} transactions.")
     try:
         content = server.portfolio_excel(p)
-    except (ValueError, TypeError, KeyError, ZeroDivisionError, OverflowError):
+    except (ValueError, TypeError, KeyError, AttributeError, ZeroDivisionError, OverflowError):
         raise HTTPException(422, "The portfolio snapshot is incomplete or invalid; reload Portfolio before exporting.")
     return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="Portfolio.xlsx"'})

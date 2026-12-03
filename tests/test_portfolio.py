@@ -3,6 +3,7 @@ sums, FIFO lots and the short/long split, splits and bonuses, dividends, the tax
 tradebooks read by their header names (small made-up files with Zerodha's, Groww's, Upstox's, ICICI Direct's and
 HDFC Securities' column names, tests/fixtures/portfolio), a bonus found in TCS's kept NSE corporate actions, and an old
 portfolio.json (holdings only) read and saved in the new shape. Offline. Run: .venv/bin/python -m tests.test_portfolio"""
+import io
 import json
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import patch
 
+import openpyxl
 from fastapi.testclient import TestClient
 
 from backend import events, ledger, server, sources
@@ -223,6 +225,45 @@ class Endpoints(unittest.TestCase):
         self.client.post("/api/portfolio", json={"holdings": [], "transactions": [t("2017-03-01", "TCS", "buy", 1, 2400)]})
         acts = self.client.get("/api/portfolio").json()["ledger"]["actions"]
         self.assertEqual([(a["symbol"], a["date"], a["ratio"]) for a in acts], [("TCS", "2018-05-31", [1, 1])])
+
+    def test_excel_export_sheets(self):
+        txns = [t("2024-01-10", "TCS", "buy", 10, 100), t("2024-06-01", "TCS", "buy", 10, 120),
+                t("2024-08-01", "TCS", "dividend", 10, 5, charges=5), t("2025-03-01", "TCS", "sell", 15, 150, charges=15),
+                t("2025-05-02", "INFY", "buy", 4, 1500, charges=2), t("2025-06-02", "INFY", "split", ratio=[2, 1])]
+        self.client.post("/api/portfolio", json={"holdings": [], "transactions": txns})
+        r = self.client.get("/api/portfolio.xlsx")
+        self.assertEqual(r.status_code, 200)
+        wb = openpyxl.load_workbook(io.BytesIO(r.content))
+        self.assertEqual(wb.sheetnames, ["Portfolio", "Transactions", "Realised gains", "Dividends", "Returns"])
+        ws = wb["Transactions"]
+        self.assertEqual([c.value for c in ws[4]][:4], ["Date", "Symbol", "Type", "Quantity"])
+        self.assertEqual(ws.max_row, 4 + len(txns))
+        self.assertEqual((ws["A5"].value.date(), ws["H5"].value, ws["H7"].value, ws["G10"].value, ws["H8"].value),
+                         (date(2024, 1, 10), 1000, 45, "2:1", 15 * 150 - 15), "a real date; buy with charges, dividend and sale after")
+        self.assertEqual(ws["H5"].number_format, "#,##0.00;(#,##0.00);-")
+        ws = wb["Realised gains"]
+        self.assertEqual([c.value for c in ws[5]][:5], ["FY2024-25", 2, 145, 490, 0], "FIFO: 10 held over a year, 5 not")
+        sales = [[c.value for c in row] for row in ws.iter_rows(min_row=9) if row[0].value]
+        self.assertEqual([(s[1], s[2], s[4], s[7]) for s in sales], [("TCS", 10, "Long", 490), ("TCS", 5, "Short", 145)])
+        ws = wb["Dividends"]
+        self.assertEqual([ws["B5"].value, ws["C5"].value, ws["D5"].value, ws["A6"].value, ws["C6"].value], ["TCS", 45, "FY2024-25", "Total", 45])
+        ws = wb["Returns"]
+        rows = {row[0].value: [c.value for c in row] for row in ws.iter_rows(min_row=5)}
+        self.assertEqual(set(rows), {"TCS", "INFY", "Total"})
+        self.assertEqual((rows["INFY"][1], rows["TCS"][5], rows["Total"][5], rows["Total"][6]), (8, 635, 635, 45))
+        self.assertIn("no price today", rows["TCS"][11], "no CMP here: the XIRR says why it is missing")
+        wb.close()
+        # the hosted site: the browser sends its snapshot with the ledger it was given
+        led = self.client.post("/api/portfolio/ledger", json={"holdings": [], "transactions": txns, "prices": {"TCS": 200, "INFY": 800}}).json()
+        snap = {"holdings": [], "total": {"value": None, "invested": 0, "pnl": None, "fv": None, "fv_cover": 0, "upside": None},
+                "multiples": {k: {"value": None} for k in ("pe", "ev_ebitda", "pb")},
+                "concentration": {"top5": None, "hhi": None, "effective": None}, "sectors": [], "transactions": txns, "ledger": led}
+        r = TestClient(demo_server.app).post("/api/portfolio/export", json={"portfolio": snap})
+        self.assertEqual(r.status_code, 200, r.text[:200])
+        ws = openpyxl.load_workbook(io.BytesIO(r.content))["Returns"]
+        total = next(row for row in ws.iter_rows(min_row=5, values_only=True) if row[0] == "Total")
+        self.assertAlmostEqual(total[10], led["total"]["xirr"])
+        self.assertEqual(TestClient(demo_server.app).post("/api/portfolio/export", json={"portfolio": {**snap, "transactions": [{"type": 1}]}}).status_code, 422)
 
     def test_hosted_parse_ledger_history(self):
         c = TestClient(demo_server.app)
