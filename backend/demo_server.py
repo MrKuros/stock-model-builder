@@ -640,6 +640,21 @@ def company_shareholding(req: server.ShareholdingRequest, request: Request):
 app.post("/api/company/shareholding/files")(server.company_shareholding_files)  # the visitor's own files, never kept
 
 
+# Indices: NSE's published daily file, a few files a call (indices.BUDGET), each kept a day in the scratch folder
+@app.post("/api/indices")
+def indices_today(req: server.IndicesRequest, request: Request):
+    if not pdf_ai.allow("indices:" + _client(request), limit=int(os.environ.get("INDICES_LIMIT", "30"))):
+        raise HTTPException(429, "Too many index requests from this connection. Wait a few minutes and try again.")
+    return server.indices_today(req)
+
+
+@app.post("/api/indices/history")
+def indices_history(req: server.IndexHistoryRequest, request: Request):
+    if not pdf_ai.allow("indices:" + _client(request), limit=int(os.environ.get("INDICES_LIMIT", "30"))):
+        raise HTTPException(429, "Too many index requests from this connection. Wait a few minutes and try again.")
+    return server.indices_history(req)
+
+
 app.post("/api/peers/yahoo")(server.peers_yahoo)
 app.post("/api/merger/target/yahoo")(server.merger_target_yahoo)
 app.post("/api/peers/similar")(server.peers_similar)

@@ -48,6 +48,15 @@ def _quantile(s, q):
     return s[lo] + (s[min(lo + 1, len(s) - 1)] - s[lo]) * (pos - lo)
 
 
+def stats(xs, now):
+    """A multiple's history in brief: median, average and standard deviation, min, max, the 5th and 95th percentiles,
+    and where `now` sits in it (0..1). xs needs at least two values."""
+    s = sorted(xs)
+    return {"median": statistics.median(s), "mean": statistics.fmean(s), "sd": statistics.stdev(s), "min": s[0],
+            "max": s[-1], "p5": _quantile(s, 0.05), "p95": _quantile(s, 0.95),
+            "percentile": percentile_rank(s, now) if now is not None else None}
+
+
 def weekly(dates):
     """Indexes of each week's last trading day (and always the last day): the charts' points."""
     out = [i for i in range(len(dates) - 1) if _d(dates[i]).isocalendar()[:2] != _d(dates[i + 1]).isocalendar()[:2]]
@@ -103,10 +112,7 @@ def bands(series, hist, year_ends, shares_hist=None, shares_now=None, lender=Fal
              "years": used, "current": now, "median": None, "mean": None, "sd": None, "p5": None, "p95": None,
              "min": None, "max": None, "percentile": None, "levels": []}
         if len(xs) >= MIN_DAYS:
-            s = sorted(xs)
-            m.update(median=statistics.median(s), mean=statistics.fmean(s), sd=statistics.stdev(s), min=s[0], max=s[-1],
-                     p5=_quantile(s, 0.05), p95=_quantile(s, 0.95),
-                     percentile=percentile_rank(s, now) if now is not None else None)
+            m.update(stats(xs, now))
             m["levels"] = levels(m["p5"], m["p95"])
         out["multiples"][k] = m
     return out

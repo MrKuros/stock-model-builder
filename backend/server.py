@@ -4173,6 +4173,48 @@ app.post("/api/company/shareholding")(company_shareholding)
 app.post("/api/company/shareholding/files")(company_shareholding_files)
 # ---- end Shareholding ----
 
+# ---- Indices (top page, and a company against its index): NSE's published daily indices file (indices.py) ----
+from backend import indices  # noqa: E402  kept with its endpoints
+
+
+class CompanyIndustry(BaseModel):
+    industry: str | None = Field(None, max_length=120)  # NSE's industry (company.source.industry)
+    sector: str | None = Field(None, max_length=120)  # NSE's sector, when known
+
+
+class IndicesRequest(BaseModel):
+    company: CompanyIndustry | None = None  # given: the index this company is compared with, in `match`
+
+
+class IndexHistoryRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    years: Literal[1, 3, 5, 10] = 5
+
+
+def indices_today(req: IndicesRequest):
+    """Every Nifty index on the latest trading day: level, change, P/E, P/B, dividend yield (POST: only this app's
+    pages make it go online)."""
+    try:
+        return indices.snapshot(nse(), req.company and req.company.model_dump())
+    except sources.Offline as e:
+        raise HTTPException(503, str(e))
+
+
+def indices_history(req: IndexHistoryRequest):
+    """One index at each month end over 1-10 years, and where today's P/E, P/B and yield sit in that range. A few
+    files a call: `complete` False means ask again (what was read stays cached)."""
+    try:
+        return indices.history(nse(), req.name, req.years)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    except sources.Offline as e:
+        raise HTTPException(503, str(e))
+
+
+app.post("/api/indices")(indices_today)
+app.post("/api/indices/history")(indices_history)
+# ---- end Indices ----
+
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the install manifest
 
