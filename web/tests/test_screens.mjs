@@ -161,6 +161,17 @@ try {
   assert.deepEqual(names(S.run(preset('Steady dividend payers'), [D1, D2, D3, D4])), ['steady'],
     'bonus: payout above 80%; skipped: a year without; stingy: payout 5% and yield 0.5%')
 
+  // promoter net buying from the insider-trade filings kept on this computer (server.insider_brief)
+  const brief = (n6, p6) => ({ net_3m: 0, net_6m: n6, net_12m: n6, pct_3m: 0, pct_6m: p6, pct_12m: p6, buys: [], at: '2026-12-01T10:00:00+05:30' })
+  const IN = [{ ...A, insider: brief(263274703, 0.416) }, { ...B, insider: brief(-5e7, -0.2) }, { ...C, insider: brief(0, 0) }, bank]
+  assert.equal(S.valueOf(IN[0], 'prom_net_6m', 'FY2020'), 26.3274703, 'Rs crore, whatever year is chosen')
+  assert.equal(S.valueOf(IN[0], 'prom_pct_12m', null), 0.00416, '% of all shares as a fraction')
+  assert.equal(S.valueOf(bank, 'prom_net_6m', null), null, 'not read yet: no value, never 0')
+  assert.equal(S.tradesNotRead(bank, 'prom_net_6m'), true)
+  assert.equal(S.tradesNotRead(IN[2], 'prom_net_6m'), false, 'read: no trades is a real 0')
+  assert.equal(S.tradesNotRead(bank, 'promoter'), false, 'shareholding is notRead’s')
+  assert.deepEqual(names(S.run(preset('Promoters buying'), IN)), ['alpha'], 'net buying above 0: selling and no trades fail')
+
   // scorecard: cohort by industry (latest versions), medians, ranks with direction, ties share the better rank
   const it = S.cohort(rows, A, 'industry')
   assert.deepEqual(it.map(r => r.company).sort(), ['alpha', 'beta', 'gamma'])

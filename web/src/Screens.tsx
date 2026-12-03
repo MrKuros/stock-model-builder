@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DL, PageHead, slugOf } from './Shell'
 import { pathOf, placed } from './route'
 import { api, fmt, money, postJson, properName, rs, signed, type ModelSummary } from './lib'
-import { METRICS, OPS, PRESETS, colKey, metric, notRead, run, type Condition, type Group, type Hit, type Metric, type Screen } from './screens'
+import { METRICS, OPS, PRESETS, colKey, metric, notRead, run, tradesNotRead, type Condition, type Group, type Hit, type Metric, type Screen } from './screens'
 import { T } from './Term'
 import { EmptyState } from './ui/EmptyState'
 import { TableWrap } from './ui/Table'
@@ -196,16 +196,20 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
                 <td className="ours">{h.row.values?.base != null ? rs(h.row.values.base) : '–'}</td>
                 <td className="ours">{fmt(upside(h.row), 'pct')}</td>
                 {cols.map(c => <td key={colKey(c)}>{h.values[colKey(c)] == null && notRead(h.row, c.metric)
-                  ? <a href={pathOf(slugOf(h.row.id), 'ownership')}>Not read yet</a> : show(h.values[colKey(c)] ?? null, c)}</td>)}
+                  ? <a href={pathOf(slugOf(h.row.id), 'ownership')}>Not read yet</a>
+                  : h.values[colKey(c)] == null && tradesNotRead(h.row, c.metric) ? <a href="/insiders">Not read yet</a> : show(h.values[colKey(c)] ?? null, c)}</td>)}
               </tr>)}</tbody>
             </table>
           </TableWrap>}
         {untested.length > 0 && <details className="fold"><summary>Not tested on every condition for lack of data ({untested.length})</summary>
           <ul className="kpi-list">{untested.map(h => {
-            const gap = cols.filter(c => h.values[colKey(c)] == null), unread = gap.some(c => notRead(h.row, c.metric)), rest = gap.filter(c => !notRead(h.row, c.metric))
-            return <li key={h.row.id}><span><a href={pathOf(slugOf(h.row.id), rest.length ? 'financials' : 'ownership')}>{name(h.row)}</a>:{' '}
-              {rest.length > 0 && <>no {rest.map(c => metric(c.metric)!.short).join(', ')}{yearOk ? ` for ${yearOk}` : ''}{unread ? '; ' : ''}</>}
-              {unread && <>shareholding not read yet: <a href={pathOf(slugOf(h.row.id), 'ownership')}>open its Shareholding page</a></>}</span></li>
+            const gap = cols.filter(c => h.values[colKey(c)] == null), unread = gap.some(c => notRead(h.row, c.metric)),
+              trades = gap.some(c => tradesNotRead(h.row, c.metric)), rest = gap.filter(c => !notRead(h.row, c.metric) && !tradesNotRead(h.row, c.metric))
+            return <li key={h.row.id}><span><a href={pathOf(slugOf(h.row.id), rest.length ? 'financials' : unread ? 'ownership' : 'events')}>{name(h.row)}</a>:{' '}
+              {rest.length > 0 && <>no {rest.map(c => metric(c.metric)!.short).join(', ')}{yearOk ? ` for ${yearOk}` : ''}{unread || trades ? '; ' : ''}</>}
+              {unread && <>shareholding not read yet: <a href={pathOf(slugOf(h.row.id), 'ownership')}>open its Shareholding page</a>{trades ? '; ' : ''}</>}
+              {trades && (HOSTED ? <>insider trades are read only by the app on your computer</>
+                : <>insider trades not read yet: <a href="/insiders">Refresh all on Insiders &amp; deals</a></>)}</span></li>
           })}</ul></details>}
         <p className="small-note">Each company is read at its latest saved version: reported figures for {yearOk ?? 'its latest reported year'} (consolidated where filed;
           ROE, ROCE and net debt/EBITDA as the model computes them), CMP and bear/base/bull fair values as on Coverage, and P/E, EV/EBITDA and P/B at CMP on the last
@@ -216,6 +220,8 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
           Shareholding (promoter, FPI, DII and mutual fund stakes as % of all shares; pledge as % of the promoter holding) is the latest quarter’s filing read for each company,
           against the same quarter a year earlier; it is kept when you open a company’s Shareholding page{HOSTED ? '' : ' and refreshed by the scheduled checks once a quarter'}.
           A company whose shareholding hasn’t been read yet is not counted as zero: it fails the condition and is listed above with a link to read it.
+          Promoter net buying is the promoters’ purchases less their sales in NSE’s insider-trade filings (<T k="pit">SEBI PIT</T>), as last read on this computer
+          ({HOSTED ? 'the online app doesn’t read them' : <>Refresh all on <a href="/insiders">Insiders &amp; deals</a>, or a company’s Events page</>}); % of all shares uses the share count in those filings.
           A company without a value for a condition fails it. EBITDA, ROCE, debt and net cash are not tested for banks and NBFCs.</p>
       </section>
     </main>

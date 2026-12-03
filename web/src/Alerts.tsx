@@ -76,6 +76,7 @@ export const alertRows = (ms: ModelSummary[]) => ms.map(m => ({
   results_to: m.results_to ?? null, flags: m.flags ?? null,
   technicals: m.technicals ? { rsi: m.technicals.rsi, cross: m.technicals.cross } : null,
   eod: m.eod ? { date: m.eod.date, change_pct: m.eod.change_pct, close: m.eod.close } : null,
+  insider: m.insider ? { buys: m.insider.buys } : null, // promoters' market buys, for "a promoter buys shares in the market"
 }))
 
 function notifyOn() { try { return localStorage.getItem(NOTIFY) === 'on' && typeof Notification === 'function' && Notification.permission === 'granted' } catch { return false } }

@@ -131,6 +131,11 @@ export const GLOSSARY = {
   drawdown: ['Drawdown', 'Fall from a previous peak price to a later low'],
   var: ['VaR', 'Value at risk: the one-day loss not exceeded on 95% (or 99%) of days'],
   sharpe: ['Sharpe ratio', 'Return above the risk-free rate ÷ volatility'],
+  pit: ['PIT', 'SEBI’s Prohibition of Insider Trading rules: promoters, directors and key staff must report each trade in the company’s shares within days'],
+  sast: ['SAST', 'SEBI’s Substantial Acquisition of Shares and Takeovers rules: a holder crossing 5% must say so, then report each 2% change; crossing 25% means an open offer'],
+  pledge: ['Pledge', 'Shares given to a lender as security for a loan; if the loan isn’t repaid, the lender can sell them (invoke the pledge)'],
+  bulk_deal: ['Bulk deal', 'One client trading more than 0.5% of a company’s shares in a day, in the normal market'],
+  block_deal: ['Block deal', 'One large trade (Rs 10 crore or more) agreed in a separate 15-minute window'],
 } as const satisfies Record<string, readonly [string, string]>
 export type TermKey = keyof typeof GLOSSARY
 

@@ -102,6 +102,16 @@ const held = (key: HeldKey, label: string, short: string): Metric[] => [
   { key: `${key}_chg`, label: `Change in ${label[0].toLowerCase()}${label.slice(1)} over a year`, short: `Δ ${short}`, group: HOLD, unit: 'pp', cmp: true,
     hint: 'against the same quarter a year earlier', of: c => pc(c.row.holding?.change?.[key]) },
 ]
+/** Net promoter buying from NSE's insider-trade (SEBI PIT) filings as kept on this computer (Insiders & deals, Refresh
+ * all, or a company's Events page): promoters' buys less their sells. A company never read has no value (never 0). */
+export const INSIDER = 'Promoter trades (insider-trade filings)'
+const INSIDER_HINT = 'in NSE’s insider-trade filings kept'
+const insider = (k: '6m' | '12m', n: string): Metric[] => [
+  { key: `prom_net_${k}`, label: `Promoter net buying over ${n}, Rs crore (sells count against)`, short: `Promoter net ${k.toUpperCase()}`, group: INSIDER, unit: 'cr', cmp: true,
+    hint: INSIDER_HINT, of: c => c.row.insider ? c.row.insider[`net_${k}`] / 1e7 : null },
+  { key: `prom_pct_${k}`, label: `Promoter net buying over ${n}, % of all shares`, short: `Promoter net ${k.toUpperCase()} %`, group: INSIDER, unit: 'pct', cmp: true,
+    hint: INSIDER_HINT, of: c => pc(c.row.insider?.[`pct_${k}`]) },
+]
 export const METRICS: Metric[] = [
   { key: 'revenue', label: 'Revenue', short: 'Revenue', group: 'Reported lines', unit: 'cr', of: (c, i) => c.line('revenue')[i] ?? null },
   { key: 'ebitda', label: 'EBITDA', short: 'EBITDA', group: 'Reported lines', unit: 'cr', lender: false, of: (c, i) => c.line('ebitda')[i] ?? null },
@@ -158,10 +168,14 @@ export const METRICS: Metric[] = [
   ...held('fpi', 'FPI stake (foreign portfolio investors)', 'FPI'),
   ...held('dii', 'DII stake (domestic institutions: mutual funds, insurers, banks, others)', 'DII'),
   ...held('mf', 'Mutual fund stake', 'MF'),
+  ...insider('6m', '6 months'),
+  ...insider('12m', '12 months'),
 ]
 export const metric = (key: string) => METRICS.find(m => m.key === key)
 /** A shareholding condition on a company whose shareholding hasn't been read yet (its Shareholding page reads it). */
 export const notRead = (row: ModelSummary, key: string) => metric(key)?.group === HOLD && !row.holding
+/** A promoter-trade condition on a company whose insider-trade filings haven't been read yet (Insiders & deals reads them). */
+export const tradesNotRead = (row: ModelSummary, key: string) => metric(key)?.group === INSIDER && !row.insider
 /** The value in the page's unit (15 for 15%) as the line's own (0.15). */
 const raw = (v: number, u: Unit) => u === 'pct' || u === 'pp' ? v / 100 : v
 /** A column per distinct metric and window: "rev_cagr:5". */
@@ -250,6 +264,8 @@ export const PRESETS: (Omit<Screen, 'id'> & { why: string; pending?: string })[]
     groups: [{ join: 'and', conditions: [{ metric: 'pledge', op: '>', value: 20 }] }] },
   { name: 'Mutual funds buying', why: 'Mutual funds hold more than a year earlier', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'mf_chg', op: '>', value: 0 }] }] },
+  { name: 'Promoters buying', why: 'Promoters bought more shares than they sold over the last 6 months, in their insider-trade filings', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'prom_net_6m', op: '>', value: 0 }] }] },
   { name: 'FPIs selling', why: 'Foreign portfolio investors hold less than a year earlier', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'fpi_chg', op: '<', value: 0 }] }] },
 ]
