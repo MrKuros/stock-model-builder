@@ -96,13 +96,14 @@ def _chart(sym, rng, raw=False):
     # adjusted for splits and dividends, so returns across them are real; the raw close where Yahoo gives no adjusted one.
     # raw=True: the close adjusted for splits and bonuses only, as valuation bands and price returns read it
     adj = (not raw and (q.get("adjclose") or [{}])[0].get("adjclose")) or q["quote"][0]["close"]
-    days = {}
-    for t, c in zip(res["timestamp"], adj):
+    days, vols = {}, {}
+    for t, c, v in zip(res["timestamp"], adj, q["quote"][0].get("volume") or [None] * len(adj)):
         if c is not None and c > 0:  # Yahoo leaves holidays and halts as null
-            days[datetime.fromtimestamp(t + off, timezone.utc).date().isoformat()] = float(c)
+            d = datetime.fromtimestamp(t + off, timezone.utc).date().isoformat()
+            days[d], vols[d] = float(c), float(v) if v else None  # shares traded that day (technicals: traded value)
     if not days:  # every close null (a suspended or newly listed stock): no last price, no series
         raise Unavailable(f"Yahoo has no daily prices for {sym}.")
-    return meta, days
+    return meta, days, vols
 
 
 def history(sym, rng="5y", raw=False):
@@ -110,7 +111,7 @@ def history(sym, rng="5y", raw=False):
     raw=True: closes adjusted for splits and bonuses but not dividends (_chart)."""
     if rng not in RANGES:
         raise ValueError("range")
-    meta, days = _chart(sym, rng, raw)
+    meta, days, vols = _chart(sym, rng, raw)
     if meta.get("currency") not in (None, "INR"):
         raise Unavailable(f"{sym} is quoted in {meta['currency']}, not rupees.")
     try:
@@ -121,6 +122,7 @@ def history(sym, rng="5y", raw=False):
     t = meta.get("regularMarketTime")
     return {"symbol": meta.get("symbol") or sym, "name": meta.get("longName") or meta.get("shortName"),
             "dates": dates, "close": [days[x] for x in dates], "index": [index.get(x) for x in dates],
+            "volume": [vols.get(x) for x in dates],
             "price": meta.get("regularMarketPrice"), "low52": meta.get("fiftyTwoWeekLow"), "high52": meta.get("fiftyTwoWeekHigh"),
             "as_of": datetime.fromtimestamp(t + (meta.get("gmtoffset") or 0), timezone.utc).date().isoformat() if t else dates[-1],
             "source": "Yahoo Finance"}
@@ -128,7 +130,7 @@ def history(sym, rng="5y", raw=False):
 
 def quote(sym):
     """{symbol, name, price, as_of} from the chart's header (five days, so it is one small answer)."""
-    meta, days = _chart(sym, "5d")
+    meta, days, _ = _chart(sym, "5d")
     if meta.get("currency") not in (None, "INR"):
         raise Unavailable(f"{sym} is quoted in {meta['currency']}, not rupees.")
     return {"symbol": meta.get("symbol") or sym, "name": meta.get("longName") or meta.get("shortName") or sym,
@@ -198,6 +200,7 @@ if __name__ == "__main__":  # offline self-check of the parsing; LIVE=1 also ask
     _get = lambda path, params: fake  # noqa: E731
     h = history("X.NS", "1y")
     assert h["close"] == [99.0, 101.0] and len(h["dates"]) == 2 and h["index"] == [99.0, 101.0], h  # fake index = same chart
+    assert h["volume"] == [None, None], "no volume in the answer: none"
     assert h["low52"] == 80.0 and h["price"] == 101.0 and h["dates"][0] == "2023-11-13", h
     assert history("X.NS", "10y", raw=True)["close"] == [100.0, 102.0], "raw: the split-adjusted close, not the dividend-adjusted one"
     ts = lambda t, v: {"meta": {"type": ["annual" + t]}, "annual" + t: [{"asOfDate": "2025-03-31", "reportedValue": {"raw": v * 1e7}}]}  # noqa: E731

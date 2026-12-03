@@ -64,6 +64,28 @@ class Screens(unittest.TestCase):
         self.assertEqual(lrow["history"]["lines"]["revenue"], [x["total_income"] for x in b["hist"]])
         self.assertIsNone(lrow["industry"])
 
+    def test_library_technicals(self):
+        """Each library row carries technicals.summary of the prices saved with that model (None without prices), quickly."""
+        import json
+        import time
+        from backend import technicals
+        series = json.loads((Path(__file__).parent / "fixtures" / "technicals" / "asianpaint.json").read_text())
+        prices = {k: series[k] for k in ("dates", "close", "index", "volume")}
+        parsed = self.client.get("/api/sample").json()
+        base = {k: {"start": v, "end": None} for k, v in parsed["defaults"].items()}
+        doc = {"version": 6, "company": copy.deepcopy(parsed["company"]), "n": 5, "scenarios": {s: copy.deepcopy(base) for s in model.SCENARIOS}}
+        server.save_model(server.ModelDoc.model_validate({**doc, "deals": {"prices": prices}}), self.root)
+        server.save_model(server.ModelDoc.model_validate({**doc, "company": {**doc["company"], "name": "No Prices Ltd"}}), self.root)
+        start = time.perf_counter()
+        rows = {r["company"]: r for r in self.client.get("/api/models").json()}
+        self.assertLess(time.perf_counter() - start, 1.0)
+        got = rows[parsed["company"]["name"]]["technicals"]
+        self.assertEqual(got, json.loads(json.dumps(technicals.summary(prices))))
+        self.assertEqual(got["cross"], {"kind": "death", "on": "2026-10-12"}, "Asian Paints: the 50-day fell below the 200-day")
+        self.assertEqual(got["death_days"], 52)
+        self.assertIsNone(got["golden_days"])
+        self.assertIsNone(rows["No Prices Ltd"]["technicals"])
+
     def test_saved_screens(self):
         self.assertEqual(self.client.get("/api/screens").json(), {"screens": [], "damaged": False})
         s = {"id": "compounders-1", "name": "Compounders", "join": "or", "year": None, "groups": [

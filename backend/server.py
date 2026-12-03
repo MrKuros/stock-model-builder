@@ -41,6 +41,7 @@ from backend import workbook
 from backend import yahoo
 from backend import scores
 from backend import sotp
+from backend import technicals
 from backend import model
 from backend import sources
 from backend import guidance
@@ -336,11 +337,12 @@ class PriceSeries(BaseModel):
     dates: list[Day] = Field(max_length=risk.MAX_ROWS)
     close: list[FiniteFloat] = Field(max_length=risk.MAX_ROWS)
     index: list[FiniteFloat | None] = Field(max_length=risk.MAX_ROWS)
+    volume: list[FiniteFloat | None] | None = Field(None, max_length=risk.MAX_ROWS)  # shares traded a day (Yahoo); a CSV has none
 
     @model_validator(mode="after")
     def _same_length(self):
-        if not (len(self.dates) == len(self.close) == len(self.index)):
-            raise ValueError("dates, close and index must be the same length")
+        if not (len(self.dates) == len(self.close) == len(self.index)) or self.volume is not None and len(self.volume) != len(self.dates):
+            raise ValueError("dates, close, index and volume must be the same length")
         if any(not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) for d in self.dates) or any(c <= 0 for c in self.close):
             raise ValueError("dates must be YYYY-MM-DD and closes positive")
         return self
@@ -2214,6 +2216,7 @@ def project(req: ModelRequest):
                                                            lbo.operating_case(out["base"], model.expand(sc["base"], n)["tax_rate"]),
                                                            out["base"], co["hist"], model.labels(co["dates"])),
             "risk": stock_risk(req, v, d_in),
+            "technicals": technicals.summary(d_in.prices.model_dump()) if d_in.prices else None,
             "quality": None if req.lender else scores.analyse(co["hist"], model.labels(co["dates"]),
                                                               v["price"] * v["shares"] if v["price"] and v["shares"] else None, v["wacc"]),
             "tracking": tracking(req, co, v),
@@ -3879,6 +3882,7 @@ def list_models(root=None):
                         x["key"]: x["gap"] for x in qt["lines"]},
                     # Screens and the sector scorecard: NSE industry and the reported lines they read
                     "industry": (doc.company.source or {}).get("industry"), "history": screen_history(co["hist"], labels),
+                    "technicals": screen_technicals(doc),
                     **cover})
     # ponytail: parses and projects every file per listing; fine for hundreds, add an index file past that
     return sorted(out, key=lambda m: m["saved_at"] or "", reverse=True)
@@ -3895,6 +3899,12 @@ def screen_history(hist, labels):
     lines = {k: [num(h.get(k)) for h in hist] for k in SCREEN_LINES}
     lines["revenue"] = [num(h.get("revenue", h.get("total_income"))) for h in hist]
     return {"years": list(labels), "lines": lines}
+
+
+def screen_technicals(doc):
+    """technicals.summary on the prices saved with the model, for Screens; None without prices."""
+    p = doc.deal_inputs()[0].prices
+    return technicals.summary(p.model_dump()) if p else None
 
 
 def _before(a, b):
