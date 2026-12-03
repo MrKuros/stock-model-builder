@@ -1,4 +1,5 @@
 import CompanyImport from './CompanyImport'
+import { ipoTarget } from './Ipos'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { PageHead, latestOf, slugOf } from './Shell'
 import { navigate, pathOf } from './route'
@@ -281,10 +282,13 @@ function Duplicate({ d, onCancel, onPick }: { d: Dup; onCancel: () => void; onPi
 
 /** /add: by name or symbol (Build model / Watch price), or an Excel export, or the sample. With `first`, the same
  * pieces are the first-run screen on Coverage. */
-export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first }: {
-  models: ModelSummary[] | null; build: BuildApi; onAdd: OnAdd; onWatch: (s: string) => void; watchMsg: ReactNode; first?: boolean
-}) {
-  if (HOSTED) return <CompanyImport onAdd={onAdd} models={models} first={first} />
+type AddProps = { models: ModelSummary[] | null; build: BuildApi; onAdd: OnAdd; onWatch: (s: string) => void; watchMsg: ReactNode; first?: boolean }
+export default function AddPage(p: AddProps) {
+  const ipo = p.first ? null : ipoTarget() // /add?ipo=<SEBI document page>: "Model this IPO" from the IPOs page
+  return HOSTED || ipo ? <CompanyImport key={ipo?.url} onAdd={p.onAdd} models={p.models} first={p.first} ipo={ipo ?? undefined} /> : <LocalAdd {...p} />
+}
+
+function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) {
   const [dup, setDup] = useState<Dup | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<ReactNode>(null)
@@ -382,6 +386,7 @@ export default function AddPage({ models, build, onAdd, onWatch, watchMsg, first
           </label>
           {error && <p className="error" role="alert">{error}</p>}
           {!first && <p className="small">New here? <button type="button" className="link" disabled={!!busy} onClick={openSample}>Open the sample company</button>: a made-up firm with ten clean years.</p>}
+          {!first && <p className="small">Not listed yet? Model an upcoming IPO from its offer document on <a href="/ipos">IPOs</a>.</p>}
         </section>
         {first && <section className="pane sample-card" aria-labelledby="sample-h">
           <h2 id="sample-h">Explore the sample company</h2>

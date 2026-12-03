@@ -8,8 +8,12 @@ import { draftFinancials, mergeAIDraft, statementPages, type FinancialDraft, typ
 import { importFinancialPDF } from './demo-documents'
 import { keepFixes, parseWorkbook, WorkbookReview } from './WorkbookReview'
 import type { WorkbookFixes } from './lib'
+import { offerFacts, onlyPages, type OfferFacts } from './offer-document'
+import type { IpoTarget } from './Ipos'
 
-type InputFile = { id: string; name: string; type: 'pdf' | 'excel'; file?: File; parsed?: Parsed; report?: Report; draft?: FinancialDraft; pages?: string[]; aiDone?: boolean; referenceOnly?: boolean; scanWarning?: string; error?: string }
+const HOSTED = import.meta.env.VITE_DEMO === '1'
+
+type InputFile = { id: string; name: string; type: 'pdf' | 'excel'; file?: File; parsed?: Parsed; report?: Report; draft?: FinancialDraft; pages?: string[]; aiDone?: boolean; referenceOnly?: boolean; scanWarning?: string; error?: string; offer?: OfferFacts }
 const FIELDS: [string, string, string, boolean][] = [
   ['revenue', 'Revenue from operations', 'Income', true], ['other_income', 'Other income', 'Income', true],
   ['dep', 'Depreciation and amortisation', 'Income', true], ['interest', 'Finance costs', 'Income', true],
@@ -44,9 +48,22 @@ function keepHistory(old: Company, now: Company, older: number[], newYears: stri
     source: now.source ? { ...now.source, years: { ...(now.source.years ?? {}), ...Object.fromEntries(oldYears) } } : now.source }
 }
 const numeric = (raw: string) => { const t = raw.trim(); return t === '' ? null : Number(t.replace(/,/g, '').replace(/^[−–]/, '-').replace(/^\((.*)\)$/, '-$1').trim()) }
+/** A PDF's page text read into a draft. An offer document (DRHP, RHP, prospectus) is read from its restated
+ * statements only; its other pages are left out (blank), so page numbers stay the PDF's. */
+function readPages(entry: InputFile, pages: string[], name: string): FinancialDraft {
+  const offer = offerFacts(pages)
+  entry.offer = offer.pages.length ? offer : undefined
+  entry.pages = entry.offer ? onlyPages(pages, offer.pages) : pages
+  entry.draft = draftFinancials(entry.pages, name)
+  entry.referenceOnly = !!entry.draft.unsupportedReason || Object.values(entry.draft.evidence).filter(evidence => evidence.length > 0).length < 3
+  return entry.draft
+}
+const crore = (n: number) => String(Number((n / 1e7).toFixed(6)))
 const sameName = (a: string, b: string) => a.toLowerCase().replace(/\b(?:limited|ltd)\b|[^a-z0-9]/g, '') === b.toLowerCase().replace(/\b(?:limited|ltd)\b|[^a-z0-9]/g, '')
 
-export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; models: ModelSummary[] | null; first?: boolean }) {
+/** Add company from statements: PDFs or Excel exports, read and checked before the company is created. With `ipo`
+ * (from the IPOs page), the IPO's offer document: the local app reads it from SEBI; the hosted site asks for the PDF. */
+export default function CompanyImport({ onAdd, models, first, ipo }: { onAdd: OnAdd; models: ModelSummary[] | null; first?: boolean; ipo?: IpoTarget }) {
   const [files, setFiles] = useState<InputFile[]>([])
   const [sourceId, setSourceId] = useState('')
   const [name, setName] = useState('')
@@ -65,6 +82,21 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
   useEffect(() => () => readingController.current?.abort(), [])
   const [aiOn, setAiOn] = useState(false)
   useEffect(() => { api<{ available: boolean }>('/api/import/ai').then(r => setAiOn(r.available)).catch(() => setAiOn(false)) }, [])
+  // The local app reads the IPO's offer document from SEBI itself (downloaded, read, not kept)
+  useEffect(() => {
+    if (!ipo || HOSTED) return
+    const controller = new AbortController()
+    readingController.current = controller; setReading(true); setBusy(`Downloading ${ipo.name || 'the offer document'}’s offer document from SEBI and reading it…`)
+    api<{ file: string; pages: string[] }>('/api/ipos/document', postJson({ url: ipo.url }, controller.signal)).then(r => {
+      const entry: InputFile = { id: `sebi:${ipo.url}`, name: r.file, type: 'pdf' }
+      readPages(entry, r.pages, r.file)
+      if (!entry.offer) entry.referenceOnly = true
+      setFiles([entry])
+      if (!entry.referenceOnly) chooseSource(entry)
+    }).catch(e => { if (!controller.signal.aborted) setError((e as Error).message) })
+      .finally(() => { readingController.current = null; setReading(false); setBusy('') })
+    return () => controller.abort()
+  }, [ipo?.url]) // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState<string | null>(null)
   // an analyst's workbook read again with the user's fixes; the name typed and the choices made here stay
   const [fixing, setFixing] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
@@ -128,10 +160,12 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
       setMarket({ price: m?.price == null ? '' : String(m.price), shares: m?.shares == null ? '' : String(m.shares), face: m?.face_value == null ? '' : String(m.face_value) })
     } else if (file.draft) {
       const d = file.draft
-      setName(d.name); setDates(d.dates.length >= 2 ? [...d.dates] : ['', ''])
+      setName(file.offer && ipo?.name ? ipo.name : d.name); setDates(d.dates.length >= 2 ? [...d.dates] : ['', ''])
       setRows(d.rows.length >= 2 ? d.rows.map(r => ({ ...r })) : [{}, {}]); setUnit(d.unit ?? '')
       if (d.basis) setBasis(d.basis)
-      setMarket({ price: '', shares: '', face: d.faceValue == null ? '' : String(d.faceValue) })
+      // An IPO: the issue price (or the top of the price band) stands in for the market price; shares after the issue
+      const o = file.offer, price = o?.price ?? o?.band?.[1] ?? (o ? ipo?.band?.[1] : null) ?? null, face = o?.faceValue ?? d.faceValue
+      setMarket({ price: price == null ? '' : String(price), shares: o?.sharesAfter ? crore(o.sharesAfter) : '', face: face == null ? '' : String(face) })
     }
   }
 
@@ -159,23 +193,22 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
             entry.parsed = await parseWorkbook(file, undefined, controller.signal)
           } else {
             const { report, pages, ocrPages: allOCR, lowConfidencePages: allLow, unreadablePages, skippedScanPages } = await importFinancialPDF(file, progress => setBusy(`File ${index + 1} of ${selected.length} · ${file.name} · ${progress}`), controller.signal)
-            entry.report = report; entry.pages = pages; entry.draft = draftFinancials(pages, file.name)
+            entry.report = report; const draft = readPages(entry, pages, file.name)
             // Warn about scan quality only on pages the figures came from; photo pages elsewhere are irrelevant.
-            const used = new Set(Object.values(entry.draft.evidence).flat().map(e => e.page))
+            const used = new Set(Object.values(draft.evidence).flat().map(e => e.page))
             const ocrPages = allOCR.filter(n => used.has(n)), lowConfidencePages = allLow.filter(n => used.has(n))
             const pageList = (list: number[]) => list.length > 12 ? `${list.slice(0, 12).join(', ')} and ${list.length - 12} more` : list.join(', ')
             if (ocrPages.length) entry.scanWarning = lowConfidencePages.length ? `Lower-quality scan recognition on pages ${lowConfidencePages.join(', ')}. Check the extracted digits against the original before using the model.` : 'This statement was read using scan recognition. Check the extracted amounts against the original before using the model.'
-            if (ocrPages.length) entry.draft.warnings.unshift(`Scan recognition used on ${ocrPages.length} page${ocrPages.length === 1 ? '' : 's'}. Compare extracted amounts with the original statement before relying on them.`)
-            if (lowConfidencePages.length) entry.draft.warnings.unshift(`Lower-quality scan recognition on pages ${lowConfidencePages.join(', ')}. Some letters or digits may have been misread; check the source carefully.`)
+            if (ocrPages.length) draft.warnings.unshift(`Scan recognition used on ${ocrPages.length} page${ocrPages.length === 1 ? '' : 's'}. Compare extracted amounts with the original statement before relying on them.`)
+            if (lowConfidencePages.length) draft.warnings.unshift(`Lower-quality scan recognition on pages ${lowConfidencePages.join(', ')}. Some letters or digits may have been misread; check the source carefully.`)
             if (unreadablePages.length) {
-              entry.draft.warnings.unshift(`Page${unreadablePages.length === 1 ? '' : 's'} ${pageList(unreadablePages)} could not be read. Figures on ${unreadablePages.length === 1 ? 'that page' : 'those pages'} are left blank, not zero.`)
+              draft.warnings.unshift(`Page${unreadablePages.length === 1 ? '' : 's'} ${pageList(unreadablePages)} could not be read. Figures on ${unreadablePages.length === 1 ? 'that page' : 'those pages'} are left blank, not zero.`)
               entry.scanWarning = [entry.scanWarning, `Some pages could not be read (${pageList(unreadablePages)}). Check that the financial statement pages are included and legible.`].filter(Boolean).join(' ')
             }
             if (skippedScanPages.length) {
-              entry.draft.warnings.unshift(`The scan reader could not start, so ${skippedScanPages.length} page${skippedScanPages.length === 1 ? '' : 's'} without searchable text (${pageList(skippedScanPages)}) were not read. Figures on them are left blank, not zero.`)
+              draft.warnings.unshift(`The scan reader could not start, so ${skippedScanPages.length} page${skippedScanPages.length === 1 ? '' : 's'} without searchable text (${pageList(skippedScanPages)}) were not read. Figures on them are left blank, not zero.`)
               entry.scanWarning = [entry.scanWarning, 'The scan reader could not start in this browser, so scanned pages were skipped. Reload and add the file again, or use a current browser.'].filter(Boolean).join(' ')
             }
-            entry.referenceOnly = !!entry.draft.unsupportedReason || Object.values(entry.draft.evidence).filter(evidence => evidence.length > 0).length < 3
           }
         } catch (e) { if (controller.signal.aborted) break; const message = (e as Error).message; entry.error = /invalid pdf|pdf structure|missing pdf/i.test(message) ? 'This PDF could not be read. Choose a different PDF or use an Excel financials export.' : /password/i.test(message) ? 'This PDF is password protected. Save an unlocked copy and upload it again.' : message }
         if (controller.signal.aborted) break
@@ -240,7 +273,8 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
         parsed.company.source.import_evidence = { file: source.name, report: source.report?.id ?? null, fields }
       }
       const year = `FY${new Date(dates[dates.length - 1]).getUTCFullYear()}`
-      const reports = readyFiles.filter(f => f.report).map(f => ({ ...f.report!, year: f.draft?.dates.length ? `FY${new Date(f.draft.dates[f.draft.dates.length - 1]).getUTCFullYear()}` : year }))
+      // the browser's copy of an uploaded PDF belongs to the hosted site's browser library; the local app keeps its own
+      const reports = readyFiles.filter(f => HOSTED && f.report).map(f => ({ ...f.report!, year: f.draft?.dates.length ? `FY${new Date(f.draft.dates[f.draft.dates.length - 1]).getUTCFullYear()}` : year }))
       if (duplicate && mode === 'update') {
         const old = await api<Opened>(`/api/models/${duplicate.id}`)
         if (!old.doc) throw new Error('The saved company could not be reopened. Return to Coverage and try again.')
@@ -298,6 +332,9 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
     <section id="upload" className="import-upload" aria-labelledby="import-h">
       <h2 id="import-h">Upload statements</h2>
       <ol className="import-progress" aria-label="Import progress"><li className={!source ? 'current' : 'complete'}>Add files</li><li className={source ? 'current' : ''}>Check import</li><li>Open company</li></ol>
+      {ipo && <Notice title={`Modelling an IPO${ipo.name ? `: ${ipo.name}` : ''}`}>{HOSTED
+        ? <>Open <a href={ipo.url} target="_blank" rel="noopener noreferrer">SEBI’s page for its offer document</a> (a new window), download the PDF, and add it here. We find the restated financial statements in it and read them; nothing is sent anywhere.</>
+        : <>The offer document is read straight from <a href={ipo.url} target="_blank" rel="noopener noreferrer">SEBI’s page</a>: we find its restated financial statements and read them. You can also add the PDF yourself.</>}</Notice>}
       <label className={`drop ${files.length ? 'compact' : ''}${over ? ' is-over' : ''}`} aria-busy={!!busy} onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); void readFiles([...e.dataTransfer.files]) }}>
         <input ref={input} type="file" multiple accept=".pdf,.xlsx,.xlsm,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr" disabled={!!busy} onChange={e => { void readFiles([...e.target.files ?? []]); e.target.value = '' }} />
         <strong>{reading ? 'Reading your files…' : busy || (files.length ? 'Add more PDF or Excel files' : 'Drop PDF or Excel files here')}</strong>{!busy && <span>or <u className="btn">Choose files</u></span>}
@@ -305,7 +342,7 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
       <p className="small muted">Annual statement PDFs (scans too, up to 60 MB) or an Excel workbook, a financials export or your own model with the statements laid out by year (up to 4 MB). Add both if you have them; we read the figures and ask only about what needs attention.</p>
       {reading && <div className="import-reading"><div role="status" aria-live="polite"><b>Reading your statements</b><p>{busy}</p><span className="small muted">Scanned pages take longer. Keep this tab open while the text is recognised.</span></div><button type="button" onClick={() => { readingController.current?.abort(); setBusy('Stopping…') }} disabled={readingController.current?.signal.aborted}>Cancel reading</button></div>}
       {notice && <p className="small muted" role="status">{notice}</p>}
-      {files.length > 0 && <ul className="import-files">{files.map(f => <li key={f.id} className={f.error ? 'failed' : ''} role={f.error ? 'alert' : undefined}><div><b>{f.name}</b><span className="small">{f.error ?? (f.parsed ? `${f.parsed.years.length} years of financials loaded` : `${f.report?.pages ?? 0} pages read · ${f.referenceOnly ? 'reference document — no supported model extracted' : 'financial figures identified'}`)}</span></div><button className="link small" disabled={!!busy} onClick={() => { const next = files.filter(x => x.id !== f.id); setFiles(next); if (sourceId === f.id) { const alternative = next.find(x => !x.error && !x.referenceOnly); if (alternative) chooseSource(alternative); else { setSourceId(''); setError(null) } } }}>Remove</button></li>)}</ul>}
+      {files.length > 0 && <ul className="import-files">{files.map(f => <li key={f.id} className={f.error ? 'failed' : ''} role={f.error ? 'alert' : undefined}><div><b>{f.name}</b><span className="small">{f.error ?? (f.parsed ? `${f.parsed.years.length} years of financials loaded` : `${f.report?.pages ?? f.pages?.length ?? 0} pages read · ${f.referenceOnly ? 'reference document — no supported model extracted' : 'financial figures identified'}`)}</span></div><button className="link small" disabled={!!busy} onClick={() => { const next = files.filter(x => x.id !== f.id); setFiles(next); if (sourceId === f.id) { const alternative = next.find(x => !x.error && !x.referenceOnly); if (alternative) chooseSource(alternative); else { setSourceId(''); setError(null) } } }}>Remove</button></li>)}</ul>}
     </section>
     {cards && <section className="import-upload sample-card" aria-labelledby="sample-h">
       <h2 id="sample-h">Explore the sample company</h2>
@@ -332,10 +369,11 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
       <fieldset className="import-basis" disabled={!!busy}><legend>Reporting basis</legend>{(['consolidated', 'standalone'] as ReportingBasis[]).map(b => <label key={b} className={basisConfirmed && basis === b ? 'selected' : ''}><input type="radio" name="reporting-basis" value={b} checked={basisConfirmed && basis === b} onChange={() => { const matching = financialFiles.find(f => (f.draft?.basis ?? f.parsed?.company.source?.basis) === b); if (isPDF && matching && matching.id !== sourceId) chooseSource(matching); setBasis(b); setBasisConfirmed(true); setError(null) }} /><span><b>{b === 'consolidated' ? 'Consolidated' : 'Standalone'}</b><span>{b === 'consolidated' ? 'Group, including subsidiaries. Usual choice for group analysis.' : 'The company on its own. Use for the current bank / NBFC template.'}</span></span></label>)}</fieldset>
       {!basisConfirmed && <Notice title="Which basis is this statement?">The statement title says consolidated or standalone; we couldn’t tell from the file. Choose it above.</Notice>}
       {differentBasis && <Notice kind="error" alert>This source contains {detectedBasis} figures. Select {detectedBasis}, or choose a source with {basis} figures.</Notice>}
+      {source.offer && <OfferNote offer={source.offer} years={dates.length} price={numeric(market.price)} onShares={shares => { setMarket(m => ({ ...m, shares })); setError(null) }} />}
       <fieldset className="import-market" disabled={!!busy}>
         <legend>Market inputs</legend>
-        <div className="import-market-f">{([['price', 'Market price (CMP), recommended', 'Rs', 'Needed for upside, reverse DCF and multiples. You can add it later.'],
-          ['shares', 'Shares outstanding', 'crore', isPDF ? 'Blank: estimated from share capital ÷ face value; check it against the reported count.' : 'From the export; correct it if needed.'],
+        <div className="import-market-f">{([['price', source.offer ? 'Issue price (stands in for CMP)' : 'Market price (CMP), recommended', 'Rs', source.offer ? 'The issue price, or the top of the price band, so upside and multiples compare with what you would pay in the IPO.' : 'Needed for upside, reverse DCF and multiples. You can add it later.'],
+          ['shares', source.offer ? 'Shares after the issue' : 'Shares outstanding', 'crore', source.offer ? 'From the Capital Structure chapter when printed; see above when it is not.' : isPDF ? 'Blank: estimated from share capital ÷ face value; check it against the reported count.' : 'From the export; correct it if needed.'],
           ['face', 'Face value per share', 'Rs', 'Printed in the share capital note.']] as const).map(([key, label, u, hint]) => <div className="field" key={key}>
             <label className="field-l" htmlFor={`im-${key}`}>{label}</label>
             <span className="field-box">{u === 'Rs' && <span className="field-u pre" aria-hidden="true">Rs</span>}
@@ -343,7 +381,7 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
                 onChange={e => { setMarket(m => ({ ...m, [key]: e.target.value })); setError(null) }} />
               {u === 'crore' && <span className="field-u" aria-hidden="true">cr</span>}</span>
             <span className="field-hint" id={`im-${key}-h`}>{hint}</span></div>)}</div>
-        {isPDF && unit && Number(market.face) > 0 && (rows.at(-1)?.share_cap ?? 0) > 0 && <button type="button" className="link small" onClick={() => { setMarket(m => ({ ...m, shares: String(Number(((rows.at(-1)!.share_cap! * FACTORS[unit]) / Number(m.face)).toFixed(6))) })); setError(null) }}>Calculate shares from share capital ÷ face value</button>}
+        {isPDF && !source.offer && unit && Number(market.face) > 0 && (rows.at(-1)?.share_cap ?? 0) > 0 && <button type="button" className="link small" onClick={() => { setMarket(m => ({ ...m, shares: String(Number(((rows.at(-1)!.share_cap! * FACTORS[unit]) / Number(m.face)).toFixed(6))) })); setError(null) }}>Calculate shares from share capital ÷ face value</button>}
       </fieldset>
       {isPDF ? <>
         {source.scanWarning && <Notice kind="warn">{source.scanWarning}</Notice>}
@@ -364,4 +402,32 @@ export default function CompanyImport({ onAdd, models, first }: { onAdd: OnAdd; 
     {!source && errorNote}
     {!source && !cards && <p className="import-sample">Just exploring? <button type="button" className="link" disabled={!!busy} onClick={openSample}>Open the sample</button>: ten years of fictional financials.</p>}
   </div>
+}
+
+const KIND = { DRHP: 'draft red herring prospectus (DRHP)', RHP: 'red herring prospectus (RHP)', Prospectus: 'prospectus' } as const
+const count = (n: number) => Math.round(n).toLocaleString('en-IN')
+
+/** What an offer document gave the import: where the restated statements are, the issue price and the share count
+ * after the issue (or how to estimate it while the RHP leaves it blank). */
+function OfferNote({ offer, years, price, onShares }: { offer: OfferFacts; years: number; price: number | null; onShares: (crore: string) => void }) {
+  const doc = offer.kind ? KIND[offer.kind] : 'offer document'
+  const newShares = offer.freshIssue != null && price && price > 0 ? offer.freshIssue / price : null
+  return <section className="import-offer" aria-labelledby="offer-h">
+    <h3 id="offer-h">Read from the {doc}</h3>
+    <p className="small">Its restated financial statements (pages {offer.pages[0]}–{offer.pages[offer.pages.length - 1]}) give {years} financial years.
+      The part-year (stub) period printed beside them is left out: the model works in full years.</p>
+    <dl>
+      <dt>Issue price</dt>
+      <dd>{offer.price ? `Rs ${offer.price} a share, fixed in the prospectus.` : offer.band ? `Price band Rs ${offer.band[0]} to Rs ${offer.band[1]}: the top of the band is used.`
+        : 'Not printed yet: an RHP leaves it blank until the price band is announced. Enter the top of the price band below.'}</dd>
+      <dt>Shares after the issue</dt>
+      <dd>{offer.sharesAfter ? `${count(offer.sharesAfter)} (Capital Structure chapter).` : <>
+        Not printed yet{offer.sharesBefore ? `; ${count(offer.sharesBefore)} before the issue` : ''}.{' '}
+        {offer.sharesBefore && newShares ? <button type="button" className="link" onClick={() => onShares(crore(offer.sharesBefore! + newShares))}>
+          Estimate: {count(offer.sharesBefore)} + new shares (fresh issue of up to Rs {count(offer.freshIssue! / 1e7)} crore ÷ the price) = {count(offer.sharesBefore + newShares)}</button>
+          : offer.sharesBefore && offer.freshIssue != null ? 'Enter the issue price to estimate the new shares from the fresh issue.'
+          : offer.sharesBefore ? <button type="button" className="link" onClick={() => onShares(crore(offer.sharesBefore!))}>Use {count(offer.sharesBefore)}: right when the issue only sells existing shares (an offer for sale)</button>
+          : 'Enter it from the Capital Structure chapter.'}</>}</dd>
+    </dl>
+  </section>
 }
