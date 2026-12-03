@@ -147,6 +147,8 @@ class Workbooks(unittest.TestCase):
         sheet(wb.active, "Statement of Profit and Loss of Test Industries Ltd (Rs crore)", YEARS_AE, PL)
         sheet(wb.create_sheet("Balance Sheet"), "Balance Sheet", YEARS_AE, BS)
         self.assertEqual(read(wb, name="test-model-v3")["name"], "Test Industries Ltd")
+        wb.active["A1"] = "Finance >>Profit & Loss IND (Consolidated)>>Test Industries Ltd(Curr. in Cr)"
+        self.assertEqual(read(wb, name="test-model-v3")["name"], "Test Industries Ltd")
 
     def test_a_missing_usual_line_is_said(self):
         wb = openpyxl.Workbook()

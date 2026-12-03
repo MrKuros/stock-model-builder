@@ -448,11 +448,12 @@ def read(wb, name=None, today=None):
 
 def _named(wb):
     """The company as a title cell names it ("Statement of Profit and Loss of ITC Ltd", "Historical financials —
-    Infosys Ltd"): the words before "Ltd" / "Limited", from the top rows of each sheet."""
+    Infosys Ltd", a data terminal's "Finance >>Balance Sheet IND (Consolidated)>>Hindustan Unilever Ltd(Curr. in )"):
+    the words before "Ltd" / "Limited", from the top rows of each sheet."""
     for ws in wb.worksheets:
         for r in ws.iter_rows(max_row=6, max_col=12, values_only=True):
             for v in r:
-                m = isinstance(v, str) and re.search(r"(?:^|\bof |\bfor |[—–:\-] )\s*([A-Z][A-Za-z0-9&.'\- ]{1,60}?\s(?:Ltd|LTD|Limited|LIMITED))\b\.?", v.strip())
+                m = isinstance(v, str) and re.search(r"(?:^|\bof |\bfor |[—–:\-] |>)\s*([A-Z][A-Za-z0-9&.'\- ]{1,60}?\s(?:Ltd|LTD|Limited|LIMITED))\b\.?", v.strip())
                 if m and not re.search(r"(?i)screener|financials?\b", m.group(1)):
                     return " ".join(re.sub(r"(?i)^.*\b(of|for)\s+", "", m.group(1)).split())  # "... Loss of ITC Ltd"
     return None
