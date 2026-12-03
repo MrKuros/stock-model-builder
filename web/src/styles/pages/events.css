@@ -14,3 +14,8 @@
 .ev-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; }
 .ev-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 24px; padding: 14px 18px; margin: 10px 0 18px; }
 #insider h3 { margin: 22px 0 8px; font: 600 15px var(--ui); }
+/* Credit ratings (Ratings.tsx): on Events & disclosures, and the check on Risks. */
+.cr-signals { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.ev-table tr.cr-lit th, .ev-table tr.cr-lit td { background: var(--flag-soft); }
+.cr-unread { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; font-size: 13px; }
+.risk-card.cr-card { grid-template-columns: minmax(0, 1fr); }

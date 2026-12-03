@@ -3,6 +3,8 @@ import { AiOffNote, Explain, FlagExplain, useAi } from './Sources'
 import type { Upgrade } from './Model'
 import { More, Next, PageHead, Sev } from './Shell'
 import { useHref } from './route'
+import { nseSymbol } from './Events'
+import { RatingCheck } from './Ratings'
 import { T } from './Term'
 import { GovernanceRules } from './Governance'
 import {
@@ -216,6 +218,8 @@ export default function RisksPage({ parsed, doc, setDoc, upgrades, onApply, onKe
         {signs.length ? <ol className="risk-cards">{signs.map(card)}</ol>
           : <p className="empty-state">No red flags: no reported year crosses a threshold.</p>}
       </section>
+
+      <RatingCheck symbol={nseSymbol(doc)} name={company.name} />
 
       {waiting.length > 0 && <section className="blk" id="waiting" tabIndex={-1} aria-labelledby="waiting-h">
         <h2 id="waiting-h">Not tested <span className="cnt">{waiting.length}</span></h2>

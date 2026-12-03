@@ -170,12 +170,29 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
         {error ? <span className="bad">{error} </span> : searching ? 'Looking on NSE… ' : text.length >= 2 && none && !saved.length ? `NSE has no listed share called “${text}”. Check the spelling or try the symbol. ` : null}
         Use <kbd>↑</kbd> <kbd>↓</kbd> to pick, <kbd>Enter</kbd> to build, <kbd>W</kbd> to watch. Banks and NBFCs build on the lender template; insurers aren’t supported, and the app says so as soon as you pick one.
       </p>
+      {text.length >= 2 && asked === text && !hits.length && !saved.length && <Unlisted />}
       <dl className="add-what">
         <div><dt>Build model</dt><dd>Filings, CMP, documents, three-statement model, DCF and forensic checks. About a minute.</dd></div>
         <div><dt>Watch price</dt><dd>CMP only, on the watchlist. Build the model later in one click.</dd></div>
       </dl>
     </div>
   )
+}
+
+// the agencies' own pages for finding a company's ratings and their reasons; linked only, nothing is read from them
+const AGENCY_SEARCH: [string, string][] = [
+  ['CRISIL', 'https://www.crisilratings.com/en/home/our-business/ratings/rating-rationale.html'],
+  ['ICRA', 'https://www.icra.in/Rating/AllRatingRationales'], ['CARE', 'https://www.careratings.com/find-ratings'],
+  ['India Ratings', 'https://www.indiaratings.co.in/'], ['Acuite', 'https://www.acuite.in/CreditRatings'],
+]
+
+/** No listed company by that name: an unlisted one is added from its statements, and its credit ratings are on the
+ * rating agencies' sites. */
+function Unlisted() {
+  return <p className="small add-unlisted" role="note"><b>Not a listed company?</b> Add it from its financial statements: <a href="#upload">upload
+    them as an Excel export</a>, then attach its annual report PDF on its Documents page. Its credit ratings, with each agency’s reasons (the
+    rating rationale), are on the agencies’ own sites: {AGENCY_SEARCH.map(([n, u], i) => <span key={n}>{i ? ', ' : ''}<a href={u} target="_blank"
+    rel="noopener noreferrer">{n}</a></span>)}.</p>
 }
 
 /** The progress of adding a company: named steps, a timer, Stop, and what to do when something fails. */

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, money, postJson, type ModelSummary } from './lib'
 import { Notice } from './ui/Notice'
 
-interface Filing { company: string; symbol: string | null; code?: string | null; subject: string; text: string; link: string; published: string | null; exchange: 'NSE' | 'BSE' }
+interface Filing { company: string; symbol: string | null; code?: string | null; subject: string; text: string; link: string; published: string | null; exchange: 'NSE' | 'BSE'; rating?: boolean }
 interface Deal { kind: 'bulk' | 'block'; date: string | null; symbol: string; company: string; client: string; side: string; quantity: number; price: number; value_cr: number }
 interface News { source: 'SEBI' | 'RBI'; title: string; link: string; published: string | null }
 interface Today { announcements: Filing[]; deals: Deal[]; regulators: News[]; problems: string[]; links: { deals_history: string; nse_feed: string; bse_feed: string } }
@@ -34,14 +34,14 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
         <button type="button" className="link small" disabled={busy} onClick={load}>{busy ? 'Checking…' : 'Check again'}</button>
       </div>
       <p className="small muted">From what NSE and BSE publish: their latest announcements and NSE’s bulk and block deals of the last session.
-        Each links to the original filing.</p>
+        Credit-rating filings come first. Each links to the original filing.</p>
       {error && <Notice kind="error">{error}</Notice>}
       {t?.problems.length ? <p className="small muted">Not available just now: {t.problems.join(' ')}</p> : null}
       {quiet && <p className="small">No new filings or large deals in your {companies.length} compan{companies.length === 1 ? 'y' : 'ies'} in the exchanges’ latest feeds.</p>}
       {t && t.announcements.length > 0 && <div className="today-block">
         <h3>Filings <span className="small muted">{t.announcements.length}</span></h3>
         <ul className="today-list">{t.announcements.slice(0, 20).map((a, i) => <li key={i}>
-          <span className="today-meta"><span className="tag">{a.exchange}</span>{when(a.published)}</span>
+          <span className="today-meta"><span className="tag">{a.exchange}</span>{a.rating && <span className="tag flag" title="A credit-rating filing">Rating</span>}{when(a.published)}</span>
           <span><b>{a.company}</b>{a.subject ? ` · ${a.subject}` : ''}<span className="small muted today-text">{a.text}</span></span>
           {a.link && <a className="small" href={a.link} target="_blank" rel="noopener noreferrer">Filing</a>}
         </li>)}</ul>

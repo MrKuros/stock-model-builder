@@ -258,8 +258,8 @@ def _page_kinds(pages, name=None):
         names = [events._norm(x) for x in COMPANY.findall(head)]
         other = bool(want and names and not any(x and (x in want or want in x) for x in names))
         if SCALE_PAGE.search(text):
-            pass
-        elif not seen and not agency:
+            continue  # what each symbol means: not a rating (and it doesn't end the company's letter)
+        if not seen and not agency:
             plan.append((n, False))
         elif any(len(x.strip()) <= 60 and DATED.search(x) for x in head.splitlines()[:4]) and not other:
             plan.append((n, True))

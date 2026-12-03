@@ -5,6 +5,7 @@ import { EmptyState } from './ui/EmptyState'
 import { Notice } from './ui/Notice'
 import { useHref } from './route'
 import { dealsOf } from './Deals'
+import { CreditRatings } from './Ratings'
 import {
   api, clock, dec2, postJson, rs,
   type ActionItem, type CompanyEvents, type EventList, type HoldingChange, type ModelDoc, type Parsed,
@@ -91,7 +92,7 @@ export function EventsPage({ parsed, doc }: { parsed: Parsed; doc: ModelDoc }) {
 
   return <>
     <PageHead page="events" loading={busy}
-      purpose={<>Corporate actions, board meetings, announcements and insider trades filed with NSE for {parsed.company.name}, each with its filing.</>}
+      purpose={<>Corporate actions, board meetings, announcements, credit ratings and insider trades filed with NSE for {parsed.company.name}, each with its filing.</>}
       answer={error ? <>{error}</> : data ? <Answer data={data} /> : !sym ? <>No NSE symbol yet: type it below.</> : null} />
     {form}
     {!sym && <EmptyState title="Type the company’s NSE symbol to read its filings.">
@@ -102,6 +103,7 @@ export function EventsPage({ parsed, doc }: { parsed: Parsed; doc: ModelDoc }) {
       <Actions list={data.actions} />
       <Meetings list={data.meetings} />
       <Announcements list={data.announcements} since={data.since} />
+      <CreditRatings symbol={data.symbol} name={parsed.company.name} />
       <Insider data={data} />
       {data.site_api ? <p className="small muted">Source: NSE’s corporate filings for {data.symbol}{data.actions.at ? `, read ${clock(data.actions.at)}` : ''}.
         Lists are kept for six hours; when NSE doesn’t answer, the last copy read is shown.</p>
