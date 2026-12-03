@@ -16,10 +16,14 @@ Sources, and why each may be shown here:
   Read from the home page's "Current Rates" box (today's repo rate, and the yields of the government bonds RBI lists:
   the one closest to ten years from maturity is the 10-year), and from the Handbook of Statistics on the Indian
   Economy (once a year): the table of policy rates (every repo rate change since 2008) and the table of month-end
-  yields by years to maturity (about three years of the 10-year yield). RBI's terms ask for permission before
-  linking to its inner pages, so RBI figures are cited by publication and table, not linked.
+  yields by years to maturity. Each edition prints about three years of the 10-year yield, so earlier editions are
+  read too (the page's year picker, a plain form post) until the history reaches ten years; an edition never
+  changes, so each is fetched once and kept. RBI's terms ask for permission before linking to its inner pages, so
+  RBI figures are cited by publication and table, not linked.
 
-Left out: FBIL's 10-year par yield (FBIL's site is an app behind a CAPTCHA and its benchmarks are licensed), CCIL's
+Left out: FBIL's 10-year par yield (FBIL's site is an app behind a CAPTCHA and its benchmarks are licensed; RBI's
+Weekly Statistical Supplement prints it weekly, but RBI's permission to reproduce doesn't cover figures marked as a
+third party's, so the months between the latest handbook and today stay empty), CCIL's
 yield files (its terms limit reuse), RBI's DBIE database (an app's private interface), and the MoSPI API's item and
 state detail (not needed here)."""
 import calendar
@@ -228,7 +232,7 @@ def handbook_tables(data):
     yields table, found by title (their numbers change from one edition to the next), and "edition" ("2025-26").
     Missing ones are left out."""
     t = data.decode("utf-8", "replace") if isinstance(data, bytes) else data
-    ed = re.search(r"Handbook of Statistics on the Indian Economy,? (\d{4}-\d{2})", t)
+    ed = re.search(r"Handbook of Statistics on (?:the )?Indian Economy,?\s+(\d{4}-\d{2})", t)
     out = {"edition": ed.group(1)} if ed else {}
     for m in re.finditer(r"href=['\"]?(PublicationsView\.aspx\?id=\d+)['\"]?\s*>\s*Table \d+\s*:\s*([^<]+)<", t):
         title = m.group(2)
@@ -237,6 +241,17 @@ def handbook_tables(data):
         elif re.match(r"Month-end Yield of SGL Transactions in Government Dated Securities", title, re.I):
             out.setdefault("yields", f"{RBI}/Scripts/{m.group(1)}")
     return out
+
+
+def year_form(data, year):
+    """The handbook page's own form, set to show the edition published in `year`: what its year list posts when a
+    year is clicked (the page's hidden fields, the year and its hidden "btn" button). None if the page has no year."""
+    form = {}
+    for tag in re.findall(r"<input\b[^>]*>", data.decode("utf-8", "replace") if isinstance(data, bytes) else data):
+        a = dict(re.findall(r'(\w+)="([^"]*)"', tag))
+        if a.get("name") and (a.get("type") == "hidden" or a.get("id") == "btn"):
+            form[html.unescape(a["name"])] = html.unescape(a.get("value", ""))
+    return {**form, "hdnYear": str(year)} if "hdnYear" in form else None
 
 
 def _title(data):
@@ -304,9 +319,9 @@ def ten_year(data, maturity="10"):
 
 # ---------- fetching ----------
 
-def _get(c, url, age, problems, check=None):
+def _get(c, url, age, problems, check=None, form=None):
     try:
-        return c.get(url, max_age=age, check=check)[0]
+        return c.get(url, max_age=age, check=check, form=form)[0]
     except sources.Offline as e:
         problems.append(str(e))
         return None
@@ -333,6 +348,28 @@ def fetch_mospi(c):
             continue
         out.append(series(key, pts, WHAT[key], "MoSPI", link=PORTAL.format(product), bases=bases))
     return out, problems
+
+
+def older_editions(c, book, newest, start, problems):
+    """Earlier handbook editions' 10-year month ends, newest first, back to `start`: [(edition, points)]. An edition
+    prints about three years, so the next one asked for is the one published in the year the history now starts
+    (the 2022-23 edition came out in 2023). Editions never change: each is fetched once and kept for good."""
+    out, ed, first, failed = [], handbook_tables(book).get("edition"), newest[0]["date"], []
+    for _ in range(6):  # ponytail: six editions at most, about eighteen years
+        form = year_form(book, int(first[:4]))
+        if first <= start or not ed or not form:
+            break
+        listing = _get(c, HANDBOOK, None, failed, lambda b, ed=ed: (handbook_tables(b).get("edition") or ed) < ed, form)
+        url = handbook_tables(listing).get("yields") if listing else None
+        page = _get(c, url, None, failed, lambda b: b"Table" in b) if url else None
+        pts = ten_year(page) if page else []
+        if not pts or pts[0]["date"] >= first:  # nothing older: stop rather than ask again
+            break
+        ed, first = handbook_tables(listing)["edition"], pts[0]["date"]
+        out.append((ed, pts))
+    if failed:
+        problems.append(f"RBI's older Handbook editions couldn't all be read just now, so the 10-year yield goes back only to {_label(first, 'monthly')}.")
+    return out
 
 
 def fetch_rbi(c, today=None):
@@ -368,6 +405,9 @@ def fetch_rbi(c, today=None):
         problems.append("RBI's repo rate couldn't be read just now.")
 
     pts = ten_year(got["yields"]) if got.get("yields") else []
+    older = older_editions(c, book, pts, date(today.year - YEARS, today.month, 1).isoformat(), problems) if pts else []
+    if older:  # a later edition wins where two overlap (it may revise the last decimal)
+        pts = splice([(e, {date.fromisoformat(p["date"]): p["value"] for p in ps}) for e, ps in [(edition, pts)] + older])[0]
     g = now["gsec"]
     if g and (not pts or g["date"] > pts[-1]["date"]):
         pts.append({"date": g["date"], "value": g["yield"]})
@@ -375,7 +415,8 @@ def fetch_rbi(c, today=None):
         d = date.fromisoformat(pts[-1]["date"])
         latest = {**pts[-1], "period": f"{d.day} {calendar.month_abbr[d.month]} {d.year}"}
         parts = ([f"RBI home page, Current Rates: {g['bond']}, the government bond closest to ten years from maturity"] if g else []) + \
-                ([f"month ends from {cite.format(_title(got['yields']))} (10 years to maturity)"] if got.get("yields") else [])
+                ([f"month ends from {cite.format(_title(got['yields']))} (10 years to maturity)"
+                  + (f", and the same table in the {', '.join(e for e, _ in older)} editions" if older else "")] if got.get("yields") else [])
         out.append(series("gsec10", pts, "Yield on a 10-year Government of India bond", "RBI", cite="; ".join(parts), latest=latest))
     else:
         problems.append("RBI's 10-year government bond yield couldn't be read just now.")

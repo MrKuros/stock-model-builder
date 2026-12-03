@@ -1,7 +1,8 @@
 """Economy (economy.py) on trimmed real answers kept as fixtures (tests/fixtures/economy): MoSPI's open API for CPI,
 WPI, IIP and quarterly GDP, each in its current and previous base year; RBI's home page rates box; and two editions
-of RBI's Handbook (2025-26 and 2024-25) for the policy rates and month-end yields tables. The rules, the splice of
-base years, the whole fetch over a stand-in client, and both endpoints. Run: .venv/bin/python -m tests.test_economy"""
+of RBI's Handbook (2025-26 and 2024-25) for the policy rates and month-end yields tables, and the 2022-23, 2019-20
+and 2016-17 editions' lists and yields tables (rows 9 to 11 years only) for the longer 10-year history. The rules, the
+splice of base years and editions, the whole fetch over a stand-in client, and both endpoints. Run: .venv/bin/python -m tests.test_economy"""
 import json
 import unittest
 from datetime import date
@@ -19,6 +20,7 @@ FIX = Path(__file__).parent / "fixtures" / "economy"
 TODAY = date(2026, 12, 3)
 RATES = "https://www.rbi.org.in/Scripts/PublicationsView.aspx?id=23865"
 YIELDS = "https://www.rbi.org.in/Scripts/PublicationsView.aspx?id=24003"
+OLDER = {"2023": 21986, "2020": 19912, "2017": 17962}  # the year an edition came out: its yields table's page
 
 
 def fix(name):
@@ -46,13 +48,21 @@ class FakeSites:
             for base, q in queries:
                 self.pages[e.MOSPI + q] = f"mospi_{key}_{base}.json"
 
-    def get(self, url, *a, check=None, **k):
+        for y, n in OLDER.items():
+            self.pages[(e.HANDBOOK, y)] = f"rbi_handbook_{y}.html"
+            self.pages[f"{e.RBI}/Scripts/PublicationsView.aspx?id={n}"] = f"rbi_yields_{y}.html"
+
+    def get(self, url, *a, check=None, form=None, **k):
         self.urls.append(url)
         assert sources.allowed(url, e.HOSTS), url
         if any(r in url for r in self.refuse):
             raise sources.Offline("MoSPI and RBI didn’t answer in time. Try again in a minute.")
+        if form:  # the handbook's year list posts its form; a year it can't show gives the latest edition, as RBI's page does
+            assert form["__VIEWSTATE"] and "UsrFontCntr$btn" in form, form
+            url = (url, form["hdnYear"]) if (url, form["hdnYear"]) in self.pages else url
         data = fix(self.pages[url])
-        assert check is None or check(data), url
+        if check is not None and not check(data):
+            raise sources.Offline("MoSPI and RBI sent a page instead of data (it may be blocking automated requests). Try again in a minute.")
         return data, 60.0
 
 
@@ -128,6 +138,24 @@ class RBI(unittest.TestCase):
         self.assertGreater(len(a.keys() & b.keys()), 20)
         self.assertNotEqual(e.ten_year(fix("rbi_yields_2026.html"), "9")[-1]["value"], new[-1]["value"], "row 10, not 9")
 
+    def test_older_editions(self):
+        """2022-23, 2019-20 and 2016-17 print the table as 180, 179 and 187 ("Month-End" in the oldest), the edition
+        with or without "the" and a comma; each holds three years and the next year's first four months."""
+        for y, n in OLDER.items():
+            t = e.handbook_tables(fix(f"rbi_handbook_{y}.html"))
+            self.assertEqual(t["edition"], f"{int(y) - 1}-{y[2:]}")
+            self.assertEqual(t["yields"], f"{e.RBI}/Scripts/PublicationsView.aspx?id={n}")
+            pts = e.ten_year(fix(f"rbi_yields_{y}.html"))
+            self.assertEqual((pts[0]["date"], pts[-1]["date"], len(pts)), (f"{int(y) - 3}-04-30", f"{y}-07-31", 40))
+        self.assertEqual(e.ten_year(fix("rbi_yields_2017.html"))[0]["value"], 8.8902)
+
+    def test_year_form(self):
+        f = e.year_form(fix("rbi_handbook.html"), 2023)
+        self.assertEqual(f["hdnYear"], "2023")
+        self.assertEqual(f["UsrFontCntr$btn"], "")
+        self.assertTrue(f["__VIEWSTATE"].startswith("/wEP") and f["__EVENTVALIDATION"])
+        self.assertIsNone(e.year_form("<p>no form</p>", 2023))
+
     def test_month_ends(self):
         pts = e.month_ends([(date(2025, 6, 6), 5.5), (date(2025, 12, 5), 5.25)], date(2026, 1, 15))
         self.assertEqual([p["value"] for p in pts], [5.5] * 6 + [5.25], "June to November, then December")
@@ -156,7 +184,30 @@ class Fetch(unittest.TestCase):
         for x in r["series"]:
             self.assertTrue(x["points"] and x["points"][0]["date"] >= "2016", x["key"])
             self.assertTrue(x["meaning"] and x["name"] and x["source"] in ("MoSPI", "RBI"))
-        self.assertEqual(len(c.urls), 12, "eight MoSPI calls, four RBI pages")
+        self.assertEqual(len(c.urls), 18, "eight MoSPI calls, four RBI pages, three older editions' lists and tables")
+        g = s["gsec10"]["points"]
+        self.assertEqual((g[0]["date"], g[-1]["date"]), ("2016-12-31", "2026-12-01"), "ten years back from today's yield")
+        months = [p["date"][:7] for p in g[:-1]]
+        self.assertEqual(len(months), len(set(months)), "no month twice where editions overlap")
+        self.assertEqual(len(months), 115, "every month from Dec 2016 to Jun 2026")
+        self.assertEqual(next(p for p in g if p["date"] == "2023-07-31")["value"], 7.1984)
+        self.assertIn("2022-23, 2019-20, 2016-17 editions", s["gsec10"]["cite"])
+
+    def test_older_editions_fail_softly(self):
+        r = e.fetch(FakeSites(refuse=[f"{e.RBI}/Scripts/PublicationsView.aspx?id=19912"]), TODAY)
+        g = {x["key"]: x for x in r["series"]}["gsec10"]["points"]
+        self.assertEqual(g[0]["date"], "2020-04-30", "the 2022-23 edition read; the 2019-20 one refused")
+        self.assertEqual(r["problems"], ["RBI's older Handbook editions couldn't all be read just now, so the 10-year yield goes back only to Apr 2020."])
+
+    def test_a_stale_form_shows_the_latest_edition(self):
+        """When RBI's page ignores the posted year it shows the latest edition: that is not taken as an older one."""
+        c = FakeSites()
+        for y in OLDER:
+            del c.pages[(e.HANDBOOK, y)]
+        r = e.fetch(c, TODAY)
+        g = {x["key"]: x for x in r["series"]}["gsec10"]
+        self.assertEqual(g["points"][0]["date"], "2023-04-30")
+        self.assertEqual(len(r["problems"]), 1)
 
     def test_a_refused_site_leaves_the_other(self):
         r = e.fetch(FakeSites(refuse=["api.mospi.gov.in"]), TODAY)

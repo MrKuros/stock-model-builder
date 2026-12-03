@@ -105,24 +105,25 @@ class Client:
         url = re.sub(r"^https://(www|nsearchives)\.nseindia\.in/", r"https://\1.nseindia.com/", url)
         return self.cache / (hashlib.sha1(url.encode()).hexdigest()[:24] + ".bin")
 
-    def get(self, url, max_age=LIST_AGE, limit=MAX_JSON, cached=False, check=None, stale=True):
+    def get(self, url, max_age=LIST_AGE, limit=MAX_JSON, cached=False, check=None, stale=True, form=None):
         """(bytes, age in seconds): the cached copy while fresh (max_age None = forever), else the site's; when the site
         fails (or sends something `check` rejects, like a block page), a stale copy is better than nothing, unless
         stale=False (the caller must know the site really answered). Offline when there's neither. cached=True never
-        goes online. Only what passes `check` is ever written to the cache."""
+        goes online. Only what passes `check` is ever written to the cache. `form` (a dict) is posted, as a page's
+        own form would be (a year picker), and is part of the cache key."""
         if not allowed(url, self.hosts):
             raise Offline(f"Not fetched: {urllib.parse.urlsplit(url or '').hostname or url!r} isn't one of the sites this app reads.")
         if not SITE_API and site_api(url):
             raise NotPublished("The online app reads only what the exchanges publish as files and feeds; this comes "
                                "from their website itself. Open the company on nseindia.com for it, or use the app on your computer.")
-        p = self.path(url)
+        p = self.path(url if form is None else url + "\n" + urllib.parse.urlencode(form))
         age = time.time() - p.stat().st_mtime if p.is_file() else None
         if age is not None and (cached or max_age is None or age < max_age):
             return p.read_bytes(), age
         if cached:
             raise Offline("Not checked yet.")
         try:
-            data = self.fetch(url, limit)
+            data = self.fetch(url, limit, form)
             if check and not check(data):
                 raise Offline(f"{self.name} sent a page instead of data (it may be blocking automated requests). "
                               "Try again in a minute.")
@@ -146,7 +147,7 @@ class Client:
             raise Offline(f"{self.name} sent a page instead of data (it may be blocking automated requests). "
                           "Try again in a minute.") from None
 
-    def fetch(self, url, limit):
+    def fetch(self, url, limit, form=None):
         host = urllib.parse.urlsplit(url).hostname
         if not self.warm:
             with self.locks.get(self._home_host(), threading.RLock()):
@@ -154,14 +155,14 @@ class Client:
                     self._cookies()
         with self.locks[host]:  # one request at a time per host, at least `gap` apart
             try:
-                return self._raw(url, limit, self.api)
+                return self._raw(url, limit, self.api, form)
             except urllib.error.HTTPError as e:
                 if e.code not in (401, 403) or not self.home:
                     raise (NotFound if e.code == 404 else Offline)(self._why(e)) from None
                 with self.locks.get(self._home_host(), threading.RLock()):
                     self._cookies()  # an expired cookie: a fresh one, then once more
                 try:
-                    return self._raw(url, limit, self.api)
+                    return self._raw(url, limit, self.api, form)
                 except (OSError, http.client.HTTPException) as e2:
                     raise Offline(self._why(e2)) from None
             except (OSError, http.client.HTTPException) as e:  # URLError, timeouts, resets, a cut-off chunked body
@@ -192,13 +193,14 @@ class Client:
             return f"{self.name} cut the download short. Try again."
         return f"Couldn’t reach {self.name}. Check the internet connection."
 
-    def _raw(self, url, limit, kind):
+    def _raw(self, url, limit, kind, form=None):
         host = urllib.parse.urlsplit(url).hostname
         wait = self.last.get(host, 0.0) + self.gap - time.monotonic()
         if wait > 0:
             time.sleep(wait)
         try:
-            with self.opener.open(urllib.request.Request(url, headers=HEADERS | kind), timeout=TIMEOUT) as r:
+            body = urllib.parse.urlencode(form).encode() if form is not None else None
+            with self.opener.open(urllib.request.Request(url, body, HEADERS | kind), timeout=TIMEOUT) as r:
                 if not allowed(r.geturl(), self.hosts):
                     raise Offline(f"{self.name} sent the request elsewhere; not followed.")
                 data = r.read(limit + 1)

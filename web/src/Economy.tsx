@@ -14,6 +14,18 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const month = (iso: string) => `${MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`
 const day = (iso: string) => `${+iso.slice(8, 10)} ${month(iso)}`
 const pct = (v: number) => `${v.toFixed(2)}%`
+const mi = (iso: string) => +iso.slice(0, 4) * 12 + +iso.slice(5, 7) - 1
+const monthEnd = (i: number) => new Date(Date.UTC(Math.floor(i / 12), i % 12 + 1, 0)).toISOString().slice(0, 10)
+/** One point a month, with a month that has no figure left empty: the chart breaks there (the months between RBI's
+ * latest handbook and today's yield) instead of drawing a straight line across. */
+function monthly(pts: EcoPoint[]) {
+  const out: { date: string; value: number | null }[] = []
+  for (const p of pts) {
+    for (let i = out.length ? mi(out[out.length - 1].date) + 1 : mi(p.date); i < mi(p.date); i++) out.push({ date: monthEnd(i), value: null })
+    out.push(p)
+  }
+  return out
+}
 
 /** GET /api/economy once a session (backend/economy.py); errors come back as `error` and are asked again next time. */
 export const useEconomy = () => useCached<EconomyData>('economy', () => api<Omit<EconomyData, 'error'>>('/api/economy').then(d => ({ ...d, error: null })))
@@ -46,14 +58,14 @@ export default function Economy() {
       <section aria-labelledby="eco-h">
         <h2 id="eco-h" className="sr">Latest figures</h2>
         {!data && <div className="skel-block" aria-hidden="true" />}
-        {series.length > 0 && <ul className="eco-list">{series.map(s => <li key={s.key} className="eco-card" id={`eco-${s.key}`}>
+        {series.length > 0 && <ul className="eco-list">{series.map(s => { const pts = s.frequency === 'quarterly' ? s.points : monthly(s.points); return <li key={s.key} className="eco-card" id={`eco-${s.key}`}>
           <h3>{s.name}</h3>
           <p className="eco-now"><b className="num">{pct(s.latest.value)}</b> <span className="small muted">{s.latest.period}</span></p>
           <p className="small">{s.meaning}</p>
-          {s.points.length > 1 && <LineChart dates={s.points.map(p => p.date)} label={s.name} step="month" fmtY={v => `${v.toFixed(1)}%`}
-            lines={[{ key: s.key, cls: 'px', values: s.points.map(p => p.value), main: true }]} />}
+          {pts.length > 1 && <LineChart dates={pts.map(p => p.date)} label={s.name} step="month" fmtY={v => `${v.toFixed(1)}%`}
+            lines={[{ key: s.key, cls: 'px', values: pts.map(p => p.value), main: true }]} />}
           <Source s={s} />
-        </li>)}</ul>}
+        </li> })}</ul>}
         {data && <p className="small muted">Read {clock(data.fetched)}. Figures are fetched from MoSPI and RBI when this page opens and kept a few
           hours; the charts show {series.some(s => s.frequency === 'quarterly') ? 'months, and quarters for GDP' : 'months'}.</p>}
       </section>
