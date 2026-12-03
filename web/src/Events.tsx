@@ -129,6 +129,7 @@ function Answer({ data }: { data: CompanyEvents }) {
   if (!data.site_api) parts.push(`${data.announcements.rows.length || 'no'} announcement${data.announcements.rows.length === 1 ? '' : 's'} in the exchanges’ latest feeds`)
   if (!data.insider.error && !data.insider.note) parts.push(s.trades ? `promoters ${s.net >= 0 ? 'bought' : 'sold'} a net Rs ${crore(Math.abs(s.net))} crore in the last 12 months`
     : 'no promoter buying or selling filed in the last 12 months')
+  if (!parts.length) return <>The exchange didn’t answer; each list below says what is missing. Try again in a few minutes.</>
   const text = parts.join('; ')
   return <>{text.charAt(0).toUpperCase() + text.slice(1)}.</>
 }
