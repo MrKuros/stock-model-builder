@@ -4361,6 +4361,55 @@ def company_ratings(req: RatingsRequest):
 
 
 app.post("/api/company/ratings")(company_ratings)
+
+
+class LetterLink(BaseModel):
+    url: str = Field(max_length=500)
+
+
+def company_ratings_pdf(req: LetterLink):
+    """A rating filing's PDF from the exchange's archive, passed to the browser to read (pdf.js) where this server
+    can't (the shared site): fetched now, never kept, at most ratings.PASS_MAX."""
+    if not ratings.letter_link(req.url):
+        raise HTTPException(422, "Paste a filing’s PDF link from NSE’s archive (nsearchives.nseindia.in) or BSE’s filing "
+                                 "attachments (www.bseindia.com/xml-data/corpfiling/…).")
+    c = bse() if urlsplit(req.url).hostname == "www.bseindia.com" else nse()
+    try:
+        data = ratings.letter_file(c, req.url)
+    except sources.Offline as e:
+        raise HTTPException(502, str(e))
+    return Response(data, media_type="application/pdf", headers={"Cache-Control": "no-store"})
+
+
+class LetterPages(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$")
+    category: str = Field("Credit Rating", max_length=100)
+    subject: str = Field("", max_length=2000)
+    url: str | None = Field(None, max_length=500)
+    source: Literal["NSE", "BSE", "File"]
+    pages: list[Annotated[str, Field(max_length=20000)]] | None = Field(None, max_length=40)
+    read: Literal["browser", "upload", "title"] = "browser"
+    note: str | None = Field(None, max_length=300)
+
+
+class RatingsPagesRequest(BaseModel):
+    name: str | None = Field(None, max_length=200)
+    filings: list[LetterPages] = Field(max_length=30)
+
+
+def company_ratings_read(req: RatingsPagesRequest):
+    """Rating letters read in the browser (the shared site has no PDF reader): their pages' text read by the same rules,
+    with the same latest ratings, history and Risks signals as /api/company/ratings."""
+    if sum(len(p) for f in req.filings for p in f.pages or []) > 1_500_000:
+        raise HTTPException(413, "Too much letter text at once. Add fewer letters.")
+    for f in req.filings:
+        if f.url and not sources.allowed(f.url, sources.HOSTS | sources.BSE_HOSTS):
+            raise HTTPException(422, "A filing’s link must be on NSE’s or BSE’s site.")
+    return ratings.read_pages([f.model_dump() for f in req.filings], req.name)
+
+
+app.post("/api/company/ratings/pdf")(company_ratings_pdf)
+app.post("/api/company/ratings/read")(company_ratings_read)
 # ---- end Credit ratings ----
 
 # ---- IPOs (top page): SEBI's lists of offer documents (ipo.py); an offer document read for the statement import ----

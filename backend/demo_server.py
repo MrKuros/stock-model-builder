@@ -596,6 +596,23 @@ def company_ratings(req: server.RatingsRequest, request: Request):
         raise HTTPException(429, "Too many rating lookups from this connection. Wait a few minutes and try again.")
     return server.company_ratings(req)
 
+@app.post("/api/company/ratings/pdf")
+def company_ratings_pdf(req: server.LetterLink, request: Request):
+    """A rating letter from the exchange's archive (NSE's nsearchives, BSE's filing attachments only), passed to the
+    visitor's browser to read: fetched when asked, never kept, a few per visitor."""
+    if not server.ratings.letter_link(req.url):
+        return server.company_ratings_pdf(req)  # refused (422) before it counts against the limit
+    if not pdf_ai.allow("ratings-pdf:" + _client(request), limit=int(os.environ.get("RATINGS_PDF_LIMIT", "20"))):
+        raise HTTPException(429, "Too many rating letters opened from this connection. Wait a few minutes and try again.")
+    return server.company_ratings_pdf(req)
+
+@app.post("/api/company/ratings/read")
+def company_ratings_read(req: server.RatingsPagesRequest, request: Request):
+    """Rating letters read in the visitor's browser, read here by the same rules; a few per visitor."""
+    if not pdf_ai.allow("ratings-read:" + _client(request), limit=int(os.environ.get("RATINGS_READ_LIMIT", "30"))):
+        raise HTTPException(429, "Too many rating letters read from this connection. Wait a few minutes and try again.")
+    return server.company_ratings_read(req)
+
 @app.get("/api/ipos")
 def ipos(request: Request):
     """SEBI's lists of offer documents, a few loads per visitor (kept an hour in the scratch folder). The offer

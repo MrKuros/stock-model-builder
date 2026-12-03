@@ -3,9 +3,12 @@ endpoint on the local and hosted apps with the exchange mocked. Fixtures (tests/
 of JSW Steel, Salasar Techno, Titan, Asian Paints, L&T, Natural Capsules, STL Networks, Reliance, Canara HSBC Life, TCS
 and Bajaj Finance (pdftotext -layout pages, trimmed to the lines the rules read); NSE's announcement lists of JSW Steel
 and Salasar Techno; NSE's and BSE's published feeds of 3 Dec 2026, trimmed. Agencies: CARE, CRISIL, ICRA, India
-Ratings, Infomerics. Run: .venv/bin/python -m tests.test_ratings"""
+Ratings, Infomerics. browser_pages.json: four of the same letters (Salasar, JSW Steel's ICRA and CARE, Canara HSBC) as
+the shared site's browser lays them out (web/src/letter-text.ts on pdf.js), first pages up to the signature.
+Run: .venv/bin/python -m tests.test_ratings"""
 import json
 import os
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -262,6 +265,126 @@ class Endpoint(unittest.TestCase):
         finally:
             del os.environ["RATINGS_LIMIT"]
         self.assertEqual(codes, [200, 200, 429])
+
+
+BROWSER = json.loads((FIX / "browser_pages.json").read_text())
+CANARA = "https://nsearchives.nseindia.com/corporate/CANARAHSBCLIFE_03122026123346_Credit_Rating_intimation_-_3rd_Dec_2026_F.pdf"
+
+
+class PassThrough:
+    """sources.Client's fetch for the letter pass-through: records what was asked, answers with `body`."""
+    def __init__(self, body=b"%PDF-1.7 letter"):
+        self.body, self.asked = body, []
+
+    def fetch(self, url, limit):
+        self.asked.append((url, limit))
+        return self.body
+
+
+class BrowserLetters(unittest.TestCase):
+    """The shared site has no pdftotext: the visitor's browser reads the letter (pdf.js) and sends its pages' text."""
+
+    def setUp(self):
+        self.real = server.nse, server.bse
+
+    def tearDown(self):
+        server.nse, server.bse = self.real
+
+    def test_browser_pages_read_like_pdftotext(self):
+        for key, pages in BROWSER.items():
+            want = R.read_letter(LETTERS[key]["pages"], "", LETTERS[key]["name"])
+            body = {"name": LETTERS[key]["name"], "filings": [{"date": "2026-11-27T17:18", "source": "NSE", "url": LETTERS[key]["url"], "pages": pages}]}
+            for app in (server.app, demo_server.app):
+                r = TestClient(app, headers={"x-forwarded-for": "203.0.113.90"}).post("/api/company/ratings/read", json=body)
+                self.assertEqual(r.status_code, 200, r.text)
+                d = r.json()
+                self.assertEqual(d["filings"][0]["ratings"], want, f"{key}: the same reading as pdftotext's pages")
+                self.assertEqual(d["filings"][0]["read"], "browser")
+                self.assertEqual(d["signals"], R.summarize([{"date": "2026-11-27T17:18", "url": LETTERS[key]["url"], "source": "NSE",
+                                                             "ratings": want, "read": "browser"}], datetime.now())["signals"])
+        d = TestClient(server.app).post("/api/company/ratings/read", json={"name": LETTERS["salasar_sep"]["name"], "filings": [
+            {"date": "2026-09-23", "source": "File", "pages": BROWSER["salasar_sep"], "read": "upload"},
+            {"date": "2026-12-01", "source": "NSE", "subject": "Intimation of credit rating"}]}).json()
+        self.assertEqual([f["read"] for f in d["filings"]], ["upload", "title"], "where each reading came from")
+        self.assertEqual({(s["kind"], s["read"]) for s in d["signals"]}, {("watch", "upload")}, "the same risk rule: a watch, negative")
+
+    def test_hosted_feed_letter_read_in_the_browser(self):
+        fake = Hosted()
+        server.nse = server.bse = lambda root=None: fake
+        with patch.object(sources, "SITE_API", False), patch.object(R.ai, "pdf_available", lambda: False):
+            d = TestClient(demo_server.app).post("/api/company/ratings", json={"symbol": "CANHLIFE", "name": "Canara HSBC Life Insurance Company Limited"}).json()
+        nse = next(f for f in d["filings"] if f["url"] == CANARA)
+        self.assertEqual((nse["browser"], nse["read"], nse["note"]), (True, "title", R.NO_READER), "the browser is asked to open it")
+        self.assertTrue(all(f["browser"] for f in d["filings"]), "BSE's attachment too")
+        filings = [{**{k: f[k] for k in ("date", "category", "subject", "url", "source")}, "pages": BROWSER["canara_hsbc"] if f["url"] == CANARA else None}
+                   for f in d["filings"]]
+        got = TestClient(demo_server.app, headers={"x-forwarded-for": "203.0.113.91"}).post(
+            "/api/company/ratings/read", json={"name": "Canara HSBC Life Insurance Company Limited", "filings": filings}).json()
+        self.assertEqual({(r["agency"], r["grade"], r["instrument"], r["read"]) for r in got["current"]},
+                         {("CRISIL", "AA+", i, "browser") for i in ("Bonds", "Non-convertible debentures")},
+                         "the letter's instruments, read in the browser")
+
+    def test_which_links_are_opened(self):
+        for url in (CANARA, "https://nsearchives.nseindia.in/corporate/SALASAR_27112026171830_Intimation_Revision_CreditRating.pdf",
+                    "https://www.bseindia.com/xml-data/corpfiling/AttachLive/72425bdb-1631-40de-8c2b-9167b81f8ede.pdf",
+                    "https://www.bseindia.com/xml-data/corpfiling/AttachHis/72425bdb-1631-40de-8c2b-9167b81f8ede.pdf"):
+            self.assertTrue(R.letter_link(url), url)
+            self.assertFalse(sources.site_api(url), "a published archive file, not a website's data interface: NotPublished doesn't apply")
+        for url in ("https://www.nseindia.in/api/corporate-announcements?symbol=TCS", "https://api.bseindia.com/BseIndiaAPI/api/x.pdf",
+                    "http://nsearchives.nseindia.in/corporate/a.pdf", "https://nsearchives.nseindia.in/corporate/a.xml",
+                    "https://www.bseindia.com/corporates/ann.html", "https://www.bseindia.com/xml-data/corpfiling/../../api/a.pdf",
+                    "https://nsearchives.nseindia.in/a.pdf?x=1", "https://nsearchives.nseindia.in:8443/a.pdf", "https://example.com/a.pdf",
+                    "https://www.nseindia.in/corporate/a.pdf", "javascript:alert(1)//.pdf", None):
+            self.assertFalse(R.letter_link(url), url)
+        self.assertEqual(TestClient(demo_server.app).post("/api/company/ratings/pdf", json={"url": "https://example.com/a.pdf"}).status_code, 422)
+        self.assertEqual(TestClient(server.app).post("/api/company/ratings/read", json={"filings": [
+            {"date": "2026-12-01", "source": "NSE", "url": "javascript:alert(1)"}]}).status_code, 422, "a link shown on the page")
+
+    def test_pass_through_size_cap_and_limit(self):
+        fake = PassThrough()
+        server.nse = server.bse = lambda root=None: fake
+        os.environ["RATINGS_PDF_LIMIT"] = "1"
+        try:
+            c = TestClient(demo_server.app, headers={"x-forwarded-for": "203.0.113.92"})
+            r = c.post("/api/company/ratings/pdf", json={"url": CANARA})
+            codes = [c.post("/api/company/ratings/pdf", json={"url": u}).status_code for u in ("https://example.com/a.pdf", CANARA)]
+        finally:
+            del os.environ["RATINGS_PDF_LIMIT"]
+        self.assertEqual((r.status_code, r.headers["content-type"], r.content), (200, "application/pdf", b"%PDF-1.7 letter"))
+        self.assertEqual(fake.asked, [(CANARA, R.PASS_MAX)], "fetched with the size cap")
+        self.assertEqual(codes, [422, 429], "a refused link doesn't count; the second letter is over the limit")
+        server.nse = server.bse = lambda root=None: PassThrough(b"<html>blocked</html>")
+        self.assertEqual(TestClient(server.app).post("/api/company/ratings/pdf", json={"url": CANARA}).status_code, 502)
+
+    def test_real_client_caps_and_never_keeps(self):
+        class Answer:
+            headers = {}
+
+            def __init__(self, size):
+                self.size = size
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n):
+                return (b"%PDF-" + b"x" * self.size)[:n]
+
+            def geturl(self):
+                return CANARA
+        with tempfile.TemporaryDirectory() as d:
+            c = sources.Client(Path(d), gap=0)
+            c.warm = True
+            c.opener = type("Opener", (), {"open": lambda self, req, timeout=None: Answer(size)})()
+            size = 100
+            self.assertTrue(R.letter_file(c, CANARA, limit=1000).startswith(b"%PDF-"))
+            size = 2000
+            with self.assertRaises(sources.Offline) as e:
+                R.letter_file(c, CANARA, limit=1000)
+            self.assertIn("wasn't downloaded", str(e.exception))
+            self.assertEqual(list(Path(d).iterdir()), [], "nothing kept")
 
 
 class Today(unittest.TestCase):

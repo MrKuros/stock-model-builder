@@ -8,6 +8,9 @@ Where the data comes from: on the app on your computer, NSE's list of the compan
 as events.fetch's, one cache entry); on the shared site (sources.SITE_API off), only NSE's and BSE's published feeds
 of the latest announcements. The letters are files the exchanges publish (nsearchives.nseindia.in, bseindia.com), read
 on demand through the polite client and linked. Nothing from the rating agencies' own sites is fetched or kept.
+The shared site has no PDF reader (pdftotext): there the visitor's browser reads each letter's pages (pdf.js, laid out
+like pdftotext) and sends their text back to read_filing, the same rules. The letter comes from the visitor's own file,
+or from the exchange's archive, passed through as it is fetched and never kept (letter_file).
 
 A rating scale has an order, so a move is an upgrade or a downgrade: long-term AAA (safest) > AA+ > AA > ... > D
 (in default); short-term A1+ > A1 > ... > A4 > D. BBB- and A3 are the lowest "investment grade" ratings."""
@@ -26,6 +29,11 @@ AGENCIES = {"crisil": "CRISIL", "icra": "ICRA", "care": "CARE", "ind": "India Ra
             "acuité": "Acuite", "bwr": "Brickwork", "ivr": "Infomerics"}
 MAX_LETTERS = 12  # filings opened per request, newest first; one a second the first time, then from the cache
 MAX_LETTER = 20 << 20  # a letter with the agency's rationale attached runs to a few MB
+PASS_MAX = 4 << 20  # a letter passed on to a visitor's browser: the hosted functions answer at most 4.5 MB
+# The published letters a visitor may have fetched: NSE's archive, and BSE's filing attachments (AttachLive for the
+# latest, AttachHis for older ones). Never the exchanges' websites themselves.
+LETTER_HOSTS = frozenset({"nsearchives.nseindia.in", "nsearchives.nseindia.com", "www.bseindia.com"})
+NO_READER = "This server has no PDF reader; your browser opens the letter instead."
 
 # A rating as the letters print it: the agency's prefix, then the grade: "CRISIL AA+/Stable", "[ICRA] 'AA'",
 # "CARE A1+ (A One Plus)", "IND AAA", "ACUITE AA-", "BWR A1+", "IVR AA". The grade must be upper case and stand alone,
@@ -348,7 +356,7 @@ def summarize(filings, today):
     hist = []
     for f in sorted(filings, key=lambda f: f["date"]):
         for r in f["ratings"]:
-            hist.append({**r, "date": f["date"][:10], "url": f["url"], "source": f["source"]})
+            hist.append({**r, "date": f["date"][:10], "url": f["url"], "source": f["source"], "read": f.get("read")})
     last = {}
     for r in hist:
         k = (r["agency"], r["instrument"])
@@ -370,11 +378,30 @@ def links(sym):
             {"label": "BSE’s announcements", "url": "https://www.bseindia.com/corporates/ann.html"}]
 
 
+def letter_link(url):
+    """Is this a filing's PDF on an exchange's archive: NSE's nsearchives host, or BSE's filing attachments?"""
+    u = urllib.parse.urlsplit(url or "")
+    return bool(allowed(url, LETTER_HOSTS) and u.path.lower().endswith(".pdf") and ".." not in u.path and not u.query
+                and (u.hostname.startswith("nsearchives.") or u.path.startswith("/xml-data/corpfiling/")))
+
+
+def letter_file(c, url, limit=PASS_MAX):
+    """A filing's PDF for the visitor's browser to read: fetched now and passed on, never kept (Client.fetch skips the
+    cache). Offline with the reason in plain words."""
+    if not letter_link(url):
+        raise Offline("Only a filing’s PDF on NSE’s archive (nsearchives.nseindia.in) or BSE’s filing attachments "
+                      "(www.bseindia.com/xml-data/corpfiling/) is opened.")
+    data = c.fetch(url, limit)
+    if not data.startswith(b"%PDF-"):
+        raise Offline("The exchange sent a page instead of the PDF; open the filing on the exchange.")
+    return data
+
+
 def letter(c, url):
     """(layout text of each page, None), or ([], the reason in plain words) when the letter can't be had or read.
     The PDF is the exchange's published file, kept in the client's cache like any filing."""
     if not ai.pdf_available():
-        return [], "The letter isn’t opened here (this server has no PDF reader); read from the filing’s own text."
+        return [], NO_READER
     try:
         data, _ = c.get(url, None, limit=MAX_LETTER, check=lambda b: b.startswith(b"%PDF-"))
         return [lay for _, lay in ai.pdf_pages(data)], None
@@ -431,13 +458,34 @@ def fetch(c, sym, bse=None, name=None, today=None, site_api=None):
             pages, why = letter(bse if bse_file and bse else c, r["url"])
         elif r["url"]:
             why = "The filing isn’t a PDF; read from its own text."
-        if NOT_CREDIT.search(" ".join(pages[:1])) and not TOKEN.search(" ".join(pages[:2])):
-            continue  # an ESG score filed under "Credit Rating": not a credit rating
-        got = read_letter(pages, r["subject"], name)
-        if not got and not why:
-            why = ("A rating by an international agency (S&P, Moody’s or Fitch): its scale isn’t read here. Open the filing."
-                   if ABROAD.search(" ".join([r["subject"], *pages[:2]])) else "No rating read from this filing; open it to read it.")
-        out["filings"].append({"date": r["date"], "category": r["category"], "subject": r["subject"], "url": r["url"],
-                               "source": r["source"], "ratings": got, "note": why})
+        f = read_filing(r, pages, name, why)
+        if f:
+            f["browser"] = why == NO_READER and letter_link(r["url"])  # the visitor's browser can read it instead
+            out["filings"].append(f)
     return {**out, **summarize(out["filings"], today)}
+
+
+def read_filing(r, pages, name=None, why=None, read="letter"):
+    """{date, category, subject, url, source, ratings, note, read} for one rating filing r, or None for an ESG score
+    filed under "Credit Rating". pages: its letter's layout text, from pdftotext here or from the visitor's browser
+    (pdf.js); [] reads the filing's own title only. read says where the letter was read: "letter" (on this server),
+    "browser" (the exchange's file, in the visitor's browser) or "upload" (the visitor's own file); "title" when none was."""
+    if NOT_CREDIT.search(" ".join(pages[:1])) and not TOKEN.search(" ".join(pages[:2])):
+        return None  # an ESG score filed under "Credit Rating": not a credit rating
+    got = read_letter(pages, r["subject"], name)
+    if not got and not why:
+        why = ("A rating by an international agency (S&P, Moody’s or Fitch): its scale isn’t read here. Open the filing."
+               if ABROAD.search(" ".join([r["subject"], *pages[:2]])) else "No rating read from this filing; open it to read it.")
+    return {"date": r["date"], "category": r["category"], "subject": r["subject"], "url": r["url"], "source": r["source"],
+            "ratings": got, "note": why, "read": read if pages else "title"}
+
+
+def read_pages(filings, name=None, today=None):
+    """{filings, current, history, signals} for filings whose letters the visitor's browser read: [{date, category,
+    subject, url, source, pages (or None: the title only), read, note}], read and summed up by the same rules as fetch.
+    ponytail: a filing sent without pages is read from its title, so this suits the shared site, where the server never
+    reads a letter itself; the app on your computer reads them in fetch."""
+    today = today or datetime.now(events.IST).replace(tzinfo=None)
+    out = [f for r in filings if (f := read_filing(r, r.get("pages") or [], name, r.get("note"), r.get("read") or "browser"))]
+    return {"filings": out, **summarize(out, today)}
 
