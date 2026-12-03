@@ -14,7 +14,7 @@ import { T, def } from './Term'
 import { ecoSeries, useEconomy } from './Economy'
 import {
   NAMES, copyBase, dec2, drifted, fmt, fy, gap, money, noNegZero, verdict, type Cagr, type ModelDoc, type Multiple, type Parsed, type Projection,
-  type Scenario, type ValInputs, type Valuation,
+  type Intrinsic, type Scenario, type ValInputs, type Valuation,
 } from './lib'
 
 const ORDER: Scenario[] = ['bear', 'base', 'bull']
@@ -211,6 +211,9 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
               investments Rs {money(v.investments)} cr ({fy(asOf)}){v.nci > 0 && <> − minority interest (NCI share of PAT, {fmt(v.nci, 'pct')}, applied to equity value)</>}. TV: final-year FCFF growing at
               {' '}{fmt(v.g, 'pct')} in perpetuity. FCFF = EBIT × (1 − t) + D&A − capex − Δ working capital.</p>
           </details>}
+
+          {valued && proj && <OtherMethods x={v.intrinsic} active={active} price={price} years={proj.years}
+            first={{ label: 'DCF (free cash flow)', values: { bear: v.scenarios.bear.per_share, base: v.scenarios.base.per_share, bull: v.scenarios.bull.per_share } }} />}
 
           <ExitCheck deals={projection?.deals} active={doc.active} />
         </div>
@@ -425,5 +428,81 @@ function Multiples({ v, active, asOf, next }: { v: Valuation; active: Scenario; 
         </table>
       </div>
     </div>
+  )
+}
+
+/** Other intrinsic methods (model.intrinsic), beside the DCF or a lender's residual income: the dividend discount and a
+ * residual income whose excess return fades, by scenario, with how each is worked out; for a non-lender, the
+ * cross-checks on the multiples. `first`: the page's own method on the top row, for comparison. */
+export function OtherMethods({ x, active, price, years, first }: {
+  x: Intrinsic | undefined; active: Scenario; price: number | null; years: string[]; first: { label: string; values: Record<Scenario, number | null> }
+}) {
+  if (!x) return null
+  const a = x.scenarios[active], c = a.cross
+  const pc = (v: number | null | undefined) => fmt(v, 'pct')
+  const ps = (v: number | null | undefined) => (v == null ? '–' : rs(v))
+  const by = (k: 'ddm' | 'ri') => ({ bear: x.scenarios.bear[k].per_share, base: x.scenarios.base[k].per_share, bull: x.scenarios.bull[k].per_share })
+  const rows: [string, ReactNode, Record<Scenario, number | null>][] = [
+    ['first', first.label, first.values],
+    ['ddm', <T k="ddm">Dividend discount (DDM)</T>, by('ddm')],
+    ['ri', <><T k="ri">Residual income</T>, fading</>, by('ri')],
+  ]
+  const notes = [a.ddm.error && `Dividend discount: ${a.ddm.error}`, a.ddm.warning && `Dividend discount: ${a.ddm.warning}`,
+    a.ri.error && `Residual income: ${a.ri.error}`].filter(Boolean)
+  return (
+    <section className="blk" id="other-methods" aria-labelledby="om-h">
+      <h2 id="om-h">Other intrinsic methods</h2>
+      <p className="small">Two more ways to value the shares from the same forecast. Both discount at the <T k="ke">cost of equity</T> of{' '}
+        <b className="num">{pc(x.ke)}</b>: the return shareholders expect (risk-free rate + beta × equity risk premium). They value the shares
+        directly, so they use this rate, not WACC.</p>
+      <TableWrap title="Value per share by method" units="Rs per share">
+        <table className="deal-table">
+          <thead><tr><th scope="col">Method</th>{ORDER.map(s => <th scope="col" key={s} className={s === active ? 'ours' : undefined}>{NAMES[s]}</th>)}
+            <th scope="col">Upside, {NAMES[active].toLowerCase()}</th></tr></thead>
+          <tbody>{rows.map(([k, label, vals]) => {
+            const mine = vals[active]
+            return <tr key={k}><th scope="row">{label}</th>
+              {ORDER.map(s => <td key={s} className={s === active ? 'ours' : undefined}>{ps(vals[s])}</td>)}
+              <td>{price != null && mine != null && mine > 0 ? signed(mine / price - 1) : '–'}</td></tr>
+          })}</tbody>
+        </table>
+      </TableWrap>
+      {notes.map((t, i) => <p className="small muted" key={i}>{t}</p>)}
+      <details className="fold">
+        <summary><span><b>How these are worked out</b> · {NAMES[active]} case</span></summary>
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Dividends and residual income by year">
+          <table className="val-table">
+            <thead><tr><th scope="col">Forecast year</th>{years.map(y => <th scope="col" key={y}>{fy(y)}</th>)}</tr></thead>
+            <tbody>
+              <tr><th scope="row">Dividend per share, Rs</th>{years.map((_, i) => <td key={i}>{ps(a.ddm.dps?.[i])}</td>)}</tr>
+              <tr><th scope="row">Residual income, Rs cr</th>{years.map((_, i) => <td key={i}>{money(a.ri.ri?.[i])}</td>)}</tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="small"><b>Dividend discount.</b> Each year’s dividend per share (net profit × payout, set on Forecast) is brought back to
+          today at {pc(x.ke)}. After the last year the dividend grows at {pc(x.g)} a year forever: final dividend × (1 + g) ÷ (Ke − g). The final
+          year pays out {pc(a.ddm.payout)} of profit. The method needs a real payout (at least {pc(x.min_payout)}) and Ke at least 0.5 pp above
+          g.{a.ddm.tv_share != null && <> The years after the forecast are {pc(a.ddm.tv_share)} of the value.</>}</p>
+        <p className="small"><b>Residual income.</b> Profit above what shareholders require on the money they have in the business: net
+          profit − Ke × opening book. Value = book today (Rs {money(x.book)} cr{x.bvps != null && <>, Rs {rs(x.bvps)} a share</>}) + today’s
+          value of each year’s residual income. After the forecast the extra return ({pc(a.ri.roe)} on book against Ke of {pc(x.ke)}) shrinks
+          in equal steps to zero over {x.fade_years} years, as competition catches up, while book grows at {pc(x.g)} a year.</p>
+      </details>
+      {c && <>
+        <p className="dt-cap"><b>Cross-checks on the multiples</b><span>at CMP · {NAMES[active].toLowerCase()} case</span></p>
+        <p className="small"><b><T k="peg" /> {c.peg == null ? '–' : <span className="num">{c.peg.toFixed(2)}</span>}.</b>{' '}
+          {c.peg == null ? 'Needs a share price and profit that grows over the forecast.'
+            : <>P/E of {fmt(c.pe_next, 'x')} on {fy(years[0])} profit ÷ profit growth of {pc(c.eps_growth)} a year.{' '}
+              {c.peg < 1 ? 'Under 1: cheap for its growth.' : c.peg > 2 ? 'Over 2: the price asks for more growth than the forecast has.'
+                : 'Between 1 and 2: priced about in line with its growth.'}</>}</p>
+        <p className="small"><b>EV/Sales <span className="num">{fmt(c.ev_sales_last, 'x')}</span> on the last reported year,{' '}
+          <span className="num">{fmt(c.ev_sales_next, 'x')}</span> on {fy(years[0])}.</b> Enterprise value (market cap + debt − cash) for each
+          rupee of sales. Useful where profit is thin or swings.</p>
+        <p className="small"><b>Price at its own median P/E: {c.at_median_pe == null ? '–' : <span className="num">Rs {rs(c.at_median_pe)}</span>}
+          {c.upside_median_pe != null && <>, {signed(c.upside_median_pe)} vs CMP</>}.</b>{' '}
+          {c.at_median_pe == null ? 'Needs past year-end prices and positive earnings.'
+            : <>The company’s median P/E at past year ends ({fmt(c.pe_median, 'x')}) × {fy(years[0])} earnings per share (Rs {ps(c.eps_next)}).</>}</p>
+      </>}
+    </section>
   )
 }

@@ -96,8 +96,9 @@ export function ExitCheck({ deals, active }: { deals: DealsOut | null | undefine
   </section>
 }
 
-// the method groups of deals.football, coloured as everywhere: the model blue, comps green, deals ochre, own history ink, the market purple
-const TONE: Record<string, AxisRow['tone']> = { DCF: 'ours', 'Trading comps': 'clear', 'Precedent transactions': 'watch', 'Historical multiples': 'ink', Market: 'ai' }
+// the method groups of deals.football, coloured as everywhere: the model blue (DCF, dividend discount, residual income), comps green,
+// deals ochre, own history ink, the market purple
+const TONE: Record<string, AxisRow['tone']> = { DCF: 'ours', 'Dividend discount': 'ours', 'Residual income': 'ours', 'Trading comps': 'clear', 'Precedent transactions': 'watch', 'Historical multiples': 'ink', Market: 'ai' }
 
 /** Football field: every method's range per share on one axis, with CMP; the 52-week range and ticker beside it. */
 export function FootballPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; doc: ModelDoc; setDoc: SetDoc; projection: Projection | null }) {
@@ -115,7 +116,7 @@ export function FootballPage({ parsed, doc, setDoc, projection }: { parsed: Pars
   const lo = Math.min(...bars.map(b => b.low)), hi = Math.max(...bars.map(b => b.high))
   return <>
     <PageHead page="football" purpose={<>Each method’s range per share for {parsed.company.name} on one axis against <T k="cmp" />: <T k="dcf" /> scenarios,
-      <> </><T k="comps" />, <T k="precedent">precedents</T>, own historical multiples and the 52-week range.</>}
+      <> </><T k="ddm">dividend discount</T>, <T k="ri">residual income</T>, <T k="comps" />, <T k="precedent">precedents</T>, own historical multiples and the 52-week range.</>}
       loading={!out}
       answer={bars.length < 2 ? <>{bars.length ? <>Only {bars[0].label} so far.</> : 'No method has a range yet.'} Add peers and precedent deals to fill it in.</>
         : <>{bars.length} methods span Rs {rs(lo)} to Rs {rs(hi)} per share{price != null ? <>; CMP <span className="num mkt">Rs {rs(price)}</span></> : ''}.</>} />

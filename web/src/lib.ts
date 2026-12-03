@@ -127,6 +127,20 @@ export interface Valuation {
   /** Missing on a server not yet restarted after an update; the panel then hides the grids. */
   steps?: { wacc: number[]; g: number[]; growth: number[]; margin: number[]; implied?: [number, number] }
   kind?: 'lender' // a bank or NBFC: residual income (lender.valuation), the fields below
+  /** Dividend discount, residual income and the cross-checks on the multiples (model.intrinsic). Missing on an old server. */
+  intrinsic?: Intrinsic
+}
+/** model.intrinsic: two more intrinsic values per scenario at the cost of equity, and (not for a lender) cross-checks. */
+export interface Intrinsic {
+  ke: number; g: number; fade_years: number; min_payout: number; book: number; bvps: number | null
+  scenarios: Record<string, {
+    ddm: { dps: number[] | null; payout: number; df: number[] | null; pv: number[] | null; pv_sum: number | null; tv: number | null; pv_tv: number | null
+      per_share: number | null; upside: number | null; tv_share: number | null; error: string | null; warning: string | null }
+    ri: { ri: number[] | null; pv: number[] | null; pv_sum: number | null; roe: number | null; tv: number | null; pv_tv: number | null; value: number | null
+      books: number[]; per_share: number | null; upside: number | null; error: string | null }
+    cross: { pe_next: number | null; eps_growth: number | null; peg: number | null; ev_sales_last: number | null; ev_sales_next: number | null
+      pe_median: number | null; eps_next: number | null; at_median_pe: number | null; upside_median_pe: number | null } | null
+  }>
 }
 /** lender.valuation: residual income from book, P/B and P/ABV at CMP, justified P/B, the market-implied RoE and Ke. */
 export interface LenderValuation {
@@ -140,6 +154,7 @@ export interface LenderValuation {
     justified_pb: number | null; fv_jpb: number | null; pb_value: number | null; pe_price: number | null; pe_value: number | null
     grid: (number | null)[][]
   }>
+  intrinsic?: Intrinsic // the dividend discount and a residual income whose excess return fades (model.intrinsic)
 }
 /** One driver moved down / up one step, others at base (model.drivers_impact): value per share either way. */
 export interface Impact { key: string; label: string; step: number; down: number | null; up: number | null; swing: number | null }

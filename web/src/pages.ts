@@ -19,8 +19,8 @@ export interface PageMeta {
 export const PAGE_META: Record<Page, PageMeta> = {
   summary: { label: 'Summary', group: 'Overview', purpose: 'The answer first: CMP against bear, base and bull fair value, then what drives it, what could go wrong and what changed.',
     keywords: 'overview home answer verdict upside downside key financials' },
-  valuation: { label: 'DCF valuation', group: 'Valuation', purpose: 'Free cash flow to the firm discounted at WACC, with a Gordon-growth terminal value: fair value per share by scenario, sensitivity and the multiples it implies.',
-    keywords: 'dcf wacc fcff terminal growth tv fair value sensitivity multiples pe ratio p/e ev/ebitda ttm exit multiple bridge cost of capital' },
+  valuation: { label: 'DCF valuation', group: 'Valuation', purpose: 'Free cash flow to the firm discounted at WACC, with a Gordon-growth terminal value: fair value per share by scenario, sensitivity and the multiples it implies; beside it the dividend discount and residual income values.',
+    keywords: 'dcf wacc fcff terminal growth tv fair value sensitivity multiples pe ratio p/e ev/ebitda ttm exit multiple bridge cost of capital ddm dividend discount residual income peg ev/sales' },
   'reverse-dcf': { label: 'Reverse DCF', group: 'Valuation', purpose: 'What the market price assumes: the growth, margin and other driver levels at which base-case fair value equals CMP.',
     keywords: 'implied expectations priced in market implied growth breakeven' },
   peers: { label: 'Peers & trading comps', group: 'Valuation', purpose: 'Relative valuation against listed peers: trading multiples and the value per share each multiple implies.',
@@ -32,7 +32,7 @@ export const PAGE_META: Record<Page, PageMeta> = {
   sotp: { label: 'Sum of the parts', group: 'Valuation', purpose: 'Value business by business: each segment at its own multiple, listed holdings at market less a holding-company discount.',
     keywords: 'sum of the parts sotp segments holdco discount conglomerate', lender: 'na' },
   football: { label: 'Football field', group: 'Valuation', purpose: 'Every valuation method’s range per share on one axis against CMP and the 52-week range.',
-    keywords: 'valuation range summary methods 52-week football', lender: 'na' },
+    keywords: 'valuation range summary methods 52-week football ddm dividend discount residual income', lender: 'na' },
   montecarlo: { label: 'Monte Carlo', group: 'Valuation', purpose: 'Thousands of draws of growth, margin, WACC and terminal growth instead of three scenarios: the distribution of fair value.',
     keywords: 'simulation distribution probability risk draws percentiles p50', lender: 'na' },
   forecast: { label: 'Forecast', group: 'Model', purpose: 'The drivers behind the three-statement forecast, with rule defaults from history and your edits, by scenario.',
@@ -91,6 +91,7 @@ export const FINDER_EXTRAS: { label: string; page: Page; sub?: string; anchor?: 
   { label: 'Quarterly results', page: 'statements', sub: 'quarters', keywords: 'quarterly results quarters' },
   { label: 'WACC and DCF inputs', page: 'valuation', anchor: 'how', keywords: 'wacc cost of capital beta rf erp terminal growth dcf inputs' },
   { label: 'Sensitivity', page: 'valuation', anchor: 'sens-wacc', keywords: 'sensitivity grid wacc tg' },
+  { label: 'Dividend discount & residual income', page: 'valuation', anchor: 'other-methods', keywords: 'ddm dividend discount residual income excess return cost of equity ke peg ev/sales median pe intrinsic' },
   { label: 'Debt schedule', page: 'lbo', anchor: 'lbo-sch-h', keywords: 'debt schedule lbo tranches' },
   { label: 'Accretion / dilution', page: 'merger', anchor: 'mg-eps-h', keywords: 'accretion dilution eps merger' },
 ]

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Field, Grid, signed } from './Valuation'
+import { Field, Grid, OtherMethods, signed } from './Valuation'
 import { Plot, cagrOf, med } from './Fundamentals'
 import { Bars } from './Summary'
 import type { Fix } from './Note'
@@ -163,6 +163,9 @@ export function LenderValuationPage({ parsed, doc, setDoc, projection }: Props) 
           <p className="small"><T k="bvps" /> Rs {v.bvps != null ? dec2(v.bvps) : '–'}{v.abvps != null ? <>; <T k="abv" /> Rs {dec2(v.abvps)} (net NPA Rs {money(v.nnpa)} cr)</>
             : <>; no net NPA filed, so no ABV</>}.{' '}<a className="go" href={href('peers')}>{peerMed ? 'Peers' : 'Choose peers'}</a></p>
         </section>
+
+        <OtherMethods x={v.intrinsic} active={active} price={price} years={proj!.years}
+          first={{ label: 'Residual income, excess return held (headline)', values: { bear: v.scenarios.bear.per_share, base: shown, bull: v.scenarios.bull.per_share } }} />
 
         {sa && sa.ri && sa.pv && <details className="fold" id="bridge">
           <summary><span><b>Residual income build-up</b> · {NAMES[active]} case</span></summary>

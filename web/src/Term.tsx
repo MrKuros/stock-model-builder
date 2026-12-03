@@ -71,6 +71,8 @@ export const GLOSSARY = {
   abv: ['ABV', 'Adjusted book value: net worth − net NPAs, per share'],
   pabv: ['P/ABV', 'Price ÷ adjusted book value per share'],
   ri: ['RI', 'Residual income: PAT − Ke × opening book; value = book + PV of residual income'],
+  ddm: ['DDM', 'Dividend discount model: the value of the dividends a share is expected to pay, each brought back to today at the cost of equity'],
+  peg: ['PEG', 'P/E ÷ yearly profit growth in %: a P/E of 20 on 20% growth is a PEG of 1. Under 1 is often read as cheap for the growth, over 2 as pricey'],
   jpb: ['Justified P/B', '(RoE − g) ÷ (Ke − g): the P/B a steady RoE earns at cost of equity Ke and growth g'],
   implied_roe: ['Implied RoE', 'Steady-state RoE at which justified P/B equals P/B at CMP: g + P/B × (Ke − g)'],
   cd_ratio: ['CD ratio', 'Credit-deposit ratio: advances ÷ deposits'],

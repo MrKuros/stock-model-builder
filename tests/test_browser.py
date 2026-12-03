@@ -202,6 +202,12 @@ def check_lender(browser, url, slug, models):
     browser.command('POST', '/refresh', {})
     wait_for('lender note restored after reload', lambda: browser.script(
         "return document.body.innerText.includes('Loan expansion and capital discipline shape the lender outlook')"))
+    browser.navigate(f"{url}/c/{slug}/valuation")
+    other = wait_for('lender other intrinsic methods', lambda: browser.script(
+        "const s = document.querySelector('#other-methods'); s?.scrollIntoView(); return s?.innerText"))
+    assert 'Residual income, excess return held' in other and 'Dividend discount' in other and 'PEG' not in other, other
+    if os.environ.get('BROWSER_ARTIFACTS'):
+        (Path(os.environ['BROWSER_ARTIFACTS']) / 'lender-other-methods.png').write_bytes(base64.b64decode(browser.command('GET', '/screenshot')))
     print("OK: lender saved forecast → new annual results → advances Summary → NIM/credit-cost variance → implied RoE → reload")
     print('OK: mocked AI command → cited lender proposal → explicit acceptance → checked research note → reload')
 
@@ -365,6 +371,12 @@ def check_design(browser, url, slug):
                 assert all(s['color'] != s['background'] and s['color'] not in ('rgb(255, 255, 255)', 'rgba(0, 0, 0, 0)') for s in selected), selected
             if artifacts:
                 (artifacts / f'{page}-{width}.png').write_bytes(base64.b64decode(browser.command('GET', '/screenshot')))
+            if page == 'valuation':  # the dividend discount and residual income beside the DCF, with the cross-checks
+                other = wait_for(f'{width}px other intrinsic methods', lambda: browser.script(
+                    "const s = document.querySelector('#other-methods'); s?.scrollIntoView(); return s?.innerText"))
+                assert 'Dividend discount' in other and 'Residual income' in other and 'PEG' in other, other
+                if artifacts:
+                    (artifacts / f'other-methods-{width}.png').write_bytes(base64.b64decode(browser.command('GET', '/screenshot')))
         if width == 1440:
             browser.click('button[aria-label="Switch light or dark theme"]')
             assert browser.script("return document.documentElement.dataset.theme") == 'dark'
