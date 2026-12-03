@@ -14,6 +14,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -21,12 +22,12 @@ import tempfile
 
 import openpyxl
 
-from tests.test_browser import Browser, ROOT, free_port, wait_for
+from tests.test_browser import Browser, ROOT, check_top_pages, free_port, wait_for
 from tests.test_model import fake_export, _bankify
 
-PAGES = ('summary', 'valuation', 'reverse-dcf', 'risks', 'tracking', 'peers',
-         'forecast', 'note', 'financials', 'statements/profit-and-loss',
-         'documents', 'ask', 'versions', 'football', 'precedents', 'lbo', 'merger', 'sotp', 'quality', 'qoe', 'market', 'montecarlo', 'tearsheet')
+# Every company page, read from route.ts's Page type, so a new page is checked here without editing this list
+PAGES = tuple('statements/profit-and-loss' if p == 'statements' else p for p in re.findall(
+    r"'([a-z-]+)'", re.search(r"export type Page =(.*?)\n(?!\s*\|)", (ROOT / 'web/src/route.ts').read_text(), re.S).group(1)))
 
 
 def api(browser, path, body=None):
@@ -316,6 +317,7 @@ def main():
                     # offline: NSE's published bhavcopy isn't reachable, so delivery degrades to its note (the hosted
                     # site never reads NSE's site data: SITE_API False, as demo_server sets it)
                     code = ("import sys; from pathlib import Path; from backend import server, demo_server, yahoo, sources; import uvicorn; from tests import test_hosted_workstation as t; "
+                            "from tests.test_browser import offline; offline(); "
                             "server.MODELS=Path(sys.argv[2]); yahoo._get=t.fake_yahoo; from backend import pdf_ai; pdf_ai.chat=t.fake_groq; "
                             "sources.SITE_API=False; server._bhav_delivery=lambda *a, **k: None; from backend import feeds; feeds._get=lambda *a: ([], None); "
                             "demo_server.app.mount('/',server.AppPages(directory=sys.argv[1],html=True),name='web'); "
@@ -497,11 +499,15 @@ def main():
                 wait_for('fund returns', lambda: browser.script("return /TVPI/.test(document.querySelector('#fund')?.innerText || '') && /1\\.50x/.test(document.querySelector('#fund').innerText)"))
                 print('OK: uploaded peer comparison → saved peer set; browser holdings → portfolio UI, value at risk, fund returns → native-anchor Excel export')
 
-                errors = [e for e in browser.command('POST', '/log', {'type': 'browser'}) if e['level'] == 'SEVERE']
+                # exchange data is offline here (offline()), so a page's 503 from our own API is expected; nothing else is
+                errors = [e for e in browser.command('POST', '/log', {'type': 'browser'}) if e['level'] == 'SEVERE'
+                          and not (not public and 'status of 503' in e['message'])]
                 assert not errors, errors
                 assert [p.name for p in private.iterdir()] == ['sentinel.txt']
                 assert (private / 'sentinel.txt').read_text() == 'Never read or mutate the personal library'
                 print('OK: no severe browser errors; private server library untouched')
+                if not public:  # the published site reads live feeds: its pages are not offline
+                    check_top_pages(browser, url)
             except BaseException:
                 log.flush(); log.seek(0); print(log.read(), file=sys.stderr)
                 if browser.session:

@@ -269,6 +269,50 @@ def check_phone(browser, url, bank_slug, industrial_slug):
     print("OK: 390px lender tracking and KPI history keep table scrolling inside the viewport")
 
 
+# The library pages: address, the start of the tab title, the rail link that is marked current.
+TOP_PAGES = (('/', 'Coverage'), ('/portfolio', 'Portfolio'), ('/screens', 'Screens'), ('/compare', 'Compare companies'),
+             ('/funds', 'Mutual funds'), ('/indices', 'Indices'), ('/ipos', 'IPOs'), ('/market', 'Market today'),
+             ('/economy', 'Economy'), ('/add', 'Add company'))
+
+
+def offline():
+    """Cut the server off from exchange, regulator and Yahoo data, as on a machine with no network: every fetch fails
+    the way an unreachable site does, and the pages say so. Called in the test server's process before it starts."""
+    from backend import sources, yahoo
+
+    def refuse(*args, **kwargs):
+        raise sources.Offline("Offline in tests.")
+
+    def no_yahoo(*args, **kwargs):
+        raise yahoo.Unavailable("Offline in tests.")
+    sources.Client.fetch = refuse
+    yahoo._get = no_yahoo
+
+
+def check_top_pages(browser, url):
+    """Each library page opens from its own address with its tab title, its heading and its rail link marked, settles,
+    and has no sideways scroll at 390px. A page lost from the routes, the rail or the titles in a merge fails here.
+    Exchange data is offline, so a 503 from our own API is expected; any other failed request or script error is not."""
+    for width in (1440, 390):
+        browser.command("POST", "/goog/cdp/execute", {"cmd": "Emulation.setDeviceMetricsOverride", "params": {
+            "width": width, "height": 900, "deviceScaleFactor": 1, "mobile": width < 500}})
+        for path, title in TOP_PAGES:
+            browser.navigate(url + path)
+            wait_for(f"{path} at {width}px", lambda: browser.script(
+                "return document.title.startsWith(arguments[0] + ' · ') && !!document.querySelector('#page-h')?.textContent", title))
+            wait_for(f"{path} settles", lambda: browser.script("return !document.querySelector('[aria-busy=\"true\"]')"))
+            if width > 500:
+                here = browser.script("return document.querySelector('.rail-nav a[aria-current=\"page\"]')?.getAttribute('href')")
+                assert here == path, (path, here)
+            else:
+                size = browser.script("return [innerWidth, document.documentElement.scrollWidth]")
+                assert max(size) <= width + 1, (path, size)
+    errors = [r for r in browser.command("POST", "/log", {"type": "browser"})
+              if r.get("level") == "SEVERE" and "status of 503" not in r["message"]]
+    assert not errors, f"Browser console errors on the library pages: {errors}"
+    print(f"OK: {len(TOP_PAGES)} library pages open by address with title, heading and rail link, no errors, no sideways scroll at 390px")
+
+
 def check_design(browser, url, slug):
     """Check principal research pages at desktop, laptop and phone widths.
 
@@ -363,7 +407,7 @@ def main():
             try:
                 # Set MODELS before uvicorn starts; scheduler and every storage path use it.
                 code = ("import sys; from pathlib import Path; from backend import server; import uvicorn; "
-                        "server.MODELS=Path(sys.argv[1]); "
+                        "from tests.test_browser import offline; offline(); server.MODELS=Path(sys.argv[1]); "
                         "uvicorn.run(server.app,host='127.0.0.1',port=int(sys.argv[2]))")
                 env = {**os.environ, "AUTO_CHECKS": "0", "LLM_CMD": mock_ai_command(temp)}
                 processes.append(subprocess.Popen([sys.executable, "-u", "-c", code, str(models), str(app_port)],
@@ -440,6 +484,7 @@ def main():
                 logs = browser.command("POST", "/log", {"type": "browser"})
                 errors = [r for r in logs if r.get("level") == "SEVERE"]
                 assert not errors, f"Browser console errors: {errors}"
+                check_top_pages(browser, url)
                 print("OK: browser upload → summary → keyboard forecast edit → disk autosave → reload → live-formula Excel download")
                 print(f"Growth {before:.4%} → {expected:.4%}; {len(formulas)} live Model formulas; temporary library only")
             except Exception:
