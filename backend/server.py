@@ -36,6 +36,7 @@ from backend import montecarlo
 from backend import qoe
 from backend import risk
 from backend import feeds
+from backend import funds
 from backend import workbook
 from backend import yahoo
 from backend import scores
@@ -3949,6 +3950,39 @@ def feeds_today(req: TodayRequest):
     """Today's exchange filings and large deals in the companies covered, and SEBI's and RBI's latest press
     releases: published feeds and files only, each item linked to its original."""
     return feeds.today(nse(), bse(), regulators(), [c.model_dump() for c in req.companies])
+
+
+# ---------- fund holdings: a fund house's monthly portfolio disclosure, uploaded (backend/funds.py) ----------
+
+FUNDS_MAX = 12 << 20  # a large fund house's month runs to a few MB
+
+
+def funds_holders(data, name, companies):
+    """The schemes in an uploaded portfolio disclosure that hold the companies covered; 422 when it isn't one."""
+    try:
+        cover = json.loads(companies or "[]")
+        cover = [Covered.model_validate(c).model_dump() for c in cover][:500] if isinstance(cover, list) else []
+    except (ValueError, ValidationError):
+        raise HTTPException(422, "The list of companies sent with the file isn't valid.")
+    try:
+        p = funds.read(data, name)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    try:
+        by_isin, why = funds.isins(nse()), None
+    except sources.Offline as e:  # matched by name alone
+        by_isin, why = {}, f"Matched by company name only: {e}"
+    return {"fund_house": p["fund_house"], "month": p["month"], "file": name, "schemes": len(p["schemes"]),
+            "holdings": sum(len(s["holdings"]) for s in p["schemes"]), "holders": funds.holders(p, cover, by_isin),
+            "note": why}
+
+
+@app.post("/api/funds/holders")
+async def funds_upload(file: UploadFile, companies: str = Form("[]")):
+    data = await file.read(FUNDS_MAX + 1)
+    if len(data) > FUNDS_MAX:
+        raise HTTPException(413, "That file is over 12 MB. A fund house's monthly portfolio is usually a few MB.")
+    return funds_holders(data, Path(file.filename or "portfolio.xlsx").name, companies)
 
 
 class AppPages(StaticFiles):

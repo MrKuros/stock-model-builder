@@ -593,6 +593,19 @@ def feeds_today(req: server.TodayRequest, request: Request):
     return server.feeds_today(req)
 
 
+@app.post("/api/funds/holders")
+async def funds_upload(request: Request, file: UploadFile, companies: str = Form("[]")):
+    if not pdf_ai.allow("funds:" + _client(request), limit=int(os.environ.get("FUNDS_LIMIT", "10"))):
+        raise HTTPException(429, "Too many uploads from this connection. Wait a few minutes and try again.")
+    try:
+        data = await file.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "That file is over 4 MB, the online app's limit. Use the app on your computer for larger files.")
+        return await run_in_threadpool(server.funds_holders, data, Path(file.filename or "portfolio.xlsx").name, companies)
+    finally:
+        await file.close()
+
+
 app.post("/api/peers/yahoo")(server.peers_yahoo)
 app.post("/api/merger/target/yahoo")(server.merger_target_yahoo)
 app.post("/api/peers/similar")(server.peers_similar)
