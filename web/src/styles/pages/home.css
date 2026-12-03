@@ -130,3 +130,15 @@
 @media (max-width: 640px) { .today-list li { grid-template-columns: minmax(0, 1fr); } }
 .today .pos { color: var(--pos); font-weight: 600; }
 .today .neg { color: var(--neg); font-weight: 600; }
+
+/* Alerts on Coverage (Alerts.tsx): fired first, with the reason and the evidence; then the ones set */
+.alerts { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; display: grid; gap: 10px; margin-top: 22px; min-width: 0; scroll-margin-top: 16px; }
+.alerts:focus { outline: none; }
+.alerts h2 { display: flex; align-items: center; gap: 8px; }
+.alerts details.fold > summary { padding: 8px 12px; }
+.alerts details.fold .today-list { padding: 0 12px 4px; }
+.alert-act { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.alert-form { display: grid; gap: 12px; }
+.alert-form .sel { width: 100%; }
+.watch-list li { grid-template-columns: minmax(180px, 1fr) minmax(0, 1fr) auto auto 40px; }
+@media (max-width: 760px) { .watch-list li { grid-template-columns: minmax(0, 1fr) 40px; } .watch-list .btn { grid-column: 1; justify-self: start; } }

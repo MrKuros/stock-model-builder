@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, clock, postJson, rs, type ModelSummary, type Watched, type WatchList } from './lib'
 import { ago, streamFetch } from './Fetch'
 import { Menu } from './Shell'
+import { AddAlert, watchTarget } from './Alerts'
 import { EmptyState } from './ui/EmptyState'
 
 const FRESH = 15 * 60_000 // a price this recent isn't asked for again (the server's cache says the same)
@@ -120,6 +121,7 @@ export function WatchSection({ list, models, onChange }: { list: WatchList | nul
           <span className="c-name"><b>{w.name}</b><span className="c-meta">{w.symbol}{w.industry ? ` · ${w.industry}` : ''}</span></span>
           <span className="w-px">{w.price != null ? <>CMP <b className="num mkt">Rs {rs(w.price)}</b> · {ago(w.at)}</> : 'No CMP yet'}</span>
           <a className="primary" href={`/add?symbol=${encodeURIComponent(w.symbol)}`}>Build model</a>
+          <AddAlert target={watchTarget(w)} label="Alert" />
           <Menu label={`More for ${w.name}`} items={[{ label: 'Stop watching', onClick: () => remove(w) }]} />
         </li>))}</ul></>}
       {error && <p className="error" role="alert">{error}</p>}

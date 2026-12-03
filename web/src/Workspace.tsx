@@ -26,6 +26,7 @@ import Scorecard from './Scorecard'
 import { compareHref, peerSlugs } from './compare'
 import { LenderFinancials, LenderImpliedPage, LenderValuationPage, isLender, lenderOf } from './Lender'
 import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, type Here, type MenuItem, type RailNote } from './Shell'
+import { AddAlert, AlertBell, targetOf } from './Alerts'
 import { ago, pendingMerge, streamFetch } from './Fetch'
 import { Accuracy, Changed, QuarterCard, ResultsReview, VarianceSheet, latestScored, quarterWords, unreviewed } from './Tracking'
 import { path } from './Draft'
@@ -275,6 +276,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   const values = { bear: pos(v?.scenarios.bear.per_share), base: pos(v?.scenarios.base.per_share), bull: pos(v?.scenarios.bull.per_share) }
   const mine = values[doc.active]
   const short = sym ?? shortName(company.name)
+  const row = models?.find(x => slugOf(x.id) === slug) // the library's row: alerts use its key, as Coverage checks them
   const hasQuarters = !!company.quarters?.dates.length
   const tracking = proj?.tracking
   const mineSrc = doc.assumption_sources[doc.active] ?? {}
@@ -425,7 +427,8 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
       break
     }
     case 'versions': page = <Versions versions={versions} slug={slug} open={route.version} name={shortName(company.name)} onRestore={onRestore} href={href} />; break
-    default: page = <Summary {...common} check={checkButton()} checkMsg={chk.msg} onReview={review} />
+    default: page = <Summary {...common} check={checkButton()} checkMsg={chk.msg} onReview={review}
+      alert={<AddAlert target={{ ...(row ? targetOf(row) : { key: sym || slug, name: company.name, slug, model: true }), price, values }} />} />
   }
 
   // ---- the tape: one line, the same place on every page: who, CMP against fair value, case, years, go to, Excel, ⋯ ----
@@ -461,6 +464,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
         {inert ? 'Reported years' : `${NAMES[doc.active]} · ${n}Y`} ▾</button>
       <GoTo className="t-go" />
       {excelButton('btn t-xl')}
+      <AlertBell className="bell t-bell" />
       <Menu label="More: results check, review, theme and keys" items={[...menu, { label: 'Switch light or dark theme', onClick: toggleTheme }, { label: 'Keyboard keys', onClick: openKeys }]} />
     </header>
   )

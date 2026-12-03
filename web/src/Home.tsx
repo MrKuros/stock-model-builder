@@ -8,6 +8,7 @@ import { fy, qfy } from './lib'
 import { Q_WORD, quarterWords } from './Tracking'
 import { T } from './Term'
 import { Prices, Spark, WatchSection } from './Watch'
+import { AlertsSection } from './Alerts'
 import AddPage, { type BuildApi, type OnAdd } from './Add'
 import { Notice } from './ui/Notice'
 
@@ -148,6 +149,8 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
         {delError && <Notice kind="error" alert>{delError}</Notice>}
       </section>
 
+      <AlertsSection models={latest} watch={watch?.watch ?? []} />
+
       <TodayPanel models={latest} />
 
       {!HOSTED && <WatchSection list={watch} models={latest} onChange={setWatch} />}
@@ -242,7 +245,7 @@ function AutoChecks() {
   return (
     <p className="small muted auto-line">
       <span>Scheduled checks {a.enabled ? 'on' : 'off'}{a.running ? ': checking now…'
-        : l ? <>: last {clock(l.done_at)}, {l.new.length ? <>new results for {l.new.map((r, i) => <span key={r.id}>{i ? ', ' : ''}<a href={pathOf(slugOf(r.id), 'tracking')}>{properName(r.company)}</a></span>)}</> : 'nothing new'}{l.failed < 0 ? ', the run stopped early' : l.failed ? `, ${l.failed} couldn’t be reached` : ''}{a.next_at ? `; next ${clock(a.next_at)}` : ''}</>
+        : l ? <>: last {clock(l.done_at)}, {l.new.length ? <>new results for {l.new.map((r, i) => <span key={r.id}>{i ? ', ' : ''}<a href={pathOf(slugOf(r.id), 'tracking')}>{properName(r.company)}</a></span>)}</> : 'nothing new'}{l.alerts ? <>, <a href="/#alerts">{l.alerts} alert{l.alerts > 1 ? 's' : ''} fired</a></> : null}{l.failed < 0 ? ', the run stopped early' : l.failed ? `, ${l.failed} couldn’t be reached` : ''}{a.next_at ? `; next ${clock(a.next_at)}` : ''}</>
         : a.enabled ? ': first run shortly after the app starts' : ''}.</span>{' '}
       <button type="button" className="link" onClick={flip} aria-describedby="auto-why">{a.enabled ? 'Turn off' : 'Turn on'}</button>
       <span id="auto-why" className="sr"> Checks NSE once a day for prices and new results, adds them and keeps your assumptions.</span>

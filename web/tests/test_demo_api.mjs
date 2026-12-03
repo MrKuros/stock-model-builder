@@ -36,6 +36,12 @@ try {
     if (path === '/api/company') { const body = input instanceof Request ? await input.clone().json() : JSON.parse(init.body); return Response.json({ ...parsed, company: body.company }) }
     if (path === '/api/parse') return Response.json(parsed)
     if (path === '/api/peers/metrics') return Response.json({ metrics: { pe: 20 } })
+    if (path === '/api/alerts/apply') { // the server's rules, stood in for: it gets the browser's list and one change
+      const body = input instanceof Request ? await input.clone().json() : JSON.parse(init.body)
+      if (body.add) return Response.json({ alerts: [...body.alerts, { id: `a${body.alerts.length}`, ...body.add }], fired: [] })
+      if (body.check) return Response.json({ alerts: body.alerts.map(a => ({ ...a, fired_at: 'now' })), fired: body.alerts })
+      return Response.json({ detail: 'No alert with that id' }, { status: 404 })
+    }
     if (path === '/api/portfolio/export') return new Response('workbook', { headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' } })
     return Response.json({ fallback: true, method: init?.method ?? 'GET' })
   } }
@@ -140,6 +146,18 @@ try {
   assert.equal(JSON.stringify(JSON.parse([...records.values()][0]).models), saved, 'No model is saved or versioned for a price')
   assert.equal((await (await fetch(`/api/models/${tick.id}`)).json()).doc.valuation.price, 10, 'Opening the model reads its saved CMP')
   assert.equal(JSON.parse([...records.values()][0]).prices['GONE.NS'], undefined, 'A failed ticker stores nothing')
+  // alerts: kept in this browser, checked by the server's rules on the list sent with each change, one change at a time
+  assert.deepEqual(await (await fetch('/api/alerts')).json(), { alerts: [], damaged: false })
+  const applied = () => calls.filter(p => p === '/api/alerts/apply').length
+  assert.deepEqual((await (await fetch('/api/alerts', json({ check: { rows: [] } }))).json()).fired, [])
+  assert.equal(applied(), 0, 'No alerts: a Coverage check asks nothing of the server')
+  await Promise.all([fetch('/api/alerts', json({ add: { key: 'TICK', name: 'Tick', kind: 'price_above', level: 1 } })),
+    fetch('/api/alerts', json({ add: { key: 'TICK', name: 'Tick', kind: 'results' } }))])
+  assert.deepEqual((await (await fetch('/api/alerts')).json()).alerts.map(a => a.kind), ['price_above', 'results'], 'Two clicks at once both land')
+  const checkedAlerts = await (await fetch('/api/alerts', json({ check: { rows: [] } }))).json()
+  assert.equal(checkedAlerts.fired.length, 2)
+  assert.equal(JSON.parse([...records.values()][0]).alerts[0].fired_at, 'now', 'what fired is kept in the browser')
+  assert.equal((await fetch('/api/alerts', json({ dismiss: 'nope' }))).status, 404)
   const key = [...records.keys()][0]; records.set(key, '{broken')
   assert.equal((await fetch('/api/models')).status, 409)
   assert.equal(records.get(key), '{broken', 'Never silently reset corrupt browser data')

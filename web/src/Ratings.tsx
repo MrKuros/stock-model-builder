@@ -5,6 +5,7 @@ import { TableWrap } from './ui/Table'
 import { Notice } from './ui/Notice'
 import { api, clock, postJson } from './lib'
 import { letterPages } from './letter-text'
+import { checkAlerts } from './Alerts'
 
 /** POST /api/company/ratings (backend/ratings.py): the company's credit-rating filings, each letter read by rules. */
 export interface Rating {
@@ -67,7 +68,7 @@ export function useRatings(symbol: string, name: string) {
     setBusy(true); setError(null); setData(null); letters.current = []
     api<CompanyRatings>('/api/company/ratings', postJson({ symbol, name }, ctl.signal))
       .then(async d => {
-        setData(d)
+        setData(d); checkAlerts({ facts: { [symbol]: { ratings: d.signals } } }) // rating alerts, on what was read
         const ls: Letter[] = d.filings.map(f => ({ date: f.date, category: f.category, subject: f.subject, url: f.url, source: f.source, pages: null, read: f.read, note: f.note }))
         letters.current = ls
         if (d.site_api || !d.filings.some(f => f.browser)) return
@@ -77,7 +78,8 @@ export function useRatings(symbol: string, name: string) {
           try { ls[i] = { ...ls[i], pages: await exchangeLetter(f.url, ctl.signal), read: 'browser', note: null } }
           catch (e) { if (ctl.signal.aborted) return; ls[i] = { ...ls[i], note: `Your browser couldn’t read the letter: ${(e as Error).message}`.slice(0, 300) } }
         }
-        setData({ ...d, ...await readLetters(name, ls, ctl.signal) })
+        const r = { ...d, ...await readLetters(name, ls, ctl.signal) }
+        setData(r); checkAlerts({ facts: { [symbol]: { ratings: r.signals } } }) // again, on the letters read in the browser
       })
       .catch(e => { if (!ctl.signal.aborted) setError((e as Error).message) })
       .finally(() => { if (!ctl.signal.aborted) { setBusy(false); setStep(null) } })

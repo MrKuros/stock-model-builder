@@ -11,11 +11,12 @@ const SCENARIOS = ['base', 'bear', 'bull'] as const
 const OFFLINE = 'Live exchange access is not configured on this shared site. Upload an Excel financials export instead. Your uploaded models and calculations still work.'
 type Live = { price: number; at: string }
 // prices: the last Yahoo quote per ticker from Refresh prices on Coverage; it reprices the list, never a saved model
-type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[]; prices?: Record<string, Live>; screens?: unknown[] }
+type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[]; prices?: Record<string, Live>; screens?: unknown[]; alerts?: unknown[] }
 type Detail = { parsed: Parsed; projection: Projection; summary: Summary }
 type Summary = ModelSummary & { lender: boolean; multiples: Multiples }
 const cache = new Map<string, { raw: string; result: Promise<Detail> }>()
 let installed = false
+let alertsQueue: Promise<unknown> = Promise.resolve() // alert changes, one after another (see /api/alerts below)
 
 class ApiError extends Error {
   constructor(message: string, readonly status = 422) { super(message) }
@@ -370,6 +371,21 @@ export function installDemoApi() {
         const data = read(), symbol = decodeURIComponent(path.slice('/api/watch/'.length))
         data.watch = data.watch.filter(w => w.symbol !== symbol); write(data)
         return response({ watch: data.watch, history: {} })
+      }
+      if (path === '/api/alerts' && method === 'GET') return response({ alerts: read().alerts ?? [], damaged: false })
+      if (path === '/api/alerts' && method === 'POST') {
+        // the rules run on the server (backend/alerts.py, /api/alerts/apply) on this browser's list; one change at a time,
+        // so a Coverage check and a click never overwrite each other
+        const op = await body()
+        const run = alertsQueue.then(async () => {
+          const list = read().alerts ?? []
+          if (op.check && !list.length) return { alerts: [], fired: [], damaged: false }
+          const r = await checked<{ alerts: unknown[]; fired: unknown[] }>(original, '/api/alerts/apply', { ...op, alerts: list })
+          write({ ...read(), alerts: r.alerts })
+          return { ...r, damaged: false }
+        })
+        alertsQueue = run.catch(() => undefined)
+        return response(await run)
       }
       if (path === '/api/portfolio' && ['GET', 'POST'].includes(method)) {
         if (method === 'POST') { const data = read(); data.holdings = normalizeHoldings((await body()).holdings); write(data) }

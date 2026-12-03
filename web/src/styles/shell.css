@@ -181,3 +181,17 @@ dialog.finder { padding: 0; width: min(640px, calc(100vw - 32px)); margin-top: 1
   .toast { bottom: calc(70px + env(safe-area-inset-bottom)); left: 16px; right: 16px; }
 }
 @media print { .tape, .lib-notice { display: none !important; } }
+
+/* Alerts bell (Alerts.tsx): in the rail, the phone top bar and the company tape; the count is what fired and waits */
+.bell { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); text-decoration: none; border-radius: var(--r); font: 400 12.5px var(--ui); }
+.bell > svg { width: 15px; height: 15px; flex: none; }
+.bell:hover { color: var(--ink); }
+.bell-n { display: inline-block; min-width: 18px; padding: 2px 5px; border-radius: 9px; background: var(--flag); color: var(--panel); font: 700 11px/14px var(--ui); text-align: center; font-variant-numeric: tabular-nums; }
+.rail-bell { width: 100%; min-height: 36px; padding: 7px 10px; margin-top: 8px; border: 1px solid var(--rule); background: var(--ground); }
+.rail-bell .bell-n { margin-left: auto; }
+.t-bell { min-height: 32px; padding: 4px 8px; border: 1px solid var(--rule); background: var(--ground); }
+.t-bell .bell-l, .m-bell .bell-l { display: none; }
+.m-bell { justify-content: center; min-width: 44px; min-height: 44px; position: relative; }
+.m-bell > svg { width: 18px; height: 18px; }
+.m-bell .bell-n { position: absolute; top: 4px; right: 2px; }
+@media (max-width: 760px) { .tape .t-bell { display: none; } }

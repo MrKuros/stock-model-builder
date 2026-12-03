@@ -24,11 +24,12 @@ interface Props {
   parsed: Parsed; doc: ModelDoc; setDoc: (f: (d: ModelDoc) => ModelDoc) => void; projection: Projection | null
   check: ReactNode; checkMsg: ReactNode // Check for new results, and what it last said
   onReview: () => void
+  alert?: ReactNode // Add alert: price, fair value, results, filings, ratings, ownership
 }
 
 /** Summary: the answer line, then five cards, each opening the page with its evidence; the note's thesis points,
  * data sources, and Mark as reviewed. */
-export default function Summary({ parsed, doc, setDoc, projection, check, checkMsg, onReview }: Props) {
+export default function Summary({ parsed, doc, setDoc, projection, check, checkMsg, onReview, alert }: Props) {
   const href = useHref()
   const ai = useAi()
   const { company, years } = parsed
@@ -125,7 +126,7 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
             : <p className="serif">No new results since the model was built{since ? ` (${when(since).replace(/ \d{4}$/, '')})` : ''}.
               {' '}Latest filed: {lastQ ? qfy(lastQ) : fy(years[years.length - 1])}.</p>}
           {qline && <p className="small"><a href={href('tracking', 'quarter')}>{qline}</a>.</p>}
-          {!fresh && <div className="acard-act">{check}</div>}
+          <div className="acard-act">{!fresh && check}{alert}</div>
           {checkMsg && <p className="small" role="status">{checkMsg}</p>}
           <a className="go" href={href('tracking')}>Results vs forecast</a>
         </article>

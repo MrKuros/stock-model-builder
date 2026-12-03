@@ -7,6 +7,7 @@ import { EmptyState } from './ui/EmptyState'
 import { useWidth } from './Ruler'
 import { niceTicks } from './Chart'
 import { useHref } from './route'
+import { checkAlerts } from './Alerts'
 import { api, postJson, type HoldingKey, type HoldingQuarter, type HoldingRule, type Parsed, type Shareholding } from './lib'
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -27,6 +28,9 @@ const LINES: { name: string; color: string; of: (r: HoldingQuarter) => number | 
 ]
 const STATUS = { flagged: ['high', 'Flagged'], clear: ['ok', 'Clear'], not_tested: ['not_checked', 'Not tested'] } as const
 const seen = new Map<string, Shareholding>() // per symbol, while the app is open: a page switch doesn't ask NSE again
+/** Promoter-stake and pledge alerts, on the filings just read (newest first). */
+const holdingAlerts = (symbol: string, d: Shareholding) => symbol && checkAlerts({ facts: { [symbol]: { holding: d.quarters.map(r => (
+  { date: r.date, promoter: r.shares?.promoter ?? r.promoter, pledge: r.pledge ? { pledged_pct_promoter: r.pledge.pledged_pct_promoter } : null })) } } })
 
 /** Diligence · Shareholding: NSE's quarterly shareholding pattern for the company's symbol, holders above 1%,
  * promoter pledge and three fixed rules. Every column links the XBRL filing it was read from. */
@@ -43,7 +47,7 @@ export function OwnershipPage({ parsed }: { parsed: Parsed }) {
     setBusy(true); setError(null)
     try {
       const d = await api<Shareholding>('/api/company/shareholding', postJson({ symbol, ...(quarters ? { quarters } : {}) }))
-      seen.set(symbol, d); setData(d)
+      seen.set(symbol, d); setData(d); holdingAlerts(symbol, d)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
   /** Shareholding XBRL files downloaded from NSE or BSE, read on the server in memory (the online app's way in). */
@@ -54,7 +58,7 @@ export function OwnershipPage({ parsed }: { parsed: Parsed }) {
     setBusy(true); setError(null)
     try {
       const d = await api<Shareholding>('/api/company/shareholding/files', { method: 'POST', body })
-      setData(d)
+      setData(d); holdingAlerts(d.symbol || sym, d)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
   useEffect(() => {

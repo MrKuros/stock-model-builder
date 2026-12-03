@@ -17,6 +17,7 @@ import { api, defaultPaths, postJson, seed, type ModelDoc, type AutoState, type 
 import { shortName } from './Note'
 import { isLender } from './Lender'
 import { LibraryNotice } from './HostedNotice'
+import { refreshAlerts } from './Alerts'
 
 const LAST = 'financial-model:last' // id of the last open model: only the old #note/#model/#evidence links need it now
 const SAVE_DELAY = 1500
@@ -273,6 +274,7 @@ export default function App() {
       const done = a.last?.done_at ?? null
       if (seen !== undefined && done && done !== seen)
         for (const r of a.last!.new) if (r.id && r.saved_at) scheduled?.postMessage({ type: 'saved', id: r.id, saved_at: r.saved_at, from: 'scheduled' } satisfies Msg)
+      if (seen !== undefined && done && done !== seen && a.last!.alerts) void refreshAlerts() // alerts the run fired
       seen = done
     }).catch(() => { /* an old server or a blip: look again later */ })
     look()

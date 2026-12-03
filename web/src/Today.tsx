@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, money, postJson, type ModelSummary } from './lib'
 import { Notice } from './ui/Notice'
+import { alertRows, checkAlerts } from './Alerts'
 
 interface Filing { company: string; symbol: string | null; code?: string | null; subject: string; text: string; link: string; published: string | null; exchange: 'NSE' | 'BSE'; rating?: boolean }
 interface Deal { kind: 'bulk' | 'block'; date: string | null; symbol: string; company: string; client: string; side: string; quantity: number; price: number; value_cr: number }
@@ -22,7 +23,10 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
   const load = () => {
     if (!companies.length) return
     setBusy(true); setError(null)
-    api<Today>('/api/feeds/today', postJson({ companies })).then(setT).catch(e => setError((e as Error).message)).finally(() => setBusy(false))
+    api<Today>('/api/feeds/today', postJson({ companies })).then(x => {
+      setT(x)
+      checkAlerts({ rows: alertRows(models), today: { announcements: x.announcements, deals: x.deals } }) // filing, rating and deal alerts
+    }).catch(e => setError((e as Error).message)).finally(() => setBusy(false))
   }
   useEffect(load, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!companies.length) return null

@@ -4,6 +4,7 @@ import { FINDER_EXTRAS, PAGE_META } from './pages'
 import { PageIndex } from './ui/PageIndex'
 import { gap, verdict, type ModelSummary, type Scenario } from './lib'
 import { PriceAxis } from './ui/PriceAxis'
+import { AlertBell } from './Alerts'
 
 const HOSTED = import.meta.env.VITE_DEMO === '1'
 const THEME = 'financial-model:theme'
@@ -267,6 +268,7 @@ export function HomeRail({ here, count, watching = null, foot }: { here: Top; co
     <div className="side">
       <Brand />
       <GoTo />
+      <AlertBell className="bell rail-bell" />
       <nav className="rail-nav" aria-label="Library">
         <div className="rail-g">
           <p className="rail-gh">Library</p>
@@ -290,6 +292,7 @@ export function PhoneTop({ short, menu }: { short?: string; menu: MenuItem[] }) 
           <button type="button" className="m-switch" onClick={() => openFinder('switch')} aria-label={`Company: ${short}. Switch company`}>
             <b>{short}</b> <span aria-hidden="true">▾</span></button></>
         : <><Brand short /><b className="mtop-name">Stock Model Builder</b></>}
+      <AlertBell className="bell m-bell" />
       <button type="button" className="kebab" onClick={() => openFinder('goto')} aria-label="Go to a page, tool or company">{SEARCH_ICON}</button>
       <Menu label="More: theme and keys" items={[...menu, { label: 'Switch light or dark theme', onClick: toggleTheme }, { label: 'Keyboard keys', onClick: openKeys }]} />
     </div>
