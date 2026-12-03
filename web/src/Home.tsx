@@ -2,7 +2,7 @@ import { TodayPanel } from './Today'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Confirm, Menu, Scale, ScaleHead, ScaleKey, Verdict, latestOf, slugOf } from './Shell'
 import { pathOf, placed } from './route'
-import { api, clock, fmt, postJson, properName, rs, gap, signed, verdict, type AutoState, type ModelSummary, type VerdictKind, type WatchList } from './lib'
+import { api, clock, fmt, postJson, properName, rs, gap, signed, verdict, when, px, type AutoState, type ModelSummary, type VerdictKind, type WatchList } from './lib'
 import { ago, streamFetch } from './Fetch'
 import { fy, qfy } from './lib'
 import { Q_WORD, quarterWords } from './Tracking'
@@ -191,6 +191,7 @@ function Row({ m, hist, versions, onDelete }: { m: ModelSummary; hist?: Paramete
         {v?.base != null && <span className="c-num">Base FV <b className="num ours">Rs {rs(v.base)}</b> · {m.price != null ? <>CMP <b className="num mkt">Rs {rs(m.price)}</b></>
           : <a href={pathOf(slug, 'valuation', '', null, 'v-price')}>Enter CMP</a>}{g ? ` · ${g}` : ''}</span>}
         <PriceNote m={m} />
+        {m.eod?.close != null && <span className="small muted" title="NSE’s official closing price, from its published end-of-day file">NSE close Rs {px(m.eod.close)} on {when(m.eod.date)}</span>}
       </div>
       <div className="c-look">
         <a href={pathOf(slug, 'risks')} className={signs ? 'warn' : undefined}>{m.flags == null ? 'Red flags' : signs ? `${signs} red flag${signs > 1 ? 's' : ''}` : 'No red flags'}</a>

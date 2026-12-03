@@ -403,6 +403,13 @@ export interface ModelSummary {
   multiples?: Record<'pe' | 'ev_ebitda' | 'pb', number | null> // at CMP on the last reported year (base case)
   history?: ScreenHistory | null // the reported lines Screens and the sector scorecard read (server.screen_history)
   technicals?: Technicals | null // the indicators Screens reads, from the prices saved with the model (server.screen_technicals)
+  eod?: Eod | null // NSE's own figures on the last trading day (Market.tsx withEod, from one published file for the library)
+}
+/** One share on NSE's last trading day, from its full bhavcopy (backend/market.py). change_pct and delivery are
+ * fractions; turnover in Rs crore; date ISO; source the file's link. */
+export interface Eod {
+  symbol: string; series: string; date: string; source: string; close: number | null; prev_close: number | null
+  change_pct: number | null; turnover: number | null; delivery: number | null
 }
 /** Reported years of a few lines (server.SCREEN_LINES): revenue (a lender's total income), ebitda, pat, cfo, roe, roce,
  * nd_ebitda, borrowings, lease, cash, investments, share_cap, reserves. A line not reported is null in that year. */
@@ -619,6 +626,8 @@ export const dec2 = (v: number) => inr2.format(v)
 
 /** Rs per share: whole rupees from 100 up, paise below (a Rs 12 stock needs them). */
 export const rs = (v: number) => (Math.abs(v) >= 100 ? money(v) : dec2(v))
+/** An exchange price to the paisa, as NSE prints it: 1,349.10. */
+export const px = (v: number) => v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 /** A share as a percentage, one decimal: 0.1663 -> "16.6%". */
 export const pc = (v: number | null | undefined) => fmt(v, 'pct')
 

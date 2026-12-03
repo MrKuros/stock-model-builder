@@ -252,10 +252,10 @@ const KeysFoot = () => (
   <div className="row"><ThemeButton /><button type="button" className="tbtn" onClick={openKeys} aria-label="Keyboard keys">Keys <kbd>?</kbd></button></div>
 )
 
-type Top = 'home' | 'add' | 'portfolio' | 'screens' | 'funds' | 'indices' | 'ipos'
-/** Coverage, Watchlist (local only: the shared site can't watch a ticker), Portfolio, Screens, Mutual funds, Indices, IPOs, Add company. */
+type Top = 'home' | 'add' | 'portfolio' | 'screens' | 'funds' | 'indices' | 'ipos' | 'market'
+/** Coverage, Watchlist (local only: the shared site can't watch a ticker), Portfolio, Screens, Mutual funds, Indices, Market today, IPOs, Add company. */
 const LIBRARY: [Top | 'watching', string, string][] = [['home', 'Coverage', '/'], ['watching', 'Watchlist', '/#watching'],
-  ['portfolio', 'Portfolio', '/portfolio'], ['screens', 'Screens', '/screens'], ['funds', 'Mutual funds', '/funds'], ['indices', 'Indices', '/indices'], ['ipos', 'IPOs', '/ipos'], ['add', 'Add company', '/add']]
+  ['portfolio', 'Portfolio', '/portfolio'], ['screens', 'Screens', '/screens'], ['funds', 'Mutual funds', '/funds'], ['indices', 'Indices', '/indices'], ['market', 'Market today', '/market'], ['ipos', 'IPOs', '/ipos'], ['add', 'Add company', '/add']]
 const library = (count: number | null, watching: number | null) => LIBRARY.filter(([k]) => !(HOSTED && k === 'watching'))
   .map(([k, label, href]) => ({ k, label, href, n: k === 'home' ? count : k === 'watching' ? watching : null }))
 
@@ -298,7 +298,7 @@ export function BottomBar({ here }: { here: Here | Top }) {
   const [all, setAll] = useState(false)
   if (typeof here === 'string') return (
     <nav className="bnav" aria-label="Library">
-      {library(null, null).filter(it => it.k !== 'funds' && it.k !== 'indices' && it.k !== 'ipos').map(it => <a key={it.k} href={it.href} aria-current={here === it.k ? 'page' : undefined}>
+      {library(null, null).filter(it => it.k !== 'funds' && it.k !== 'indices' && it.k !== 'ipos' && it.k !== 'market').map(it => <a key={it.k} href={it.href} aria-current={here === it.k ? 'page' : undefined}>
         {ICON[it.k === 'home' ? 'companies' : it.k]}{it.k === 'add' ? 'Add' : it.label}</a>)}
     </nav>
   )
@@ -356,7 +356,7 @@ export function Finder({ mode, onClose, models, here }: {
     side: <><Verdict price={m.price} values={m.values} words={false} /><Scale price={m.price} bear={m.values?.bear} base={m.values?.base} bull={m.values?.bull} size="mini" /></>,
   }))
   const lib: Item[] = library(null, null).filter(l => l.k !== 'add').map(l => ({ key: `l-${l.k}`, label: l.label, path: 'Library',
-    find: `${l.label} library ${l.k === 'home' ? 'companies list all' : l.k === 'portfolio' ? 'holdings fund returns' : l.k === 'funds' ? 'mutual fund schemes mf holdings amc portfolio disclosure nav returns cagr amfi compare' : l.k === 'ipos' ? 'ipo public issue new listing drhp rhp red herring prospectus offer document sebi price band' : l.k === 'screens' ? 'screen screener filter query compounders turnaround net cash cagr' : l.k === 'indices' ? 'index nifty sensex sectoral market valuation pe pb dividend yield' : 'watch tickers'}`, href: l.href }))
+    find: `${l.label} library ${l.k === 'home' ? 'companies list all' : l.k === 'portfolio' ? 'holdings fund returns' : l.k === 'funds' ? 'mutual fund schemes mf holdings amc portfolio disclosure nav returns cagr amfi compare' : l.k === 'ipos' ? 'ipo public issue new listing drhp rhp red herring prospectus offer document sebi price band' : l.k === 'screens' ? 'screen screener filter query compounders turnaround net cash cagr' : l.k === 'indices' ? 'index nifty sensex sectoral market valuation pe pb dividend yield' : l.k === 'market' ? 'market today gainers losers top movers most active turnover delivery 52 week high low advance decline breadth bhavcopy' : 'watch tickers'}`, href: l.href }))
   const toks = q.toLowerCase().split(/\s+/).filter(Boolean)
   // words naming the company ("tcs dcf") pick it, the rest pick the page; a company's name alone lists companies only
   const coWords = (co ? `${co.short} ${co.name}` : '').toLowerCase().split(/[^a-z0-9&]+/).filter(Boolean)

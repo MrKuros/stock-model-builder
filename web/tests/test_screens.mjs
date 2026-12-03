@@ -102,7 +102,13 @@ try {
   assert.deepEqual(names(S.run(preset('Near 52-week high'), T)), ['alpha', 'gamma'], '5% below the high is near (≥ −5%)')
   assert.equal(S.run(preset('Above 200-day average'), T).find(h => h.row.company === 'bank').missing, true)
   assert.deepEqual(names(S.run(screen([{ join: 'and', conditions: [{ metric: 'adtv', op: '>', value: 100 }] }]), T)), ['alpha', 'beta', 'gamma'], 'traded value in Rs crore')
-  assert.ok(preset('High delivery %').pending, 'delivery is not saved per company yet')
+  // delivery and turnover: NSE's last trading day, attached to the library rows from its full bhavcopy (row.eod)
+  const eod = (delivery, turnover) => ({ symbol: 'X', series: 'EQ', date: '2026-12-02', source: 'f', close: 1, prev_close: 1, change_pct: 0, delivery, turnover })
+  const E = [{ ...A, eod: eod(0.62, 40) }, { ...B, eod: eod(0.31, 900) }, { ...C, eod: eod(null, 5) }, bank]
+  assert.ok(!preset('High delivery %').pending, 'delivery comes with the library rows now')
+  assert.deepEqual(names(S.run(preset('High delivery %'), E)), ['alpha'], 'more than 50% delivered')
+  assert.equal(S.run(preset('High delivery %'), E).find(h => h.row.company === 'gamma').missing, true, 'no delivery figure (a BE share): not tested')
+  assert.equal(S.valueOf(E[1], 'turnover', 'FY2020'), 900, 'turnover in Rs crore, whatever year is chosen')
 
   // scorecard: cohort by industry (latest versions), medians, ranks with direction, ties share the better rank
   const it = S.cohort(rows, A, 'industry')

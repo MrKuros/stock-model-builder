@@ -72,6 +72,10 @@ export interface Metric {
 const TECH = 'Technicals (saved daily prices)'
 const tech = (key: keyof Technicals, label: string, short: string, unit: Unit): Metric =>
   ({ key, label, short, group: TECH, unit, cmp: true, hint: 'on the saved daily prices', of: c => { const v = c.row.technicals?.[key]; return typeof v === 'number' ? v : null } })
+/** NSE's own figures on the last trading day, from its published full bhavcopy (Market.tsx withEod, one file for the
+ * whole library): delivery % is the share of traded shares actually delivered, not squared off the same day. */
+const EOD = 'NSE, last trading day'
+const EOD_HINT = 'on NSE’s last trading day'
 export const METRICS: Metric[] = [
   { key: 'revenue', label: 'Revenue', short: 'Revenue', group: 'Reported lines', unit: 'cr', of: (c, i) => c.line('revenue')[i] ?? null },
   { key: 'ebitda', label: 'EBITDA', short: 'EBITDA', group: 'Reported lines', unit: 'cr', lender: false, of: (c, i) => c.line('ebitda')[i] ?? null },
@@ -113,8 +117,10 @@ export const METRICS: Metric[] = [
   tech('rs_6m', 'Relative strength against the Nifty 50, 6 months', 'RS vs Nifty 6M', 'pct'),
   tech('rs_1y', 'Relative strength against the Nifty 50, 1 year', 'RS vs Nifty 1Y', 'pct'),
   tech('adtv', 'Average daily traded value, 20 days', 'Traded value/day', 'cr'),
-  { key: 'delivery', label: 'Delivery % of traded quantity', short: 'Delivery %', group: TECH, unit: 'pct', cmp: true,
-    pending: 'Shown per company on Price & market risk', of: () => null },
+  { key: 'delivery', label: 'Delivery % of traded quantity', short: 'Delivery %', group: EOD, unit: 'pct', cmp: true, hint: EOD_HINT,
+    of: c => c.row.eod?.delivery ?? null },
+  { key: 'turnover', label: 'Traded value (turnover)', short: 'Turnover', group: EOD, unit: 'cr', cmp: true, hint: EOD_HINT,
+    of: c => c.row.eod?.turnover ?? null },
   { key: 'pledge', label: 'Promoter shares pledged', short: 'Pledged', group: 'Shareholding', unit: 'pct', pending: 'Coming with shareholding data', of: () => null },
   { key: 'promoter_chg', label: 'Change in promoter stake', short: 'Δ promoter', group: 'Shareholding', unit: 'pp', years: [1, 3], pending: 'Coming with shareholding data', of: () => null },
 ]
@@ -192,7 +198,7 @@ export const PRESETS: (Omit<Screen, 'id'> & { why: string; pending?: string })[]
     groups: [{ join: 'and', conditions: [{ metric: 'rsi', op: '<', value: 30 }] }] },
   { name: 'Near 52-week high', why: 'Last close within 5% of its 52-week high', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'from_high', op: '>=', value: -5 }] }] },
-  { name: 'High delivery %', why: 'More than half the shares traded taken for delivery', pending: 'Shown per company on Price & market risk', join: 'and', year: null,
+  { name: 'High delivery %', why: 'More than half the shares traded on the last trading day taken for delivery', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'delivery', op: '>', value: 50 }] }] },
   { name: 'High promoter pledge', why: 'Promoter shares pledged above 20%', pending: 'Coming with shareholding data', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'pledge', op: '>', value: 20 }] }] },

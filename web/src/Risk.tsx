@@ -11,7 +11,7 @@ import { MarketFeed } from './MarketFeed'
 import { PriceChart } from './ui/PriceChart'
 import { niceTicks } from './Chart'
 import { useWidth } from './Ruler'
-import { api, fmt, money, postJson, rs, type Band, type Bands, type Delivery, type ModelDoc, type Multiple, type Parsed, type PriceSeries, type Projection, type Technicals } from './lib'
+import { api, fmt, money, postJson, px, rs, type Band, type Bands, type Delivery, type Eod, type ModelDoc, type Multiple, type Parsed, type PriceSeries, type Projection, type Technicals } from './lib'
 import { IndexCompare } from './Indices'
 
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
@@ -66,6 +66,12 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
   // NSE's symbol: the Yahoo ticker's (TCS.NS), else the exchange the company was added from
   const src = co.source, nseSym = sym?.endsWith('.NS') ? sym.slice(0, -3) : !sym && src?.exchange === 'NSE' ? src.symbol : null
   const dl = useCached<Delivery>(nseSym ? `delivery ${nseSym}` : null, () => api<Delivery>('/api/market/delivery', postJson({ symbol: nseSym })))
+  // NSE's official close from its published end-of-day file, beside the price source's last close
+  const eod = useCached<{ error: string | null; source: string | null; rows: Record<string, Eod> }>(nseSym ? `eod ${nseSym}` : null,
+    () => api('/api/market/eod', postJson({ symbols: [nseSym] })))
+  const nc = nseSym ? eod?.rows?.[nseSym] ?? null : null
+  const ncLine = nc?.close != null && eod?.source ? <>Rs {px(nc.close)} on {when(nc.date)}{nc.change_pct != null && <span className="small muted"> ({signedPc(nc.change_pct)} on the day)</span>},
+    from <a href={eod.source} target="_blank" rel="noreferrer">NSE’s bhavcopy</a></> : null
   const pe = b?.multiples?.pe
   return <>
     <PageHead page="market"
@@ -79,6 +85,7 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
       <aside className="card wb-in" aria-labelledby="rk-in-h">
         <h2 id="rk-in-h">Prices</h2>
         <MarketFeed parsed={parsed} doc={doc} setDoc={setDoc} />
+        {ncLine && <p className="small wide">NSE official close: {ncLine}. The exchange’s own closing price, beside Yahoo’s.</p>}
         {d.prices && <p className="small wide">{d.prices.close.length} days stored, {d.prices.dates[0]} to {d.prices.dates[d.prices.dates.length - 1]}
           {d.prices.index.some(x => x != null) ? ', with the index' : ', no index (no beta)'}.{' '}
           <button type="button" className="link" onClick={() => setDoc(x => ({ ...x, deals: { ...dealsOf(x), prices: null } }))}>Remove</button></p>}
@@ -200,7 +207,7 @@ function PriceSections({ b, dl, nseSym }: { b: Bands | null; dl: Delivery | null
           {hl && <>
             <tr><th scope="row">52-week high ({when(hl.high_on)})</th><td>Rs {rs(hl.high)} <span className="small muted">{pc(hl.from_high)} from it</span></td></tr>
             <tr><th scope="row">52-week low ({when(hl.low_on)})</th><td>Rs {rs(hl.low)} <span className="small muted">+{pc(hl.from_low)} above it</span></td></tr>
-            <tr><th scope="row">Last close ({when(hl.on)})</th><td>Rs {rs(hl.price)}</td></tr>
+            <tr><th scope="row">Last close ({when(hl.on)}) <span className="small muted">{b.source?.startsWith('Yahoo') ? 'Yahoo Finance' : 'saved prices'}</span></th><td>Rs {rs(hl.price)}</td></tr>
           </>}
           {nseSym && (dl && !dl.error && dl.quantity != null ? <>
             <tr><th scope="row">Delivery quantity <span className="small muted">{dl.source ?? 'NSE'}, {dl.as_of ?? 'today'}</span></th><td>{money(dl.quantity)}{dl.traded != null && <span className="small muted"> of {money(dl.traded)} traded</span>}</td></tr>
@@ -211,7 +218,8 @@ function PriceSections({ b, dl, nseSym }: { b: Bands | null; dl: Delivery | null
       </TableWrap></div>
     </div>}
     {nseSym && <p className="small muted">Delivery: shares marked for delivery against all shares traded, from NSE for {nseSym}: its quote during the day (refreshed at most every 15 minutes),
-      else its published end-of-day bhavcopy. A high share delivered means buyers taking the shares rather than trading within the day.</p>}
+      else its published end-of-day bhavcopy. A high share delivered means buyers taking the shares rather than trading within the day.
+      NSE’s official close is the exchange’s own closing price (the average of the last half hour of trading); it can differ a little from the last traded price.</p>}
   </section>
 }
 

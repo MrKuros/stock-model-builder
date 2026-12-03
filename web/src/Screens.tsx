@@ -190,6 +190,7 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
           reported year. A CAGR needs both ends positive; “years grew” counts the years with growth in the window; CFO/PAT is cumulative over the window.
           Technicals (moving averages, RSI, crosses, 52-week range, relative strength against the Nifty 50, traded value)
           are read on the daily prices saved with each model, as of their last day; fetch prices on Price &amp; market risk to add or refresh them.
+          Delivery % (the share of traded shares actually delivered, not bought and sold again the same day) and turnover are NSE’s own figures for the last trading day, from its published end-of-day file.
           A company without a value for a condition fails it. EBITDA, ROCE, debt and net cash are not tested for banks and NBFCs.</p>
       </section>
     </main>

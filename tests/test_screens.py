@@ -64,6 +64,31 @@ class Screens(unittest.TestCase):
         self.assertEqual(lrow["history"]["lines"]["revenue"], [x["total_income"] for x in b["hist"]])
         self.assertIsNone(lrow["industry"])
 
+    def test_library_delivery(self):
+        """The High delivery % screen: the library rows' NSE symbols get delivery %, turnover and NSE's official close
+        from one published bhavcopy (POST /api/market/eod, merged in the browser by Market.tsx withEod)."""
+        from datetime import datetime
+        from backend import market
+        from tests.test_market import local_mode, published
+        local_mode(self)
+        market._latest.clear()
+        parsed = self.client.get("/api/sample").json()
+        base = {k: {"start": v, "end": None} for k, v in parsed["defaults"].items()}
+        for sym, name in (("TCS", "Tata Consultancy Services Ltd"), ("M&M", "Mahindra & Mahindra Ltd"), ("NOTRADED", "Quiet Ltd")):
+            company = {**copy.deepcopy(parsed["company"]), "name": name, "source": {"symbol": sym, "exchange": "NSE"}}
+            server.save_model(server.ModelDoc.model_validate({"version": 6, "company": company, "n": 5,
+                                                              "scenarios": {s: copy.deepcopy(base) for s in model.SCENARIOS}}), self.root)
+        syms = sorted(r["symbol"] for r in self.client.get("/api/models").json())
+        asked = []
+        with patch.object(sources.Client, "fetch", side_effect=published(asked)), \
+                patch.object(market, "datetime", wraps=datetime) as dt:
+            dt.now.return_value = datetime(2026, 12, 2, 20, 0)
+            e = self.client.post("/api/market/eod", json={"symbols": syms}).json()
+        self.assertEqual(e["date"], "2026-12-02")
+        self.assertEqual({s: (r["delivery"], r["turnover"], r["close"]) for s, r in e["rows"].items()},
+                         {"TCS": (0.4227, 894.9767, 2522.3), "M&M": (0.5338, 623.8359, 3428.2)}, "a symbol not traded is left out")
+        self.assertEqual(len(asked), 1, "one file serves the whole library")
+
     def test_library_technicals(self):
         """Each library row carries technicals.summary of the prices saved with that model (None without prices), quickly."""
         import json

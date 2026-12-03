@@ -5,6 +5,7 @@ import Funds from './Funds'
 import Ipos from './Ipos'
 import Screens from './Screens'
 import Indices from './Indices'
+import Market, { withEod } from './Market'
 import AddPage, { useBuild, watchSymbol, type AddOpts } from './Add'
 import Workspace from './Workspace'
 import { openAsk } from './Ask'
@@ -111,7 +112,11 @@ export default function App() {
   }, [])
 
   const loadList = useCallback(() => api<ModelSummary[]>('/api/models')
-    .then(ms => { setModels(ms); setListError(null); return ms })
+    .then(ms => {
+      setModels(ms); setListError(null)
+      withEod(ms).then(x => { if (x) setModels(cur => cur === ms ? x : cur) }) // NSE's official close, delivery %, turnover
+      return ms
+    })
     .catch(e => { setModels(ms => ms ?? []); setListError(`Couldn’t list saved models: ${(e as Error).message}`); return null }), [])
   // the coverage list is fresh whenever you come back to it (values move as you edit)
   useEffect(() => { if (!route.slug || models == null) loadList() }, [route.slug]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -378,7 +383,7 @@ export default function App() {
   if (open) lastUrl.current = location.pathname + location.search
   useEffect(() => {
     if (route.slug) return
-    document.title = route.top === 'add' ? `Add company · ${TITLE}` : route.top === 'portfolio' ? `Portfolio · ${TITLE}` : route.top === 'funds' ? `Mutual funds · ${TITLE}` : route.top === 'ipos' ? `IPOs · ${TITLE}` : route.top === 'screens' ? `Screens · ${TITLE}` : route.top === 'indices' ? `${route.sub ? `${route.sub} · ` : ''}Indices · ${TITLE}` : route.top === 'none' ? `No page here · ${TITLE}` : `Coverage · ${TITLE}`
+    document.title = route.top === 'add' ? `Add company · ${TITLE}` : route.top === 'portfolio' ? `Portfolio · ${TITLE}` : route.top === 'funds' ? `Mutual funds · ${TITLE}` : route.top === 'ipos' ? `IPOs · ${TITLE}` : route.top === 'screens' ? `Screens · ${TITLE}` : route.top === 'indices' ? `${route.sub ? `${route.sub} · ` : ''}Indices · ${TITLE}` : route.top === 'market' ? `Market today · ${TITLE}` : route.top === 'none' ? `No page here · ${TITLE}` : `Coverage · ${TITLE}`
     if (route.anchor) { window.setTimeout(() => document.getElementById(route.anchor)?.scrollIntoView({ block: 'start' }), 60); return }
     window.scrollTo({ top: route.y ?? 0, behavior: 'instant' })
     if (openRef.current) flushRef.current() // the list shows the values you just set
@@ -408,7 +413,7 @@ export default function App() {
       setParsed={next => setParsed(p => p && mine<Parsed>(x => ({ ...next, restated: x.restated }))(p))} onDelete={removeOpen} />
     {global}
   </>)
-  const top = route.top === 'add' || route.top === 'portfolio' || route.top === 'funds' || route.top === 'screens' || route.top === 'indices' || route.top === 'ipos' ? route.top : 'home'
+  const top = route.top === 'add' || route.top === 'portfolio' || route.top === 'funds' || route.top === 'screens' || route.top === 'indices' || route.top === 'ipos' || route.top === 'market' ? route.top : 'home'
   const n = models ? new Set(models.map(m => slugOf(m.id))).size : null
   const building = build.b.symbol && build.b.state !== 'done' && route.top !== 'add'
   return (
@@ -438,6 +443,8 @@ export default function App() {
           ? <Screens models={models} error={listError} />
           : route.top === 'indices'
           ? <Indices sub={route.sub} />
+          : route.top === 'market'
+          ? <Market models={models} />
           : route.top === 'add'
           ? <main id="main" className="page" tabIndex={-1}>
               <AddPage models={models} build={build} onAdd={add} onWatch={watchIt} watchMsg={watchMsg} /></main>

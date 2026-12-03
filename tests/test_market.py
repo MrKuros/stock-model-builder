@@ -11,7 +11,15 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend import market, server, sources
-from tests.test_shareholding import local_mode
+
+
+def local_mode(test):
+    """The local app (tests.test_shareholding's, not imported: that module imports the hosted server, which moves the
+    library for the whole process)."""
+    for p in (patch.object(sources, "SITE_API", True), patch.object(server, "CACHE_HOME", None)):
+        p.start()
+        test.addCleanup(p.stop)
+
 
 FIX = Path(__file__).parent / "fixtures" / "market"
 DAYS = ("02122026", "27112026")
