@@ -122,7 +122,7 @@ export function SegmentsPage({ parsed }: { parsed: Parsed }) {
       actions={sym && data?.published ? <button type="button" className="btn" disabled={busy} onClick={() => load(sym, data.basis)}>{busy ? 'Reading NSE…' : 'Read again'}</button> : undefined} />
     {(!own || sym !== own) && <form className="feed-row" onSubmit={e => { e.preventDefault(); const s = typed.trim().toUpperCase(); if (s) { setSym(s); if (s === sym) void load(s) } }}>
       <label htmlFor="seg-sym" className="label">NSE symbol</label>
-      <input id="seg-sym" value={typed} onChange={e => setTyped(e.target.value)} placeholder="ITC" maxLength={20} autoCapitalize="characters" spellCheck={false} />
+      <input id="seg-sym" className="cell-in wide" value={typed} onChange={e => setTyped(e.target.value)} placeholder="ITC" maxLength={20} autoCapitalize="characters" spellCheck={false} />
       <button type="submit" className="btn" disabled={busy || !typed.trim()}>{busy ? 'Reading NSE…' : 'Read filings'}</button>
     </form>}
     {error && data && <Notice kind="error" alert>{error}</Notice>}

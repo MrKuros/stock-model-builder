@@ -98,7 +98,7 @@ export function GovernancePage({ parsed }: { parsed: Parsed }) {
     : data ? <>No corporate governance report read for {data.symbol}{data.changes.length ? `; ${data.changes.length} changes read` : ''}.</> : null
   const symbolForm = <form className="feed-row" onSubmit={e => { e.preventDefault(); const t = typed.trim().toUpperCase(); if (t) { setSym(t); if (t === sym) void load(t) } }}>
     <label htmlFor="gov-sym" className="label">NSE symbol</label>
-    <input id="gov-sym" value={typed} onChange={e => setTyped(e.target.value)} placeholder="TCS" maxLength={20} autoCapitalize="characters" spellCheck={false} />
+    <input id="gov-sym" className="cell-in wide" value={typed} onChange={e => setTyped(e.target.value)} placeholder="TCS" maxLength={20} autoCapitalize="characters" spellCheck={false} />
     <button type="submit" className="btn" disabled={busy || !typed.trim()}>{busy ? 'Reading NSE…' : 'Read filings'}</button>
   </form>
   const person = (p: Person | undefined) => (p?.name ? <>{p.name}<span className="cell-sub small muted">{p.source}</span></> : <span className="muted">{p?.source ?? 'Not named'}</span>)

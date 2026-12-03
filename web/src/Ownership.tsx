@@ -81,7 +81,7 @@ export function OwnershipPage({ parsed }: { parsed: Parsed }) {
     : data ? <>NSE lists no shareholding filings for {data.symbol}.</> : null
   const symbolForm = <form className="feed-row" onSubmit={e => { e.preventDefault(); const s = typed.trim().toUpperCase(); if (s) { setSym(s); if (s === sym) void load(s) } }}>
     <label htmlFor="own-sym" className="label">NSE symbol</label>
-    <input id="own-sym" value={typed} onChange={e => setTyped(e.target.value)} placeholder="TCS" maxLength={20} autoCapitalize="characters" spellCheck={false} />
+    <input id="own-sym" className="cell-in wide" value={typed} onChange={e => setTyped(e.target.value)} placeholder="TCS" maxLength={20} autoCapitalize="characters" spellCheck={false} />
     <button type="submit" className="btn" disabled={busy || !typed.trim()}>{busy ? 'Reading NSE…' : 'Read filings'}</button>
   </form>
 
