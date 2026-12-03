@@ -605,6 +605,15 @@ def ipos(request: Request):
     return server.ipos()
 
 
+@app.get("/api/economy")
+def economy_data(request: Request):
+    """MoSPI's open data API and RBI's published pages, a few loads per visitor (kept hours in the scratch folder,
+    a few small answers, never a bulk copy)."""
+    if not pdf_ai.allow("economy:" + _client(request), limit=int(os.environ.get("ECONOMY_LIMIT", "20"))):
+        raise HTTPException(429, "Too many economy loads from this connection. Wait a few minutes and try again.")
+    return server.economy_data()
+
+
 app.post("/api/peers/yahoo")(server.peers_yahoo)
 app.post("/api/merger/target/yahoo")(server.merger_target_yahoo)
 app.post("/api/peers/similar")(server.peers_similar)

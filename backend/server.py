@@ -4490,6 +4490,28 @@ def import_financials(req: FinancialImportRequest):
         raise HTTPException(422, str(exc))
 # ---- end IPOs ----
 
+# ---- Economy (top page; the DCF's risk-free rate and terminal growth checks): MoSPI's open API and RBI (economy.py) ----
+from backend import economy  # noqa: E402  kept with its endpoint
+
+
+def economy_client(root=None):
+    """MoSPI's API and RBI's pages: a polite client of their own (one request a second per site), no home page first."""
+    root = root or MODELS
+    with _clients_lock:
+        key = (root, "economy")
+        if key not in _clients:
+            _clients[key] = sources.Client(_cache(root, "economy"), economy.HOSTS, None, name="MoSPI and RBI",
+                                           api={"Accept": "application/json, text/html, */*"})
+        return _clients[key]
+
+
+@app.get("/api/economy")
+def economy_data():
+    """CPI and WPI inflation, IIP and real GDP growth (MoSPI), the repo rate and the 10-year bond yield (RBI): latest
+    values and about ten years back, each with its period, release and source."""
+    return economy.fetch(economy_client())
+# ---- end Economy ----
+
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the install manifest
 
