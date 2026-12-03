@@ -4116,6 +4116,44 @@ def company_events(req: EventsRequest):
     the exchanges' data interfaces aren't read (the shared site), their published feeds and links instead."""
     return events.fetch(nse(), _sym(req.symbol), req.since, bse=bse(), name=req.name)
 
+# ---- Shareholding (Diligence · Shareholding): NSE's quarterly shareholding filings read by rules (shareholding.py) ----
+from backend import shareholding  # noqa: E402  kept with its endpoint
+
+
+class ShareholdingRequest(BaseModel):
+    symbol: str = Field(max_length=40)
+    quarters: int = Field(shareholding.QUARTERS, ge=1, le=200)  # filings to fetch, newest first; 200 = all of them
+
+
+def company_shareholding(req: ShareholdingRequest):
+    """The shareholding pattern quarter by quarter, holders above 1%, promoter pledge and the three rules. Each
+    filing's XBRL is fetched once and kept; NSE refusing returns what is kept, with the reason in `error`."""
+    try:
+        return shareholding.history(nse(), _sym(req.symbol), req.quarters)
+    except sources.Offline as e:
+        raise HTTPException(503, str(e))
+
+
+async def company_shareholding_files(files: list[UploadFile], symbol: str | None = Form(None)):
+    """Shareholding XBRL files the user downloaded from NSE or BSE, read in memory (never kept): the same payload."""
+    if len(files) > shareholding.MAX_FILES:
+        raise HTTPException(422, f"Add at most {shareholding.MAX_FILES} quarters' files at a time.")
+    got = []
+    for f in files:
+        data = await f.read(sources.MAX_XBRL + 1)
+        if len(data) > sources.MAX_XBRL:
+            raise HTTPException(413, f"{f.filename} is over {sources.MAX_XBRL >> 20} MB; a shareholding XBRL file is about 1 MB.")
+        got.append(((f.filename or "shareholding.xml")[:200], data))
+    try:
+        return shareholding.uploaded(got, _sym(symbol) if symbol else None)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+app.post("/api/company/shareholding")(company_shareholding)
+app.post("/api/company/shareholding/files")(company_shareholding_files)
+# ---- end Shareholding ----
+
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the install manifest
 

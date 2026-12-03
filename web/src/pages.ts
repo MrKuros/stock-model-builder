@@ -49,6 +49,8 @@ export const PAGE_META: Record<Page, PageMeta> = {
     keywords: 'credit altman z piotroski f-score dupont roic leverage coverage interest cover', lender: 'na' },
   market: { label: 'Price & market risk', group: 'Diligence', purpose: 'How the share price has behaved and is valued against its own history: returns against the Nifty, the 52-week range, delivery, P/E, P/B and EV/EBITDA bands, volatility, beta, drawdowns and one-day value at risk.',
     keywords: 'beta volatility drawdown var value at risk prices returns band chart p/e band pe band p/b band ev/ebitda band historical multiples delivery 52-week high low nifty relative performance' },
+  ownership: { label: 'Shareholding', group: 'Diligence', purpose: 'Who owns the company, quarter by quarter from its NSE filings: promoter, FPI, DII and retail stakes, holders above 1%, promoter pledge and three rules.',
+    keywords: 'shareholding promoter fii fpi dii mutual fund insurance retail pledge encumbered holders ownership pattern' },
   lbo: { label: 'LBO', group: 'Transactions', purpose: 'A leveraged buyout on the base-case forecast: sources and uses, a yearly debt schedule, covenants, and the sponsor’s IRR and MOIC.',
     keywords: 'leveraged buyout irr moic sponsor debt schedule covenant sources uses private equity pe', lender: 'na' },
   merger: { label: 'Merger model', group: 'Transactions', purpose: 'An acquisition of another company: the offer, how it is paid for, purchase price allocation, and EPS accretion or dilution.',

@@ -739,3 +739,32 @@ export interface CompanyEvents {
   symbol: string; since: string | null; site_api: boolean; actions: EventList<CorporateAction>; meetings: EventList<BoardMeeting>
   announcements: EventList<Announcement>; insider: EventList<InsiderTrade> & { summary: PromoterSummary }; sast: EventList<SastDisclosure>
 }
+/** POST /api/company/shareholding (shareholding.py): NSE's quarterly shareholding filings, read by rules. Every % is
+ * of all shares, in percent (71.77); changes in percentage points. */
+export type HoldingKey = 'promoter' | 'fpi' | 'mf' | 'insurance' | 'banks' | 'other_dii' | 'retail' | 'corporate' | 'others'
+export interface Pledge {
+  combined: boolean // filed before 2025: pledged and otherwise encumbered as one number
+  pledged_shares: number | null; encumbered_shares: number | null
+  pledged_pct_promoter: number | null; pledged_pct_total: number | null
+  encumbered_pct_promoter: number | null; encumbered_pct_total: number | null
+  ndu_pct_promoter: number | null; other_pct_promoter: number | null
+}
+export interface HoldingQuarter {
+  date: string; filed: string | null; promoter: number | null; public: number | null; xbrl: string | null; revised: boolean
+  read: boolean; problem?: string; file?: string // an uploaded file, when not fetched from NSE
+  shares?: Record<HoldingKey, number>; total_shares?: number; non_public?: number; pledge?: Pledge | null
+}
+export interface Holder { name: string; category: string; promoter: boolean; pct: number | null; shares?: number; previous: number | null; change: number | null }
+export interface HoldingRule { key: string; title: string; rule: string; status: 'flagged' | 'clear' | 'not_tested'; detail: string; change?: number }
+export interface Shareholding {
+  symbol: string; source: string
+  categories: { key: HoldingKey; label: string; hint: string }[]
+  quarters: HoldingQuarter[] // newest first
+  year_ago: string | null; change: Record<HoldingKey, number> | null
+  holders: { date: string; previous: string | null; rows: Holder[] } | null
+  rules: HoldingRule[]
+  read: number; with_xbrl: number; missing: number; older: number
+  error: string | null; cut: string | null
+  links: { label: string; url: string }[] // the company's shareholding filings on NSE and BSE
+  published: boolean; notice: string | null // false on the online app: it reads no exchange data interface, only files you add
+}

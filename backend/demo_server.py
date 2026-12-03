@@ -53,7 +53,7 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = MAX_BODY if scope["path"] in ("/api/parse", "/api/xbrl") else MAX_JSON
+        limit = MAX_BODY if scope["path"] in ("/api/parse", "/api/xbrl", "/api/company/shareholding/files") else MAX_JSON
         body = bytearray()
         while True:
             message = await receive()
@@ -628,6 +628,16 @@ def company_events(req: server.EventsRequest, request: Request):
     if not pdf_ai.allow("events:" + _client(request), limit=int(os.environ.get("EVENTS_LIMIT", "20"))):
         raise HTTPException(429, "Too many event lookups from this connection. Wait a few minutes and try again.")
     return server.company_events(req)
+
+@app.post("/api/company/shareholding")
+def company_shareholding(req: server.ShareholdingRequest, request: Request):
+    server._sym(req.symbol)  # a bad symbol is refused before it counts against the limit
+    if not pdf_ai.allow("shareholding:" + _client(request), limit=int(os.environ.get("SHAREHOLDING_LIMIT", "10"))):
+        raise HTTPException(429, "Too many shareholding requests from this connection. Wait a few minutes and try again.")
+    return server.company_shareholding(req)
+
+
+app.post("/api/company/shareholding/files")(server.company_shareholding_files)  # the visitor's own files, never kept
 
 
 app.post("/api/peers/yahoo")(server.peers_yahoo)
