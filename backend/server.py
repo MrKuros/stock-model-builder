@@ -3073,7 +3073,7 @@ def auto_run(root=None, now=None):
         return None
     try:
         started = (now or datetime.now()).isoformat(timespec="seconds")
-        prices, new, failed = {}, [], 0
+        prices, new, failed, fired = {}, [], 0, 0
         try:
             prices = next((e for e in refresh_prices(root, now) if "done" in e), {})
             for e in check_all(now):
@@ -3081,10 +3081,12 @@ def auto_run(root=None, now=None):
                 if r.get("status") == "new":
                     new.append({k: r.get(k) for k in ("id", "company", "saved_at", "text")})
                 failed += r.get("status") == "failed"
+            fired = alerts_scheduled(root)  # your alerts, on the fresh prices and results
         except Exception:  # noqa: BLE001  a run that died is still a run: it waits a day like a finished one
             failed = -1
         last = {"started_at": started, "done_at": datetime.now().isoformat(timespec="seconds"),
-                "prices": {k: prices.get(k) for k in ("checked", "missed", "stopped")}, "new": new, "failed": failed}
+                "prices": {k: prices.get(k) for k in ("checked", "missed", "stopped")}, "new": new, "failed": failed,
+                "alerts": fired}
         _write(root / AUTO, json.dumps({**auto_state(root), "last": last}).encode())
         return last
     finally:
@@ -4762,6 +4764,139 @@ def table_company(request: Request, s: str, name: str, fmt: str):
         raise HTTPException(404, f"{doc.company.name} has no {tables.STATEMENTS[name][0].lower()} table.")
     title = f"{doc.company.name}: {t['title']}"
     return _table(request, fmt, title, tables.HEAD, tables.long_rows(doc.company.name, name, t), tables.wide(t))
+
+
+# ---- Alerts: conditions per company or watched ticker, checked by rules on data already loaded (alerts.py) ----
+from backend import alerts  # noqa: E402  kept with its endpoints
+
+ALERTS = "alerts.json"  # library root, beside portfolio.json: {"alerts": [Alert]}
+ALERTS_LOCK = threading.Lock()  # a Coverage check and the scheduled one must not overwrite each other's changes
+
+
+class AlertSpec(BaseModel):
+    key: str = Field(min_length=1, max_length=60)  # the NSE symbol (or ticker), else the model's folder name
+    name: str = Field(min_length=1, max_length=200)
+    slug: str | None = Field(None, max_length=80, pattern=r"^[a-z0-9-]+$")  # the model, for links to the evidence
+    kind: Literal[tuple(alerts.KINDS)]  # type: ignore[valid-type]
+    level: FiniteFloat | None = Field(None, ge=-1e9, le=1e9)  # Rs, %, or an RSI reading, as the kind says
+    scenario: Literal["bear", "base", "bull"] | None = None
+    category: Literal[tuple(alerts.CATEGORIES)] | None = None  # type: ignore[valid-type]
+
+
+class Alert(AlertSpec):
+    id: str = Field(max_length=40, pattern=r"^[a-z0-9]+$")
+    created_at: str = Field(max_length=40)
+    state: dict = Field(default_factory=dict)  # the rule's memory: on (a level), mark (a change), seen (events)
+    fired_at: str | None = Field(None, max_length=40)
+    reason: str | None = Field(None, max_length=1000)
+    link: str | None = Field(None, max_length=1000)
+    count: int = 0
+    dismissed_at: str | None = Field(None, max_length=40)
+    snoozed_until: str | None = Field(None, max_length=40)
+
+
+class AlertList(BaseModel):
+    alerts: list[Alert] = Field(max_length=alerts.MAX)
+
+
+class AlertCheck(BaseModel):
+    """What a page has loaded anyway: library rows, watched tickers, the Today panel's feeds, or ready-made facts per
+    key (the credit ratings and shareholding pages send these)."""
+    rows: list[dict] = Field(default_factory=list, max_length=2000)
+    watch: list[dict] = Field(default_factory=list, max_length=500)
+    today: dict | None = None
+    facts: dict[str, dict] = Field(default_factory=dict, max_length=500)
+
+
+class AlertOp(BaseModel):
+    add: AlertSpec | None = None
+    delete: str | None = Field(None, max_length=40)
+    dismiss: str | None = Field(None, max_length=40)
+    snooze: str | None = Field(None, max_length=40)
+    days: int = Field(1, ge=1, le=30)
+    check: AlertCheck | None = None
+
+
+class AlertApply(AlertOp):
+    alerts: list[Alert] = Field(default_factory=list, max_length=alerts.MAX)  # the online app's list, kept in the browser
+
+
+def _alerts(root=None, strict=False):
+    """(alerts, damaged), as _holdings: a damaged file reads as empty; strict makes it a 409, so a write never replaces it."""
+    try:
+        return AlertList.model_validate_json(((root or MODELS) / ALERTS).read_bytes()).model_dump()["alerts"], False
+    except FileNotFoundError:
+        return [], False
+    except (OSError, ValidationError):
+        if strict:
+            raise HTTPException(409, f"{ALERTS} in the models folder is damaged; move it away and try again.")
+        return [], True
+
+
+def _alert_op(lst, op):
+    """One change (alerts.apply), with a check's facts built from what the page sent."""
+    o = op.model_dump(exclude={"alerts", "check"})
+    if op.check:
+        c = op.check
+        o["check"] = alerts.merge(alerts.from_rows(c.rows), alerts.from_watch(c.watch), alerts.from_today(c.today, c.rows), c.facts)
+    try:
+        return alerts.apply(lst, o, alerts.stamp())
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+def alerts_get():
+    lst, damaged = _alerts()
+    return {"alerts": lst, "damaged": damaged}
+
+
+def alerts_post(op: AlertOp):
+    """Add, delete, dismiss or snooze an alert, or check them all against what the page loaded."""
+    with ALERTS_LOCK:
+        lst, _ = _alerts(strict=True)
+        if op.check and not lst:
+            return {"alerts": [], "fired": [], "damaged": False}
+        out, fired = _alert_op(lst, op)
+        _write(MODELS / ALERTS, json.dumps({"alerts": out}).encode())
+    return {"alerts": out, "fired": fired, "damaged": False}
+
+
+def alerts_apply(req: AlertApply):
+    """The online app's alerts (kept in the visitor's browser): its list and one change -> the list after it and what
+    fired. Nothing is kept here and nothing goes online."""
+    out, fired = _alert_op([a.model_dump() for a in req.alerts], req)
+    return {"alerts": out, "fired": fired}
+
+
+def alerts_scheduled(root=None):
+    """After the scheduled prices and results: every alert against the library rows, the watched tickers' prices and
+    NSE's end-of-day file (one published file for the whole library). Returns how many fired."""
+    root = root or MODELS
+    if not _alerts(root)[0]:
+        return 0
+    rows = latest_models(root)
+    syms = sorted({r["symbol"] for r in rows if r.get("symbol") and not sources.is_code(r["symbol"])})
+    try:
+        eod = market.eod(nse(root), syms)["rows"] if syms else {}
+    except sources.Offline:
+        eod = {}
+    rows = [{**r, "eod": eod.get(r.get("symbol"))} for r in rows]
+    facts = alerts.merge(alerts.from_rows(rows), alerts.from_watch(watchlist(root)["watch"]))
+    with ALERTS_LOCK:
+        lst, damaged = _alerts(root)
+        if damaged:
+            return 0
+        fired = alerts.check(lst, facts, alerts.stamp())
+        _write(root / ALERTS, json.dumps({"alerts": lst}).encode())
+    return len(fired)
+
+
+app.get("/api/alerts")(alerts_get)
+app.post("/api/alerts")(alerts_post)
+app.post("/api/alerts/apply")(alerts_apply)
+# ---- end Alerts ----
 
 
 class AppPages(StaticFiles):

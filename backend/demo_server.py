@@ -631,6 +631,7 @@ def economy_data(request: Request):
     return server.economy_data()
 
 
+app.post("/api/alerts/apply")(server.alerts_apply)  # alerts.py rules on the visitor's own list: nothing kept, nothing fetched
 app.post("/api/peers/yahoo")(server.peers_yahoo)
 app.post("/api/merger/target/yahoo")(server.merger_target_yahoo)
 app.post("/api/peers/similar")(server.peers_similar)
