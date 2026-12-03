@@ -3155,6 +3155,11 @@ def fetch_api_check(server, root, co, data):
         assert not calls, calls
         assert not sources.allowed("http://www.nseindia.com/x") and not sources.allowed("https://www.nseindia.com.evil.io/")
         assert not sources.allowed("https://www.nseindia.com:8443/") and sources.allowed(arch + "x.pdf")
+        # NSE's move to nseindia.in: its links are allowed, and a file cached under the .com address is the same file
+        assert sources.allowed("https://nsearchives.nseindia.in/corporate/xbrl/x.xml") and sources.NSE.endswith(".in")
+        assert not sources.allowed("https://www.nseindia.in.evil.io/")
+        c0 = sources.Client(Path(tempfile.mkdtemp()))
+        assert c0.path("https://nsearchives.nseindia.in/a/b.xml") == c0.path("https://nsearchives.nseindia.com/a/b.xml")
         # search: only well-formed symbols; a query of symbols isn't sent; offline says so
         r = client.post("/api/nse/search", json={"q": "Test"}).json()
         assert r == {"results": [{"symbol": "TESTIND", "name": "Test Industries Limited"}], "error": None}, r

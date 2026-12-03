@@ -22,8 +22,10 @@ import zlib
 from datetime import datetime
 from pathlib import Path
 
-NSE = "https://www.nseindia.com"
-HOSTS = frozenset({"www.nseindia.com", "nsearchives.nseindia.com"})
+# NSE moved to nseindia.in (Dec 2026): www.nseindia.com redirects there and its file links point at nsearchives.nseindia.in.
+# The .com hosts stay allowed: filings saved before, and links still printed with them, are the same files.
+NSE = "https://www.nseindia.in"
+HOSTS = frozenset({"www.nseindia.in", "nsearchives.nseindia.in", "www.nseindia.com", "nsearchives.nseindia.com"})
 SYMBOL = re.compile(r"[A-Z0-9&-]{1,20}")  # NSE symbols: TCS, M&M, BAJAJ-AUTO
 QUERY = re.compile(r"[A-Za-z0-9&.\- ]{1,40}")
 PRICE_AGE, LIST_AGE = 15 * 60, 6 * 3600  # seconds a cached quote / list stays fresh; a downloaded file never expires
@@ -81,6 +83,8 @@ class Client:
         self.last, self.warm = dict.fromkeys(hosts, 0.0), False
 
     def path(self, url):
+        # one cache entry whichever NSE domain the link names, so files downloaded before the move are found offline
+        url = re.sub(r"^https://(www|nsearchives)\.nseindia\.in/", r"https://\1.nseindia.com/", url)
         return self.cache / (hashlib.sha1(url.encode()).hexdigest()[:24] + ".bin")
 
     def get(self, url, max_age=LIST_AGE, limit=MAX_JSON, cached=False, check=None, stale=True):
@@ -349,7 +353,7 @@ def call_quarter(iso):
 
 # ---------- peers (5.2): companies in the same NSE sector, close in size, by rules ----------
 
-SECTOR_LIST = "https://nsearchives.nseindia.com/content/indices/ind_niftytotalmarket_list.csv"
+SECTOR_LIST = "https://nsearchives.nseindia.in/content/indices/ind_niftytotalmarket_list.csv"
 SIZE_LIST = NSE + "/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol=NIFTY%20TOTAL%20MKT"
 BAND = 10  # a candidate's market cap within 1/10x to 10x of the company's comes first
 CANDIDATES = 15  # candidates listed, the same industry first, then the closest in size
