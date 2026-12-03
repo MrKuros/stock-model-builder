@@ -369,6 +369,17 @@ def meetings_url(sym, today):
     return f"{NSE}/api/corporate-board-meetings?index=equities&symbol={q}&from_date={_back(today, MEETINGS_YEARS):%d-%m-%Y}&to_date={today + timedelta(days=AHEAD):%d-%m-%Y}"
 
 
+def pit_url(sym, today):
+    """NSE's insider trades (SEBI PIT) for a symbol, the last PIT_YEARS to `today`: one cache entry per day asked (the
+    Insiders & deals page reads the newest one kept)."""
+    return f"{NSE}/api/corporates-pit?index=equities&symbol={urllib.parse.quote(sym)}&from_date={_back(today, PIT_YEARS):%d-%m-%Y}&to_date={today:%d-%m-%Y}"
+
+
+def sast_url(sym):
+    """NSE's substantial-acquisition disclosures (SAST Reg 29) for a symbol: all of them, one cache entry."""
+    return f"{NSE}/api/corporate-sast-reg29?index=equities&symbol={urllib.parse.quote(sym)}"
+
+
 def fetch(c, sym, since=None, today=None, bse=None, name=None, site_api=None):
     """Everything on the page for an NSE symbol: {symbol, since, site_api, actions, meetings, announcements, insider,
     sast}, each {rows, error (plain words, or None), at (when the exchange answered, ISO)}; insider also has `summary`.
@@ -383,8 +394,8 @@ def fetch(c, sym, since=None, today=None, bse=None, name=None, site_api=None):
         "actions": actions_url(sym, today),
         "meetings": meetings_url(sym, today),
         "announcements": f"{NSE}/api/corporate-announcements?index=equities&symbol={q}&from_date={_back(today, NEWS_YEARS):%d-%m-%Y}&to_date={today:%d-%m-%Y}",
-        "insider": f"{NSE}/api/corporates-pit?index=equities&symbol={q}&from_date={_back(today, PIT_YEARS):%d-%m-%Y}&to_date={today:%d-%m-%Y}",
-        "sast": f"{NSE}/api/corporate-sast-reg29?index=equities&symbol={q}",
+        "insider": pit_url(sym, today),
+        "sast": sast_url(sym),
     }
     since = _naive_ist(since)
     read = {"actions": lambda d: actions(d, today), "meetings": lambda d: meetings(d, today),

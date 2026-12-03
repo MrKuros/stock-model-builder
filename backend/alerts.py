@@ -52,6 +52,7 @@ KINDS = {
     "promoter_down": ("change", False, "ownership"), "pledge_up": ("change", False, "ownership"),
     "filing": ("event", False, "events"), "rating": ("event", False, "events"), "deal": ("event", False, "/#today-h"),
     "ex_date": ("event", True, "dividends"),
+    "promoter_buy": ("event", False, "events"),
 }
 RATING_BAD = re.compile(r"downgrad|lowered|negative|watch with negative|\bRWN\b|credit watch|rating watch", re.I)
 
@@ -198,6 +199,19 @@ def _events(a, f):
                  f"{n} goes ex on {_day(x.get('ex_date'))}: {x.get('what') or 'a corporate action'}. "
                  "Shares bought on or after that day don't get it.", None)
                 for x in got if isinstance(x.get("ex_date"), str) and _num(x.get("days")) is not None and 0 <= x["days"] <= L]
+    if k == "promoter_buy":  # a promoter's market purchase in NSE's insider-trade list (the library row's `insider`)
+        got = _list(f.get("insider"))
+        if got is None:
+            return None
+        out = []
+        for x in got:
+            q, v, on = _num(x.get("quantity")), _num(x.get("value")), str(x.get("to") or "")
+            if q is None or not on:
+                continue
+            worth = f" (Rs {v / 1e7:,.2f} crore)" if v else ""
+            out.append((f"{on}{x.get('person')}{q:g}", on, f"{n}: {x.get('person') or 'a promoter'} bought {q:,.0f} shares in the "
+                        f"market on {_day(on)}{worth}, an insider-trade (SEBI PIT) filing.", x.get("url") or None))
+        return out
     if k == "deal":
         got = _list(f.get("deals"))
         if got is None:
@@ -289,6 +303,9 @@ def from_rows(rows):
         if isinstance(h.get("latest"), dict):  # the shareholding kept with the model: the latest filing and the one before
             f["holding"] = [{"date": q.get("date"), "promoter": q.get("promoter"), "pledge": {"pledged_pct_promoter": q.get("pledge")}}
                             for q in (h["latest"], h.get("previous")) if isinstance(q, dict)]
+        ins = r.get("insider") if isinstance(r.get("insider"), dict) else {}
+        if isinstance(ins.get("buys"), list):  # promoters' market purchases kept from NSE's insider-trade list
+            f["insider"] = ins["buys"]
         out[k] = {x: v for x, v in f.items() if v is not None}
     return out
 

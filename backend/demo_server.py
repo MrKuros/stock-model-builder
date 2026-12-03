@@ -564,6 +564,14 @@ def library_calendar(req: server.CalendarRequest, request: Request):
         raise HTTPException(429, "Too many refreshes from this connection. Wait a few minutes and try again.")
     return server.library_calendar(req)
 
+@app.post("/api/insiders")
+def insiders_view(req: server.InsidersRequest, request: Request):
+    """Insiders & deals for the visitor's browser library: only today's published deal files and filing feeds (kept 15
+    minutes in the scratch folder), a few loads per visitor. NSE's insider and SAST lists are its data service: not read."""
+    if not pdf_ai.allow("insiders:" + _client(request), limit=int(os.environ.get("INSIDERS_LIMIT", "20"))):
+        raise HTTPException(429, "Too many insider lookups from this connection. Wait a few minutes and try again.")
+    return server.insiders_view(req)
+
 @app.post("/api/company/shareholding")
 def company_shareholding(req: server.ShareholdingRequest, request: Request):
     server._sym(req.symbol)  # a bad symbol is refused before it counts against the limit

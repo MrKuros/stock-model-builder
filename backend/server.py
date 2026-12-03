@@ -4179,7 +4179,7 @@ def load_model(model_id, root=None):
 def list_models(root=None):
     """Every saved version, most recent first. Unreadable files are skipped."""
     root = root or MODELS
-    out = []
+    out, briefs = [], {}
     for p in root.glob("*/*.json"):
         model_id = f"{p.parent.name}/{p.stem}"
         try:
@@ -4222,6 +4222,7 @@ def list_models(root=None):
                     "industry": (doc.company.source or {}).get("industry"), "history": screen_history(co["hist"], labels, dividends.shares(
                         co["hist"], co["dates"], co["market"], _kept_actions(root, sym, datetime.now(events.IST).replace(tzinfo=None)) if sym else [])),
                     "technicals": screen_technicals(doc), "holding": doc.holding,  # Screens, Compare, alerts: None = not read yet
+                    "insider": insider_brief(root, sym, briefs),  # Screens and alerts: promoter buying; None = not read yet
                     **cover})
     # ponytail: parses and projects every file per listing; fine for hundreds, add an index file past that
     return sorted(out, key=lambda m: m["saved_at"] or "", reverse=True)
@@ -5127,6 +5128,87 @@ def library_calendar(req: CalendarRequest, root=None):
 app.post("/api/company/dividends")(company_dividends)
 app.post("/api/calendar")(library_calendar)
 # ---- end Dividends ----
+
+# ---- Insiders & deals (top page /insiders): who's buying and selling across the library (backend/insiders.py) ----
+from backend import insiders  # noqa: E402  kept with its endpoints
+
+
+def insider_brief(root, sym, memo):
+    """insiders.brief from the PIT and SAST lists kept for an NSE symbol (cache only, never online); None when never
+    read, or on the hosted site. memo: one reading per symbol per listing."""
+    if not sym or sources.is_code(sym) or not getattr(sources, "SITE_API", True):
+        return None
+    if sym not in memo:
+        today = datetime.now(events.IST).replace(tzinfo=None)
+        pit, sast, at = insiders.kept(nse(root), sym, today)
+        memo[sym] = {**insiders.brief(pit, sast, today), "at": at} if at else None
+    return memo[sym]
+
+
+class InsiderCompany(Covered):
+    slug: str | None = Field(None, max_length=80)  # the company's page in the library, for links
+
+
+class InsidersRequest(BaseModel):
+    companies: list[InsiderCompany] = Field(default_factory=list, max_length=500)  # the hosted site's browser library
+
+
+def _prices(model_id, root):
+    """The daily prices saved with a model ({dates, close}), or None."""
+    try:
+        p = load_model(model_id, root).deal_inputs()[0].prices
+    except HTTPException:
+        return None
+    return p and {"dates": [str(d) for d in p.dates], "close": p.close}
+
+
+def insiders_view(req: InsidersRequest):
+    """The Insiders & deals page. On your computer: the library's companies, each with the PIT and SAST lists kept
+    from NSE (cache only: the Events page's reads or Refresh all), and today's deals and filings. On the hosted site
+    (sources.SITE_API off): the companies the browser sends, with today's published deal files and filing feeds only."""
+    root = MODELS
+    today = datetime.now(events.IST).replace(tzinfo=None)
+    local = getattr(sources, "SITE_API", True)
+    if local:
+        cos = []
+        for m in latest_models(root):
+            sym = m.get("symbol")
+            pit, sast, at = insiders.kept(nse(root), sym, today) if sym and not sources.is_code(sym) else ([], [], None)
+            cos.append({"symbol": sym, "name": m["company"], "slug": slug_of(m["id"]), "code": None, "pit": pit, "sast": sast,
+                        "at": at, "holding": m.get("holding"), "series": _prices(m["id"], root) if pit else None})
+    else:
+        cos = [c.model_dump() for c in req.companies]
+    deals, filings, problems = insiders.today(nse(root), bse(root), cos)
+    return {**insiders.view(cos, today, deals, filings), "site_api": local, "problems": problems,
+            "deals_history": feeds.NSE_DEALS_PAGE}
+
+
+INSIDERS_LOCK = threading.Lock()  # one walk of the library at a time
+
+
+def _one_walk(steps):
+    """steps while holding INSIDERS_LOCK, or one error line when a walk is already running."""
+    if not INSIDERS_LOCK.acquire(blocking=False):
+        raise ValueError("A refresh of insider trades is already running.")
+    try:
+        yield from steps
+    finally:
+        INSIDERS_LOCK.release()
+
+
+def insiders_refresh():
+    """Refresh all: each library company's PIT and SAST lists from NSE, one request a second, the fresh ones skipped;
+    JSON lines with progress. Closing the request stops it after the request in hand."""
+    root = MODELS
+    syms = list(dict.fromkeys(m["symbol"] for m in latest_models(root) if m.get("symbol") and not sources.is_code(m["symbol"])))
+    today = datetime.now(events.IST).replace(tzinfo=None)
+    return _stream(_one_walk(insiders.refresh(nse(root), syms, today)), "reading insider trades",
+                   "open a company's Events & disclosures page")
+
+
+app.post("/api/insiders")(insiders_view)
+app.post("/api/insiders/refresh")(insiders_refresh)
+# ---- end Insiders & deals ----
 
 
 # ---------- fund holdings: a fund house's monthly portfolio disclosure, uploaded (backend/funds.py) ----------

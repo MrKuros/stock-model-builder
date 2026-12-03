@@ -30,6 +30,7 @@ const KINDS = [
   ['promoter_down', 'Promoter stake falls (shareholding filing)', '', 'model'], ['pledge_up', 'Promoters pledge more shares', '', 'model'],
   ['deal', 'A bulk or block deal in the company', '', 'model'],
   ['ex_date', 'An ex-date (dividend, bonus, split) is this many days away or less', 'days', 'model'],
+  ['promoter_buy', 'A promoter buys shares in the market (insider-trade filing)', '', 'model'],
 ] as const
 const CATEGORIES: [string, string][] = [['any', 'Any filing'], ['results', 'Financial results'], ['board', 'Board meetings'],
   ['dividend', 'Dividends and corporate actions'], ['rating', 'Credit ratings'], ['merger', 'Acquisitions, mergers and sales'],

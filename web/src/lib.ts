@@ -424,6 +424,13 @@ export interface ModelSummary {
   // the Credit & scores page's Piotroski F and Altman Z (server.screen_quality); null for a lender
   quality?: { piotroski: { score: number; tested: number } | null; altman: { z: number; zone: 'safe' | 'grey' | 'distress'; model: string } | null } | null
   holding?: HoldingSnapshot | null // the shareholding kept with the model; null: not read yet (open its Shareholding page)
+  insider?: InsiderBrief | null // NSE's insider-trade list as last kept (server.insider_brief); null: not read yet (local app only)
+}
+/** Net promoter buying (+) or selling (−) from NSE's insider-trade (SEBI PIT) list, as kept on this computer
+ * (backend/insiders.py brief): Rs over 3, 6 and 12 months, and as % of all shares; the promoters' market buys of the last 90 days. */
+export interface InsiderBrief {
+  net_3m: number; net_6m: number; net_12m: number; pct_3m: number | null; pct_6m: number | null; pct_12m: number | null
+  buys: { person: string; quantity: number | null; value: number | null; to: string | null; url: string | null }[]; at: string
 }
 /** One share on NSE's last trading day, from its full bhavcopy (backend/market.py). change_pct and delivery are
  * fractions; turnover in Rs crore; date ISO; source the file's link. */

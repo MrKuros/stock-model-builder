@@ -114,16 +114,22 @@ def _get(c, url, parse, *args):
         return [], f"{urllib.parse.urlsplit(url).hostname} sent something that isn't a feed. Try again later."
 
 
+def matcher(companies):
+    """(is this filing one of theirs?, their NSE symbols): by NSE symbol, BSE scrip code or company name."""
+    syms = {(x.get("symbol") or "").upper() for x in companies} - {""}
+    codes = {str(x.get("code")) for x in companies if x.get("code")}
+    names = {_name(x.get("name")) for x in companies} - {""}
+
+    def ours(a):
+        return bool((a.get("symbol") and a["symbol"].upper() in syms) or (a.get("code") and a["code"] in codes) or _name(a.get("company")) in names)
+    return ours, syms
+
+
 def today(nse, bse, reg, companies):
     """Today's filings, large deals and regulator news. companies: [{symbol, name, code?}] you cover; a filing or deal
     is theirs by NSE symbol, BSE scrip code or company name. -> {announcements, deals, regulators, problems, links}."""
-    syms = {(x.get("symbol") or "").upper() for x in companies} - {""}
-    codes = {str(x.get("code")) for x in companies if x.get("code")}
-    names = {_name(x.get("name")): x for x in companies if _name(x.get("name"))}
+    ours, syms = matcher(companies)
     problems = []
-
-    def ours(a):
-        return (a.get("symbol") and a["symbol"].upper() in syms) or (a.get("code") and a["code"] in codes) or _name(a.get("company")) in names
 
     ann = []
     for url, parse, c in ((NSE_RSS, nse_announcements, nse), (BSE_RSS, bse_announcements, bse)):
