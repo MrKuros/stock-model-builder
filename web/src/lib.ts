@@ -398,7 +398,14 @@ export interface ModelSummary {
   quarter?: (Pick<QuarterTrack, 'year' | 'quarter' | 'period' | 'status'> & Record<QuarterLine['key'], number | null>) | null
   implied_kind?: 'roe' // a lender: implied is the market-implied steady-state RoE, growth the base case's RoE
   sector?: string | null // NSE's sector, from the last cached quote (6.3)
+  industry?: string | null // NSE's industry when it was added by ticker (company.source.industry)
+  lender?: boolean
+  multiples?: Record<'pe' | 'ev_ebitda' | 'pb', number | null> // at CMP on the last reported year (base case)
+  history?: ScreenHistory | null // the reported lines Screens and the sector scorecard read (server.screen_history)
 }
+/** Reported years of a few lines (server.SCREEN_LINES): revenue (a lender's total income), ebitda, pat, cfo, roe, roce,
+ * nd_ebitda, borrowings, lease, cash, investments, share_cap, reserves. A line not reported is null in that year. */
+export interface ScreenHistory { years: string[]; lines: Record<string, (number | null)[]> }
 /** GET /api/auto: the scheduled checks (prices and new results, once a day while the app runs) and their last run. */
 export interface AutoState {
   enabled: boolean; running: boolean; next_at: string | null

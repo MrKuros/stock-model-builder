@@ -1,10 +1,10 @@
-/** Real path URLs: / (coverage), /add, /portfolio, /c/<slug>/<page>[/<statement>][?v=<version>][#<anchor>]. Every link is an
+/** Real path URLs: / (coverage), /add, /portfolio, /screens, /c/<slug>/<page>[/<statement>][?v=<version>][#<anchor>]. Every link is an
  * <a href>; clicks on same-origin links are taken here (pushState), so a page switch keeps the open model. */
 import { createContext, useContext } from 'react'
 import { PAGE_GROUPS, PAGE_META, type Group } from './pages'
 
 export type Page = 'summary' | 'valuation' | 'reverse-dcf' | 'risks' | 'tracking' | 'peers' | 'forecast' | 'note' | 'financials'
-  | 'statements' | 'documents' | 'ask' | 'versions' | 'football' | 'precedents' | 'lbo' | 'merger' | 'sotp' | 'quality' | 'qoe' | 'market' | 'montecarlo' | 'tearsheet'
+  | 'statements' | 'documents' | 'ask' | 'versions' | 'football' | 'precedents' | 'lbo' | 'merger' | 'sotp' | 'quality' | 'qoe' | 'market' | 'montecarlo' | 'tearsheet' | 'scorecard'
 /** Page names from before: links and addresses using them land on their current page (moved()). The question-first
  * names (value, priced-in, business, changes) and the first ones (overview, fundamentals, checks). */
 type OldPage = 'overview' | 'fundamentals' | 'checks' | 'value' | 'priced-in' | 'business' | 'changes'
@@ -17,7 +17,7 @@ export const FLOATING: Page[] = ['ask']
 /** The number keys 1-7: the first page of each group (Summary, DCF valuation, Forecast, Risks, LBO, Results tracking, Documents). */
 export const ANSWERS = RAIL.map(g => g[1][0][0])
 /** Pages that show reported years only: the case and years controls do nothing there (dimmed, still focusable). */
-export const REPORTED: Page[] = ['financials', 'risks', 'documents', 'ask', 'versions', 'peers']
+export const REPORTED: Page[] = ['financials', 'risks', 'documents', 'ask', 'versions', 'peers', 'scorecard']
 
 /** Statement sub-pages: url, tab label, the LAYOUT section it shows */
 export const STATEMENTS = [
@@ -50,7 +50,7 @@ export function moved(page: string, anchor = ''): [Page, string] {
 
 export interface Route {
   slug: string | null; page: Page; sub: string; version: string | null; anchor: string; y: number | null
-  top: 'home' | 'add' | 'portfolio' | 'funds' | 'none' | null // a top-level page (no company), 'none' = no page at this address
+  top: 'home' | 'add' | 'portfolio' | 'funds' | 'screens' | 'none' | null // a top-level page (no company), 'none' = no page at this address
 }
 
 /** The address as a route; an old address comes back with `redirect` set to its new one. */

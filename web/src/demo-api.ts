@@ -1,6 +1,6 @@
 /** Browser-owned persistence for the hosted workstation. Installed only by the hosted entry point.
  * No saved library/portfolio state is sent to another visitor or written to the API filesystem. */
-import type { Holding, HoldingRow, LenderValuation, ModelDoc, ModelSummary, Multiples, Parsed, PortfolioView, Projection, WatchList } from './lib'
+import type { Holding, HoldingRow, LenderValuation, ModelDoc, ModelSummary, Multiples, Parsed, PortfolioView, Projection, ScreenHistory, WatchList } from './lib'
 import { handleDemoDocumentRequest, removeDemoReports } from './demo-documents'
 
 const KEY = 'stock-model-builder:browser-library:v1'
@@ -11,7 +11,7 @@ const SCENARIOS = ['base', 'bear', 'bull'] as const
 const OFFLINE = 'Live exchange access is not configured on this shared site. Upload an Excel financials export instead. Your uploaded models and calculations still work.'
 type Live = { price: number; at: string }
 // prices: the last Yahoo quote per ticker from Refresh prices on Coverage; it reprices the list, never a saved model
-type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[]; prices?: Record<string, Live> }
+type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[]; prices?: Record<string, Live>; screens?: unknown[] }
 type Detail = { parsed: Parsed; projection: Projection; summary: Summary }
 type Summary = ModelSummary & { lender: boolean; multiples: Multiples }
 const cache = new Map<string, { raw: string; result: Promise<Detail> }>()
@@ -126,12 +126,29 @@ async function detail(id: string, saved: ModelDoc, fetcher: typeof fetch, prices
       ...(lender ? { implied_kind: 'roe' as const } : {}), lender,
       multiples: lender ? { pe: lv.pe, pb: lv.pb, ev_ebitda: null } : value.scenarios.base.multiples?.price_last ?? { pe: null, pb: null, ev_ebitda: null },
       why: values.base != null ? null : value.error ?? value.scenarios.base.error ?? (!value.shares ? 'No share count' : 'No positive fair value under the current assumptions'),
+      industry: doc.company.source?.industry ?? null, history: history(parsed),
     }
     return { parsed, projection, summary }
   })()
   cache.set(id, { raw, result })
   result.catch(() => { if (cache.get(id)?.result === result) cache.delete(id) })
   return result
+}
+/** The reported lines Screens and the sector scorecard read, as server.screen_history sends them locally. */
+const SCREEN_LINES = ['revenue', 'ebitda', 'pat', 'cfo', 'roe', 'roce', 'nd_ebitda', 'borrowings', 'lease', 'cash', 'investments', 'share_cap', 'reserves']
+function history(parsed: Parsed): ScreenHistory {
+  const hist = parsed.hist ?? parsed.company.hist, num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : null
+  const lines = Object.fromEntries(SCREEN_LINES.map(k => [k, hist.map(h => num(h[k]))]))
+  lines.revenue = hist.map(h => num(h.revenue ?? h.total_income))
+  return { years: parsed.years, lines }
+}
+/** Saved screens: a list of at most 100, each named, with groups of conditions (web/src/screens.ts). */
+function normalizeScreens(input: unknown): unknown[] {
+  const ok = (s: Record<string, unknown>) => typeof s?.id === 'string' && /^[a-z0-9-]{1,40}$/.test(s.id) && typeof s.name === 'string' && s.name.trim() && s.name.length <= 80
+    && Array.isArray(s.groups) && s.groups.length <= 10 && s.groups.every((g: Record<string, unknown>) => Array.isArray(g?.conditions) && g.conditions.length <= 20
+      && g.conditions.every((c: Record<string, unknown>) => typeof c?.metric === 'string' && ['>', '>=', '<', '<='].includes(c.op as string) && Number.isFinite(c.value)))
+  if (!Array.isArray(input) || input.length > 100 || !input.every(ok)) throw new ApiError('Nothing saved: each screen needs a name and conditions with a metric, an operator and a number (up to 100 screens).')
+  return copy(input)
 }
 async function summaries(fetcher: typeof fetch): Promise<Summary[]> {
   const store = read(), entries = Object.entries(store.models).sort(([, a], [, b]) => (b.saved_at ?? '').localeCompare(a.saved_at ?? ''))
@@ -352,6 +369,11 @@ export function installDemoApi() {
       if (path === '/api/portfolio' && ['GET', 'POST'].includes(method)) {
         if (method === 'POST') { const data = read(); data.holdings = normalizeHoldings((await body()).holdings); write(data) }
         return response(await portfolio(original))
+      }
+      if (path === '/api/screens' && ['GET', 'POST'].includes(method)) {
+        const data = read()
+        if (method === 'POST') { data.screens = normalizeScreens((await body()).screens); write(data) }
+        return response({ screens: data.screens ?? [], damaged: false })
       }
       if (path === '/api/portfolio/paste' && method === 'POST') {
         const value = await body(), rows = csvRows(String(value.text ?? '')), data = read()

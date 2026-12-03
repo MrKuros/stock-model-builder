@@ -18,6 +18,7 @@ import StatementsPage from './Statements'
 import ValuationPage, { PricedIn } from './Valuation'
 import { PeersSection, peerWords } from './Peers'
 import BrowserPeers from './BrowserPeers'
+import Scorecard from './Scorecard'
 import { LenderFinancials, LenderImpliedPage, LenderValuationPage, isLender, lenderOf } from './Lender'
 import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, type Here, type MenuItem, type RailNote } from './Shell'
 import { ago, pendingMerge, streamFetch } from './Fetch'
@@ -386,6 +387,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
         <Next lead="Multiples at CMP and at fair value, against the peer median."><a className="btn" href={href('valuation', 'yardsticks')}>Valuation</a></Next></>
       break
     }
+    case 'scorecard': page = <Scorecard slug={slug} name={company.name} models={models} />; break
     case 'tracking': {
       const since = company.source?.fetched_at ?? doc.saved_at
       const scored = latestScored(tracking)

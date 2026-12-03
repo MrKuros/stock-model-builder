@@ -1,0 +1,208 @@
+/** Screens and the sector scorecard, by rules, in the browser: the same on this computer and on the shared site. Every
+ * number comes from the library list (/api/models): the reported lines server.screen_history sends, the CMP, the
+ * bear/base/bull fair values and the multiples at CMP. Pure functions only (tests/test_screens.mjs). */
+import type { ModelSummary } from './lib'
+
+export type Unit = 'cr' | 'pct' | 'pp' | 'x' | 'n'
+export type Op = '>' | '>=' | '<' | '<='
+export const OPS: [Op, string][] = [['>', '>'], ['>=', '≥'], ['<', '<'], ['<=', '≤']]
+/** A value is in the unit the page shows: 15 means 15% (pct), 5 means 5 pp, 0.8 means 0.8x, 500 means Rs 500 cr. */
+export interface Condition { metric: string; op: Op; value: number; years?: number }
+export interface Group { join: 'and' | 'or'; conditions: Condition[] }
+/** Groups are combined by `join`; inside a group, its conditions by the group's join. year: null = each company's
+ * latest reported year, else that year (FY2024) for every company. */
+export interface Screen { id: string; name: string; join: 'and' | 'or'; year: string | null; groups: Group[] }
+
+type V = (number | null)[]
+const fin = (x: number | null | undefined): x is number => x != null && Number.isFinite(x)
+const div = (a: number | null | undefined, b: number | null | undefined) => fin(a) && fin(b) && b > 1e-6 ? a / b : null
+/** Compound growth over k years ending at i; null unless both ends are positive. */
+export const cagr = (v: V, i: number, k: number) => {
+  const a = v[i - k], b = v[i]
+  return i - k >= 0 && fin(a) && fin(b) && a > 0 && b > 0 ? (b / a) ** (1 / k) - 1 : null
+}
+/** Years the line rose in the last k years ending at i (k = every year); null without k + 1 years of it. */
+export const upYears = (v: V, i: number, k: number) => {
+  if (i - k < 0) return null
+  let n = 0
+  for (let j = i - k + 1; j <= i; j++) {
+    const a = v[j - 1], b = v[j]
+    if (!fin(a) || !fin(b)) return null
+    if (b > a) n++
+  }
+  return n
+}
+/** Cumulative CFO ÷ cumulative PAT over the k years ending at i; null when a year is missing or the profits sum to a loss. */
+export const cfoPat = (cfo: V, pat: V, i: number, k: number) => {
+  if (i - k + 1 < 0) return null
+  let c = 0, p = 0
+  for (let j = i - k + 1; j <= i; j++) {
+    if (!fin(cfo[j]) || !fin(pat[j])) return null
+    c += cfo[j]!; p += pat[j]!
+  }
+  return p > 0 ? c / p : null
+}
+
+/** One company as the metrics read it: its lines, the year index screened, the library row. */
+export interface Co { row: ModelSummary; years: string[]; line: (k: string) => V }
+const coOf = (row: ModelSummary): Co => {
+  const h = row.history
+  return { row, years: h?.years ?? [], line: k => h?.lines[k] ?? [] }
+}
+const debt = (c: Co, i: number) => fin(c.line('borrowings')[i]) ? c.line('borrowings')[i]! + (c.line('lease')[i] ?? 0) : null
+const equity = (c: Co, i: number) => fin(c.line('share_cap')[i]) && fin(c.line('reserves')[i]) ? c.line('share_cap')[i]! + c.line('reserves')[i]! : null
+const margin = (c: Co, i: number) => div(c.line('ebitda')[i], c.line('revenue')[i])
+const positive = (x: number | null | undefined) => fin(x) && x > 0 ? x : null
+const toFv = (c: Co, s: 'bear' | 'base' | 'bull') => {
+  const p = c.row.price, v = c.row.values?.[s]
+  return fin(p) && p > 0 && fin(v) && v > 0 ? v / p - 1 : null
+}
+
+export interface Metric {
+  key: string; label: string; short: string; group: string; unit: Unit
+  years?: number[] // the windows offered; the first is the default
+  cmp?: boolean // valued at today's CMP: the chosen year doesn't apply
+  lender?: false // not meaningful for a bank or NBFC (EBITDA, capital employed, net debt)
+  pending?: string // not available yet: why
+  of: (c: Co, i: number, k: number) => number | null
+}
+export const METRICS: Metric[] = [
+  { key: 'revenue', label: 'Revenue', short: 'Revenue', group: 'Reported lines', unit: 'cr', of: (c, i) => c.line('revenue')[i] ?? null },
+  { key: 'ebitda', label: 'EBITDA', short: 'EBITDA', group: 'Reported lines', unit: 'cr', lender: false, of: (c, i) => c.line('ebitda')[i] ?? null },
+  { key: 'pat', label: 'Net profit (PAT)', short: 'PAT', group: 'Reported lines', unit: 'cr', of: (c, i) => c.line('pat')[i] ?? null },
+  { key: 'pat_prev', label: 'Net profit, the year before', short: 'PAT yr before', group: 'Reported lines', unit: 'cr', of: (c, i) => i > 0 ? c.line('pat')[i - 1] ?? null : null },
+  { key: 'cfo', label: 'Cash from operations (CFO)', short: 'CFO', group: 'Reported lines', unit: 'cr', of: (c, i) => c.line('cfo')[i] ?? null },
+  { key: 'ebitda_margin', label: 'EBITDA margin', short: 'EBITDA margin', group: 'Margins & returns', unit: 'pct', lender: false, of: margin },
+  { key: 'ebitda_margin_chg', label: 'Change in EBITDA margin', short: 'Δ EBITDA margin', group: 'Margins & returns', unit: 'pp', lender: false, years: [1, 3, 5],
+    of: (c, i, k) => { const a = margin(c, i - k), b = margin(c, i); return i - k >= 0 && fin(a) && fin(b) ? b - a : null } },
+  { key: 'net_margin', label: 'Net margin', short: 'Net margin', group: 'Margins & returns', unit: 'pct', of: (c, i) => div(c.line('pat')[i], c.line('revenue')[i]) },
+  { key: 'roe', label: 'ROE', short: 'ROE', group: 'Margins & returns', unit: 'pct',
+    // the model's own ROE where it has one; a lender's from PAT on average net worth, the same rule
+    of: (c, i) => c.line('roe')[i] ?? div(c.line('pat')[i], i > 0 && fin(equity(c, i - 1)) ? (equity(c, i)! + equity(c, i - 1)!) / 2 : equity(c, i)) },
+  { key: 'roce', label: 'ROCE', short: 'ROCE', group: 'Margins & returns', unit: 'pct', lender: false, of: (c, i) => c.line('roce')[i] ?? null },
+  { key: 'de', label: 'Debt/equity', short: 'D/E', group: 'Balance sheet', unit: 'x', lender: false, of: (c, i) => div(debt(c, i), equity(c, i)) },
+  { key: 'nd_ebitda', label: 'Net debt/EBITDA', short: 'ND/EBITDA', group: 'Balance sheet', unit: 'x', lender: false, of: (c, i) => c.line('nd_ebitda')[i] ?? null },
+  { key: 'net_cash', label: 'Net cash (cash + investments − debt)', short: 'Net cash', group: 'Balance sheet', unit: 'cr', lender: false,
+    of: (c, i) => { const d = debt(c, i), x = c.line('cash')[i]; return fin(d) && fin(x) ? x + (c.line('investments')[i] ?? 0) - d : null } },
+  { key: 'cfo_pat', label: 'CFO/PAT, cumulative', short: 'CFO/PAT', group: 'Balance sheet', unit: 'x', years: [5, 3, 10],
+    of: (c, i, k) => cfoPat(c.line('cfo'), c.line('pat'), i, k) },
+  { key: 'rev_growth', label: 'Revenue growth (YoY)', short: 'Rev growth', group: 'Growth', unit: 'pct', of: (c, i) => cagr(c.line('revenue'), i, 1) },
+  { key: 'pat_growth', label: 'PAT growth (YoY)', short: 'PAT growth', group: 'Growth', unit: 'pct', of: (c, i) => cagr(c.line('pat'), i, 1) },
+  { key: 'rev_cagr', label: 'Revenue CAGR', short: 'Rev CAGR', group: 'Growth', unit: 'pct', years: [5, 3, 10], of: (c, i, k) => cagr(c.line('revenue'), i, k) },
+  { key: 'ebitda_cagr', label: 'EBITDA CAGR', short: 'EBITDA CAGR', group: 'Growth', unit: 'pct', lender: false, years: [5, 3, 10], of: (c, i, k) => cagr(c.line('ebitda'), i, k) },
+  { key: 'pat_cagr', label: 'PAT CAGR', short: 'PAT CAGR', group: 'Growth', unit: 'pct', years: [5, 3, 10], of: (c, i, k) => cagr(c.line('pat'), i, k) },
+  { key: 'rev_up', label: 'Years revenue grew', short: 'Rev up yrs', group: 'Growth', unit: 'n', years: [5, 3, 10], of: (c, i, k) => upYears(c.line('revenue'), i, k) },
+  { key: 'pat_up', label: 'Years PAT grew', short: 'PAT up yrs', group: 'Growth', unit: 'n', years: [5, 3, 10], of: (c, i, k) => upYears(c.line('pat'), i, k) },
+  { key: 'pe', label: 'P/E at CMP', short: 'P/E', group: 'Valuation at CMP', unit: 'x', cmp: true, of: c => positive(c.row.multiples?.pe) },
+  { key: 'ev_ebitda', label: 'EV/EBITDA at CMP', short: 'EV/EBITDA', group: 'Valuation at CMP', unit: 'x', cmp: true, lender: false, of: c => positive(c.row.multiples?.ev_ebitda) },
+  { key: 'pb', label: 'P/B at CMP', short: 'P/B', group: 'Valuation at CMP', unit: 'x', cmp: true, of: c => positive(c.row.multiples?.pb) },
+  { key: 'upside', label: 'Upside to base-case FV', short: 'Upside', group: 'Valuation at CMP', unit: 'pct', cmp: true, of: c => toFv(c, 'base') },
+  { key: 'upside_bear', label: 'Upside to bear-case FV', short: 'To bear FV', group: 'Valuation at CMP', unit: 'pct', cmp: true, of: c => toFv(c, 'bear') },
+  { key: 'pledge', label: 'Promoter shares pledged', short: 'Pledged', group: 'Shareholding', unit: 'pct', pending: 'Coming with shareholding data', of: () => null },
+  { key: 'promoter_chg', label: 'Change in promoter stake', short: 'Δ promoter', group: 'Shareholding', unit: 'pp', years: [1, 3], pending: 'Coming with shareholding data', of: () => null },
+]
+export const metric = (key: string) => METRICS.find(m => m.key === key)
+/** The value in the page's unit (15 for 15%) as the line's own (0.15). */
+const raw = (v: number, u: Unit) => u === 'pct' || u === 'pp' ? v / 100 : v
+/** A column per distinct metric and window: "rev_cagr:5". */
+export const colKey = (c: Condition) => `${c.metric}:${metric(c.metric)?.years ? c.years ?? metric(c.metric)!.years![0] : ''}`
+
+/** Value of a metric for a company at a year (null: latest reported); null when it can't be computed. */
+export function valueOf(row: ModelSummary, key: string, year: string | null, years?: number): number | null {
+  const m = metric(key), c = coOf(row)
+  if (!m || m.pending || (m.lender === false && row.lender)) return null
+  const i = m.cmp ? c.years.length - 1 : year == null ? c.years.length - 1 : c.years.indexOf(year)
+  if (!m.cmp && i < 0) return null
+  const v = m.of(c, i, years ?? m.years?.[0] ?? 1)
+  return fin(v) ? v : null
+}
+export function test(v: number | null, c: Condition): boolean {
+  const m = metric(c.metric)
+  if (v == null || !m) return false
+  const t = raw(c.value, m.unit)
+  return c.op === '>' ? v > t : c.op === '>=' ? v >= t : c.op === '<' ? v < t : v <= t
+}
+
+export interface Hit { row: ModelSummary; pass: boolean; values: Record<string, number | null>; missing: boolean }
+/** Every company's values for the screen's columns, whether it passes, and whether a missing value decided that. */
+export function run(screen: Screen, rows: ModelSummary[]): Hit[] {
+  const groups = screen.groups.filter(g => g.conditions.length)
+  return latestRows(rows).map(row => {
+    const values: Record<string, number | null> = {}
+    let missing = false
+    const ok = (c: Condition) => {
+      const k = colKey(c)
+      if (!(k in values)) values[k] = valueOf(row, c.metric, screen.year, c.years)
+      if (values[k] == null) missing = true
+      return test(values[k], c)
+    }
+    const gOk = (g: Group) => g.join === 'or' ? g.conditions.map(ok).some(Boolean) : g.conditions.map(ok).every(Boolean)
+    const res = groups.map(gOk) // every condition is read, so each column has its value
+    const pass = !groups.length || (screen.join === 'or' ? res.some(Boolean) : res.every(Boolean))
+    return { row, pass, values, missing }
+  })
+}
+
+/** The newest version of each company (the list holds every saved version). */
+export function latestRows(rows: ModelSummary[]): ModelSummary[] {
+  const seen = new Map<string, ModelSummary>()
+  for (const r of rows) {
+    const s = r.id.slice(0, r.id.indexOf('/'))
+    const o = seen.get(s)
+    if (!o || (r.saved_at ?? '') > (o.saved_at ?? '') || ((r.saved_at ?? '') === (o.saved_at ?? '') && r.id > o.id)) seen.set(s, r)
+  }
+  return [...seen.values()]
+}
+
+/** Ready-made screens: one click loads them into the builder. A pending one waits on data the app doesn't have yet. */
+export const PRESETS: (Omit<Screen, 'id'> & { why: string; pending?: string })[] = [
+  { name: 'Consistent compounders', why: 'Revenue and PAT CAGR above 15% over 5 years, ROCE above 15%', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'rev_cagr', op: '>', value: 15, years: 5 }, { metric: 'pat_cagr', op: '>', value: 15, years: 5 }, { metric: 'roce', op: '>', value: 15 }] }] },
+  { name: 'Turnarounds', why: 'A loss the year before and a profit in the last, or EBITDA margin up more than 5 pp in a year', join: 'or', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'pat_prev', op: '<', value: 0 }, { metric: 'pat', op: '>', value: 0 }] },
+      { join: 'and', conditions: [{ metric: 'ebitda_margin_chg', op: '>', value: 5, years: 1 }] }] },
+  { name: 'Cash-backed profits', why: 'Cumulative CFO/PAT above 0.8x over 5 years', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'cfo_pat', op: '>', value: 0.8, years: 5 }] }] },
+  { name: 'Cheap against own fair value', why: 'CMP below bear-case fair value', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'upside_bear', op: '>', value: 0 }] }] },
+  { name: 'Net cash', why: 'Cash and investments above debt (incl. leases)', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'net_cash', op: '>', value: 0 }] }] },
+  { name: 'High promoter pledge', why: 'Promoter shares pledged above 20%', pending: 'Coming with shareholding data', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'pledge', op: '>', value: 20 }] }] },
+  { name: 'Falling promoter stake', why: 'Promoter holding down over the last year', pending: 'Coming with shareholding data', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'promoter_chg', op: '<', value: 0, years: 1 }] }] },
+]
+
+// ---------- sector scorecard ----------
+
+/** What the scorecard ranks, each with its better direction (1: higher is better). */
+export const SCORE: { key: string; years?: number; dir: 1 | -1; label: string }[] = [
+  { key: 'rev_cagr', years: 3, dir: 1, label: 'Revenue CAGR 3Y' }, { key: 'ebitda_margin', dir: 1, label: 'EBITDA margin' },
+  { key: 'roce', dir: 1, label: 'ROCE' }, { key: 'nd_ebitda', dir: -1, label: 'Net debt/EBITDA' },
+  { key: 'pe', dir: -1, label: 'P/E' }, { key: 'ev_ebitda', dir: -1, label: 'EV/EBITDA' },
+]
+export const median = (v: number[]) => {
+  const s = [...v].sort((a, b) => a - b), m = s.length >> 1
+  return !s.length ? null : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
+/** 1 = best; ties share the better rank (two at the top are both 1st). */
+export const rank = (v: number, all: number[], dir: 1 | -1) => 1 + all.filter(x => dir * (x - v) > 0).length
+export type Basis = 'industry' | 'sector' | 'library'
+/** The companies the scorecard compares: the latest version of each with the same NSE industry (or sector), or all. */
+export function cohort(rows: ModelSummary[], self: ModelSummary, by: Basis): ModelSummary[] {
+  const all = latestRows(rows)
+  if (by === 'library') return all
+  const want = self[by]
+  return want ? all.filter(r => r[by] === want) : []
+}
+export interface ScoreLine { key: string; label: string; dir: 1 | -1; value: number | null; median: number | null; rank: number | null; of: number }
+/** Each SCORE metric: the company's value, the cohort median, its rank and how many companies have a value. */
+export function scorecard(rows: ModelSummary[], self: ModelSummary): ScoreLine[] {
+  const slug = (id: string) => id.slice(0, id.indexOf('/'))
+  const set = rows.some(r => slug(r.id) === slug(self.id)) ? rows.map(r => slug(r.id) === slug(self.id) ? self : r) : [self, ...rows]
+  return SCORE.map(s => {
+    const vals = set.map(r => valueOf(r, s.key, null, s.years)).filter(fin)
+    const value = valueOf(self, s.key, null, s.years)
+    return { key: s.key, label: s.label, dir: s.dir, value, median: median(vals), rank: value == null ? null : rank(value, vals, s.dir), of: vals.length }
+  })
+}

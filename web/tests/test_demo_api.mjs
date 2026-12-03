@@ -95,6 +95,16 @@ try {
   const request = new Request('https://analysis.example/api/models', json(doc))
   assert.equal((await fetch(request)).status, 200, 'Request body must work without a separate init')
   assert.equal((await fetch('/api/nse/fetch', json({}))).status, 503)
+  // Screens: the coverage row carries the reported lines; saved screens live in the browser library
+  assert.deepEqual(list[0].history, { years: ['FY2024'], lines: { ...Object.fromEntries(['revenue', 'ebitda', 'pat', 'cfo', 'roe', 'roce', 'nd_ebitda', 'borrowings', 'lease', 'cash', 'investments', 'share_cap', 'reserves'].map(k => [k, [null]])), revenue: [100] } })
+  assert.equal(list[0].industry, null)
+  assert.deepEqual(await (await fetch('/api/screens')).json(), { screens: [], damaged: false })
+  const mine = { id: 'mine', name: 'Mine', join: 'and', year: null, groups: [{ join: 'or', conditions: [{ metric: 'roce', op: '>', value: 15 }] }] }
+  assert.deepEqual((await (await fetch('/api/screens', json({ screens: [mine] }))).json()).screens, [mine])
+  assert.deepEqual(JSON.parse([...records.values()][0]).screens, [mine])
+  assert.equal((await fetch('/api/screens', json({ screens: [{ ...mine, groups: [{ conditions: [{ metric: 'roce', op: '!=', value: 1 }] }] }] }))).status, 422)
+  assert.deepEqual((await (await fetch('/api/screens')).json()).screens, [mine], 'A refused save keeps the saved screens')
+  assert.equal((await fetch('/api/nse/sector', json({ sector: 'Banks' }))).status, 503, 'No NSE list on the shared site')
   assert.equal((await (await fetch('https://other.example/api/models')).json()).fallback, true, 'Do not intercept other origins')
   const ctl = new AbortController(); ctl.abort()
   await assert.rejects(() => fetch('/api/models', { signal: ctl.signal }), { name: 'AbortError' })

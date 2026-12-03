@@ -1,0 +1,107 @@
+// Screens and the sector scorecard (src/screens.ts): metrics from the reported lines, operators, CAGR and every-year
+// growth windows, AND / OR groups, a chosen year, ready-made screens and ranking.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const out = mkdtempSync(join(tmpdir(), 'stock-screens-'))
+try {
+  const built = spawnSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), join(root, 'src/screens.ts'),
+    '--target', 'ES2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out], { encoding: 'utf8' })
+  assert.equal(built.status, 0, built.stdout + built.stderr)
+  const S = createRequire(import.meta.url)(join(out, 'screens.js'))
+
+  const years = ['FY2019', 'FY2020', 'FY2021', 'FY2022', 'FY2023', 'FY2024']
+  const co = (id, lines, extra = {}) => ({ id: `${id}/2026-12-01`, company: id, saved_at: '2026-12-01T10:00:00', price: 100,
+    values: { bear: 80, base: 120, bull: 150 }, multiples: { pe: 20, ev_ebitda: 12, pb: 3 }, industry: 'IT - Software', sector: 'Information Technology',
+    history: { years, lines: { share_cap: years.map(() => 10), reserves: years.map(() => 90), borrowings: years.map(() => 50), lease: years.map(() => 0),
+      cash: years.map(() => 20), investments: years.map(() => 10), ...lines } }, ...extra })
+  // a compounder: revenue x2 in 5 years (14.9% CAGR) ... make it 20%: 100 -> 248.83
+  const grow = (a, g) => years.map((_, i) => a * (1 + g) ** i)
+  const A = co('alpha', { revenue: grow(100, 0.2), pat: grow(10, 0.2), ebitda: grow(20, 0.2), cfo: grow(9, 0.2), roce: years.map(() => 0.22), nd_ebitda: years.map(() => 0.5) })
+  const B = co('beta', { revenue: [100, 110, 105, 120, 130, 140], pat: [5, 6, 4, -2, -1, 3], ebitda: [10, 11, 9, 8, 9, 20], cfo: [1, 1, 1, 1, 1, 1], roce: years.map(() => 0.08), nd_ebitda: years.map(() => 2.5) },
+    { price: 70, multiples: { pe: -5, ev_ebitda: 30, pb: 1 } })
+  const C = co('gamma', { revenue: grow(100, 0.1), pat: grow(10, 0.1), ebitda: grow(15, 0.1), cfo: grow(10, 0.1), roce: years.map(() => 0.18), nd_ebitda: years.map(() => -0.4),
+    borrowings: years.map(() => 0) }, { multiples: { pe: 15, ev_ebitda: 9, pb: 2 } })
+  const bank = co('bank', { revenue: grow(100, 0.15), pat: grow(10, 0.15), ebitda: years.map(() => null), roce: years.map(() => null) }, { lender: true, industry: 'Banks' })
+  const old = { ...A, id: 'alpha/2026-01-01', saved_at: '2026-01-01T10:00:00', price: 1 } // an older version of alpha: never screened
+  const rows = [A, B, C, bank, old]
+
+  // metrics: CAGR, every-year growth, cumulative CFO/PAT, D/E, net cash, margins, upside; lenders get no EBITDA ratios
+  assert.ok(Math.abs(S.valueOf(A, 'rev_cagr', null, 5) - 0.2) < 1e-12)
+  assert.ok(Math.abs(S.valueOf(A, 'rev_cagr', null, 3) - 0.2) < 1e-12)
+  assert.equal(S.valueOf(A, 'rev_cagr', null, 10), null, 'ten years asked, six reported: no CAGR')
+  assert.equal(S.valueOf(B, 'pat_cagr', null, 2), null, 'a loss at the start: no CAGR')
+  assert.equal(S.valueOf(A, 'rev_up', null, 5), 5)
+  assert.equal(S.valueOf(B, 'rev_up', null, 5), 4)
+  assert.ok(Math.abs(S.valueOf(A, 'cfo_pat', null, 5) - 0.9) < 1e-12)
+  assert.equal(S.valueOf(B, 'cfo_pat', null, 5), 5 / 10)
+  assert.equal(S.valueOf(A, 'de', null), 0.5)
+  assert.equal(S.valueOf(C, 'net_cash', null), 30)
+  assert.equal(S.valueOf(B, 'ebitda_margin', null), 20 / 140)
+  assert.ok(Math.abs(S.valueOf(B, 'ebitda_margin_chg', null, 1) - (20 / 140 - 9 / 130)) < 1e-12)
+  assert.ok(Math.abs(S.valueOf(A, 'upside', null) - 0.2) < 1e-12)
+  assert.equal(S.valueOf(B, 'upside_bear', null), 80 / 70 - 1)
+  assert.equal(S.valueOf(B, 'pe', null), null, 'a negative P/E is not meaningful')
+  assert.equal(S.valueOf(bank, 'ebitda_margin', null), null)
+  assert.equal(S.valueOf(bank, 'net_cash', null), null, 'a lender has no net debt')
+  assert.ok(Math.abs(S.valueOf(bank, 'roe', null) - 10 * 1.15 ** 5 / 100) < 1e-12, 'a lender’s ROE from PAT on net worth')
+  assert.equal(S.valueOf(A, 'pledge', null), null, 'shareholding is not here yet')
+  // a chosen year: that year for every company; one it didn't report has no value
+  assert.equal(S.valueOf(B, 'pat', 'FY2022'), -2)
+  assert.equal(S.valueOf(B, 'pat', 'FY2015'), null)
+  assert.equal(S.valueOf(B, 'pe', 'FY2022'), null, 'valuation is at CMP whatever the year')
+  assert.equal(S.valueOf(C, 'pe', 'FY2022'), 15)
+
+  // operators, in the page's units (15 = 15%)
+  assert.equal(S.test(0.2, { metric: 'roce', op: '>', value: 15 }), true)
+  assert.equal(S.test(0.15, { metric: 'roce', op: '>', value: 15 }), false)
+  assert.equal(S.test(0.15, { metric: 'roce', op: '>=', value: 15 }), true)
+  assert.equal(S.test(0.5, { metric: 'de', op: '<', value: 0.5 }), false)
+  assert.equal(S.test(0.5, { metric: 'de', op: '<=', value: 0.5 }), true)
+  assert.equal(S.test(null, { metric: 'de', op: '<', value: 1 }), false, 'no value never passes')
+
+  const screen = (groups, join = 'and', year = null) => ({ id: 't', name: 't', join, year, groups })
+  const names = hits => hits.filter(h => h.pass).map(h => h.row.company).sort()
+  // the newest version of each company only
+  assert.equal(S.run(screen([]), rows).length, 4)
+  assert.deepEqual(names(S.run(screen([]), rows)), ['alpha', 'bank', 'beta', 'gamma'], 'no conditions: every company')
+  // AND inside a group; the columns carry each value
+  const comp = S.run(S.PRESETS[0], rows)
+  assert.deepEqual(names(comp), ['alpha'], 'consistent compounders')
+  assert.ok(Math.abs(comp.find(h => h.row.company === 'alpha').values['rev_cagr:5'] - 0.2) < 1e-12)
+  assert.equal(comp.find(h => h.row.company === 'bank').missing, true, 'a bank has no ROCE: missing, so it fails')
+  // OR across groups: a turnaround by profit or by margin
+  assert.deepEqual(names(S.run(S.PRESETS[1], rows)), ['beta'])
+  assert.deepEqual(names(S.run(S.PRESETS[1], rows.map(r => r === B ? co('beta', { ...B.history.lines, pat: [5, 6, 4, -2, 1, 3] }) : r))), ['beta'], 'margin up 5 pp is enough')
+  assert.deepEqual(names(S.run({ ...S.PRESETS[1], year: 'FY2023' }, rows)), [], 'in FY2023 beta was still in a loss')
+  // OR inside a group, AND across groups
+  assert.deepEqual(names(S.run(screen([{ join: 'or', conditions: [{ metric: 'roce', op: '>', value: 20 }, { metric: 'nd_ebitda', op: '<', value: 0 }] },
+    { join: 'and', conditions: [{ metric: 'rev_up', op: '>=', value: 5, years: 5 }] }]), rows)), ['alpha', 'gamma'])
+  assert.deepEqual(names(S.run(S.PRESETS[2], rows)), ['alpha', 'gamma'], 'cash-backed profits')
+  assert.deepEqual(names(S.run(S.PRESETS[3], rows)), ['beta'], 'CMP below bear-case FV')
+  assert.deepEqual(names(S.run(S.PRESETS[4], rows)), ['gamma'], 'net cash')
+  assert.ok(S.PRESETS.filter(p => p.pending).every(p => p.groups.every(g => g.conditions.every(c => S.metric(c.metric).pending))), 'pending presets use pending metrics')
+  assert.equal(S.colKey({ metric: 'rev_cagr', op: '>', value: 1 }), 'rev_cagr:5', 'a window defaults to the first offered')
+
+  // scorecard: cohort by industry (latest versions), medians, ranks with direction, ties share the better rank
+  const it = S.cohort(rows, A, 'industry')
+  assert.deepEqual(it.map(r => r.company).sort(), ['alpha', 'beta', 'gamma'])
+  assert.equal(S.cohort(rows, { ...A, industry: null }, 'industry').length, 0)
+  assert.equal(S.cohort(rows, A, 'library').length, 4)
+  const card = Object.fromEntries(S.scorecard(it, A).map(l => [l.key, l]))
+  assert.equal(card.roce.rank, 1); assert.equal(card.roce.of, 3); assert.equal(card.roce.median, 0.18)
+  assert.equal(card.nd_ebitda.rank, 2, 'lower net debt/EBITDA ranks better: gamma is net cash')
+  assert.equal(card.pe.of, 2, 'a loss-maker’s P/E is left out'); assert.equal(card.pe.rank, 2); assert.equal(card.pe.median, 17.5)
+  assert.equal(card.ev_ebitda.rank, 2)
+  assert.equal(S.rank(5, [5, 5, 3], 1), 1); assert.equal(S.rank(3, [5, 5, 3], 1), 3)
+  assert.equal(S.median([]), null)
+  // the company is always in its own scorecard, even when the list hasn't caught up with a new save
+  assert.equal(S.scorecard([B, C], A).find(l => l.key === 'roce').of, 3)
+  console.log('OK: screens evaluate metrics, operators, windows, AND/OR and years; the scorecard ranks against the median')
+} finally { rmSync(out, { recursive: true, force: true }) }

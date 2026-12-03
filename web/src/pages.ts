@@ -25,6 +25,8 @@ export const PAGE_META: Record<Page, PageMeta> = {
     keywords: 'implied expectations priced in market implied growth breakeven' },
   peers: { label: 'Peers & trading comps', group: 'Valuation', purpose: 'Relative valuation against listed peers: trading multiples and the value per share each multiple implies.',
     keywords: 'comps trading comparables compare relative valuation multiples pe p/e pb ev/ebitda peer group competitors' },
+  scorecard: { label: 'Sector scorecard', group: 'Valuation', purpose: 'The company against the other companies in your library from its NSE industry: the median and its rank on growth, margin, returns, leverage and multiples.',
+    keywords: 'sector industry rank median percentile league table scorecard relative library' },
   precedents: { label: 'Precedent transactions', group: 'Valuation', purpose: 'What acquirers paid for comparable businesses, as EV/revenue and EV/EBITDA, applied to this company.',
     keywords: 'deals transactions m&a multiples control premium acquisitions', lender: 'na' },
   sotp: { label: 'Sum of the parts', group: 'Valuation', purpose: 'Value business by business: each segment at its own multiple, listed holdings at market less a holding-company discount.',

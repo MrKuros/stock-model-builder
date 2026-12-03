@@ -3574,6 +3574,77 @@ def portfolio_excel(p, at=None):
     return out.getvalue()
 
 
+# ---------- screens: saved queries over the library (evaluated in the browser, web/src/screens.ts) ----------
+
+SCREENS = "screens.json"  # library root, beside portfolio.json: {"screens": [SavedScreen]}
+
+
+class ScreenCondition(BaseModel):
+    metric: str = Field(max_length=40, pattern=r"^[a-z0-9_]+$")
+    op: Literal[">", ">=", "<", "<="]
+    value: FiniteFloat  # in the unit the page shows (15 = 15%)
+    years: int | None = Field(None, ge=1, le=10)
+
+
+class ScreenGroup(BaseModel):
+    join: Literal["and", "or"] = "and"
+    conditions: list[ScreenCondition] = Field(max_length=20)
+
+
+class SavedScreen(BaseModel):
+    id: str = Field(max_length=40, pattern=r"^[a-z0-9-]+$")
+    name: str = Field(min_length=1, max_length=80)
+    join: Literal["and", "or"] = "and"
+    year: str | None = Field(None, max_length=20)  # None: each company's latest reported year
+    groups: list[ScreenGroup] = Field(max_length=10)
+
+
+class SavedScreens(BaseModel):
+    screens: list[SavedScreen] = Field(max_length=100)
+
+
+def _screens(strict=False):
+    """(screens, damaged), as _holdings: a damaged file reads as empty; strict makes it a 409, so a save never replaces it."""
+    try:
+        return SavedScreens.model_validate_json((MODELS / SCREENS).read_bytes()).model_dump()["screens"], False
+    except FileNotFoundError:
+        return [], False
+    except (OSError, ValidationError):
+        if strict:
+            raise HTTPException(409, f"{SCREENS} in the models folder is damaged; move it away and try again.")
+        return [], True
+
+
+@app.get("/api/screens")
+def screens_get():
+    screens, damaged = _screens()
+    return {"screens": screens, "damaged": damaged}
+
+
+@app.post("/api/screens")
+def screens_post(req: SavedScreens):
+    """The whole list of saved screens (a save, rename or delete on the page sends the list back)."""
+    _screens(strict=True)
+    _write(MODELS / SCREENS, req.model_dump_json().encode())
+    return {"screens": req.model_dump()["screens"], "damaged": False}
+
+
+class SectorRequest(BaseModel):
+    sector: str = Field(min_length=1, max_length=80)
+
+
+@app.post("/api/nse/sector")
+def nse_sector(req: SectorRequest):
+    """The companies in an NSE sector on the Nifty Total Market list (sources.universe, cached a day), largest free-float
+    market cap first: the sector scorecard's "not in your library yet". POST: only this app's pages make it go online."""
+    try:
+        u = sources.universe(nse())
+    except sources.Offline as e:
+        raise HTTPException(503, str(e))
+    members = sorted((x for x in u.values() if x["sector"] == req.sector), key=lambda x: -(x["ffmc"] or 0))
+    return {"sector": req.sector, "members": members}
+
+
 # ---------- peers (5.2): rules find candidates, the AI picks by business mix, rules check and compare ----------
 
 PEER_YEARS = 4  # annual filings read per peer: only FY2023 on make years; older years from an Excel upload when there is one
@@ -3794,9 +3865,24 @@ def list_models(root=None):
                     # the quarters filed this year against the base case's run-rate (model.quarter_track), in brief
                     "quarter": qt and {k: qt[k] for k in ("year", "quarter", "period", "status")} | {
                         x["key"]: x["gap"] for x in qt["lines"]},
+                    # Screens and the sector scorecard: NSE industry and the reported lines they read
+                    "industry": (doc.company.source or {}).get("industry"), "history": screen_history(co["hist"], labels),
                     **cover})
     # ponytail: parses and projects every file per listing; fine for hundreds, add an index file past that
     return sorted(out, key=lambda m: m["saved_at"] or "", reverse=True)
+
+
+SCREEN_LINES = ("revenue", "ebitda", "pat", "cfo", "roe", "roce", "nd_ebitda", "borrowings", "lease", "cash", "investments",
+                "share_cap", "reserves")  # web/src/screens.ts reads these; demo-api.ts sends the same in the browser
+
+
+def screen_history(hist, labels):
+    """{years, lines: {key: [reported value per year]}} for Screens and the sector scorecard. A lender's revenue is its
+    total income; a line it doesn't report (EBITDA, ROCE) is None."""
+    num = lambda v: v if isinstance(v, (int, float)) and math.isfinite(v) else None  # noqa: E731
+    lines = {k: [num(h.get(k)) for h in hist] for k in SCREEN_LINES}
+    lines["revenue"] = [num(h.get("revenue", h.get("total_income"))) for h in hist]
+    return {"years": list(labels), "lines": lines}
 
 
 def _before(a, b):

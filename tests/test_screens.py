@@ -1,0 +1,100 @@
+"""Screens and the sector scorecard, server side: the library rows carry the reported lines and NSE industry, saved
+screens round-trip through models/screens.json (a damaged file is never overwritten), and an NSE sector's companies
+come from the Nifty Total Market list. Run: .venv/bin/python -m tests.test_screens"""
+import copy
+import math
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend import model
+from backend import server
+from backend import sources
+from tests.test_model import bank_company
+
+
+class Screens(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root, self.models = Path(self.tmp.name), server.MODELS
+        server.MODELS = self.root  # never the real library
+        self.client = TestClient(server.app)
+
+    def tearDown(self):
+        server.MODELS = self.models
+        self.tmp.cleanup()
+
+    def test_history_lines(self):
+        hist = [{"revenue": 100.0, "pat": float("nan"), "roce": 0.2}, {"revenue": 120.0, "pat": 12.0, "roce": None}]
+        h = server.screen_history(hist, ["FY2024", "FY2025"])
+        self.assertEqual(h["years"], ["FY2024", "FY2025"])
+        self.assertEqual(set(h["lines"]), set(server.SCREEN_LINES))
+        self.assertEqual(h["lines"]["revenue"], [100.0, 120.0])
+        self.assertEqual(h["lines"]["pat"], [None, 12.0], "a non-finite value is no value")
+        self.assertEqual(h["lines"]["ebitda"], [None, None])
+        bank = server.screen_history([{"total_income": 50.0, "pat": 5.0}], ["FY2025"])
+        self.assertEqual(bank["lines"]["revenue"], [50.0], "a lender's revenue is its total income")
+
+    def test_library_rows(self):
+        parsed = self.client.get("/api/sample").json()
+        base = {k: {"start": v, "end": None} for k, v in parsed["defaults"].items()}
+        company = copy.deepcopy(parsed["company"])
+        company["source"] = {"symbol": "TESTIND", "exchange": "NSE", "basis": "consolidated", "industry": "Capital Goods"}
+        doc = server.ModelDoc.model_validate({"version": 6, "company": company, "n": 5,
+                                              "scenarios": {s: copy.deepcopy(base) for s in model.SCENARIOS}})
+        server.save_model(doc, self.root)
+        b = bank_company()
+        bdoc = server.ModelDoc.model_validate({"version": 6, "company": b, "n": 5, "scenarios": {
+            s: {k: {"start": v, "end": None} for k, v in server.lender.defaults(b["hist"]).items()} for s in model.SCENARIOS}})
+        server.save_model(bdoc, self.root)
+        rows = {r["company"]: r for r in self.client.get("/api/models").json()}
+        row = rows[company["name"]]
+        self.assertEqual(row["industry"], "Capital Goods")
+        h = row["history"]
+        self.assertEqual(h["years"], parsed["years"])
+        self.assertEqual(h["lines"]["revenue"], [x["revenue"] for x in parsed["company"]["hist"]])
+        self.assertTrue(all(v is None or math.isfinite(v) for vs in h["lines"].values() for v in vs))
+        self.assertIsNotNone(h["lines"]["roce"][-1], "ROCE as the model computes it")
+        self.assertEqual(set(row["multiples"]), {"pe", "ev_ebitda", "pb"})
+        lrow = rows[b["name"]]
+        self.assertTrue(lrow["lender"])
+        self.assertEqual(lrow["history"]["lines"]["revenue"], [x["total_income"] for x in b["hist"]])
+        self.assertIsNone(lrow["industry"])
+
+    def test_saved_screens(self):
+        self.assertEqual(self.client.get("/api/screens").json(), {"screens": [], "damaged": False})
+        s = {"id": "compounders-1", "name": "Compounders", "join": "or", "year": None, "groups": [
+            {"join": "and", "conditions": [{"metric": "rev_cagr", "op": ">", "value": 15, "years": 5}, {"metric": "roce", "op": ">=", "value": 15, "years": None}]}]}
+        got = self.client.post("/api/screens", json={"screens": [s]}).json()
+        self.assertEqual(got["screens"], [s])
+        self.assertEqual(self.client.get("/api/screens").json()["screens"], [s])
+        self.assertTrue((self.root / server.SCREENS).is_file())
+        self.assertEqual(server.list_models(self.root), [], "screens.json isn't a model")
+        for bad in ({**s, "name": ""}, {**s, "id": "../x"}, {**s, "groups": [{"conditions": [{"metric": "roce", "op": "!=", "value": 1}]}]},
+                    {**s, "groups": [{"conditions": [{"metric": "roce", "op": ">", "value": "NaN"}]}]}):
+            self.assertEqual(self.client.post("/api/screens", json={"screens": [bad]}).status_code, 422, bad)
+        self.assertEqual(self.client.get("/api/screens").json()["screens"], [s], "a refused save changes nothing")
+        (self.root / server.SCREENS).write_text("{broken")
+        self.assertEqual(self.client.get("/api/screens").json(), {"screens": [], "damaged": True})
+        self.assertEqual(self.client.post("/api/screens", json={"screens": []}).status_code, 409)
+        self.assertEqual((self.root / server.SCREENS).read_text(), "{broken", "a damaged file is never overwritten")
+
+    def test_nse_sector(self):
+        u = {"A": {"symbol": "A", "name": "Alpha", "sector": "Capital Goods", "ffmc": 10.0},
+             "B": {"symbol": "B", "name": "Beta", "sector": "Capital Goods", "ffmc": 500.0},
+             "C": {"symbol": "C", "name": "Gamma", "sector": "Chemicals", "ffmc": 50.0},
+             "D": {"symbol": "D", "name": "Delta", "sector": "Capital Goods", "ffmc": None}}
+        with patch.object(sources, "universe", return_value=u):
+            got = self.client.post("/api/nse/sector", json={"sector": "Capital Goods"}).json()
+        self.assertEqual([m["symbol"] for m in got["members"]], ["B", "A", "D"], "largest first, unsized last")
+        with patch.object(sources, "universe", side_effect=sources.Offline("NSE is not answering.")):
+            r = self.client.post("/api/nse/sector", json={"sector": "Capital Goods"})
+        self.assertEqual((r.status_code, r.json()["detail"]), (503, "NSE is not answering."))
+        self.assertEqual(self.client.post("/api/nse/sector", json={"sector": ""}).status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()
