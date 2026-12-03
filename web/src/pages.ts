@@ -41,6 +41,8 @@ export const PAGE_META: Record<Page, PageMeta> = {
     keywords: 'p&l income statement profit and loss balance sheet cash flow ratios quarterly results' },
   financials: { label: 'Historical trends', group: 'Model', purpose: 'Reported history before any forecast: growth, margins, returns and cash conversion, with CAGRs and charts.',
     keywords: 'history trends cagr charts 10-year ratios fundamentals business growth' },
+  segments: { label: 'Segments', group: 'Model', purpose: 'Each business line as reported in the results filings: revenue mix, segment margin, return on capital employed and growth, by year and quarter.',
+    keywords: 'segments segment results business lines divisions revenue mix segment margin ebit segment roce capital employed conglomerate sotp' },
   risks: { label: 'Risks & forensics', group: 'Diligence', purpose: 'Fixed forensic rules on the reported numbers: red flags by severity, the rule and threshold behind each, and what was not tested.',
     keywords: 'forensic red flags beneish m-score cfo/pat contingent related party pledge auditor checks' },
   qoe: { label: 'Quality of earnings', group: 'Diligence', purpose: 'What a buyer’s diligence does to reported numbers: normalised EBITDA, cash conversion, the working-capital peg and debt-like items.',

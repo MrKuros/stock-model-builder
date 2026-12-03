@@ -781,3 +781,28 @@ export interface Shareholding {
   links: { label: string; url: string }[] // the company's shareholding filings on NSE and BSE
   published: boolean; notice: string | null // false on the online app: it reads no exchange data interface, only files you add
 }
+/** POST /api/company/segments and /files (segments.py): each business segment's revenue, result (profit before interest
+ * and tax), assets and liabilities from the results XBRL filings, read by rules. Rs crore; share, margin, ROCE and
+ * growth as fractions. A segment's `values` are keyed by period key ("annual:2026-03-31", "quarter:2026-09-30"). */
+export interface SegmentValue {
+  revenue: number | null; result: number | null; assets: number | null; liabilities: number | null
+  margin: number | null; capital_employed: number | null; roce: number | null; share: number | null; growth: number | null
+}
+export interface SegmentPeriod {
+  key: string; kind: 'annual' | 'quarter'; start: string; end: string; label: string // "FY2026", "Q2 FY2027"
+  source: { url?: string; file?: string } // the filing on NSE's archive, or the file you added
+  totals: Partial<Record<'revenue' | 'inter' | 'revenue_ops' | 'result' | 'finance' | 'unallocable' | 'pbt' | 'assets' | 'liabilities' | 'total_assets' | 'total_liabilities', number>>
+}
+export interface Segment {
+  key: string; label: string; names: string[] // every name it was filed under, newest first
+  reconciling: boolean // unallocated items or eliminations, not a business
+  current: ('annual' | 'quarter')[] // reported in the latest year / quarter read
+  values: Record<string, SegmentValue>
+}
+export interface Segments {
+  symbol: string | null; company: string | null; basis: 'consolidated' | 'standalone' | null; bases: string[]
+  periods: SegmentPeriod[] // newest first
+  segments: Segment[]; latest: { annual: string | null; quarter: string | null }
+  checks: string[]; problems: string[]; single: boolean; files: number
+  published: boolean; notice: string | null; error: string | null; cut: string | null; links: { label: string; url: string }[]
+}

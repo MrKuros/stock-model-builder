@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { More, Next, PageHead } from './Shell'
 import { Field } from './ui/Field'
 import { TableWrap } from './ui/Table'
@@ -5,6 +6,7 @@ import { EmptyState } from './ui/EmptyState'
 import { T } from './Term'
 import { useHref } from './route'
 import { dealsOf } from './Deals'
+import { keptSegments, loadSegments, sotpParts } from './Segments'
 import { fmt, fy, money, rs, type ModelDoc, type Parsed, type Projection, type QoeIn, type QoeItem, type SotpIn, type SotpPart } from './lib'
 
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
@@ -20,6 +22,21 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
   const edit = (i: number, k: keyof SotpPart, v: SotpPart[keyof SotpPart]) => set(x => ({ ...x, parts: x.parts.map((p, j) => j === i ? { ...p, [k]: v } : p) }))
   const name = parsed.company.name
   const price = projection?.valuation.price
+  const sym = parsed.company.source?.symbol ?? ''
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  /** The latest year's reported segments in place of the segment parts typed so far; listed holdings and other assets stay. */
+  async function fillReported() {
+    setBusy(true); setMsg(null)
+    try {
+      const d = keptSegments(sym) ?? (sym ? await loadSegments(sym) : null)
+      const got = d && sotpParts(d)
+      if (!got) { setMsg(d?.single ? `${name} reports a single segment.` : 'No year of segment results read yet: open Segments to read the filings or add them.'); return }
+      const before = s.parts.filter(p => p.kind === 'segment').length
+      set(x => ({ ...x, parts: [...got.parts, ...x.parts.filter(p => p.kind !== 'segment')].slice(0, 20) }))
+      setMsg(`${got.parts.length} segments from ${fy(got.period.label)}${before ? `, in place of the ${before} typed before` : ''}. Their result is EBIT, after depreciation: use an EV/EBIT multiple, or add each segment’s depreciation to make it EBITDA.`)
+    } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) }
+  }
   return <>
     <PageHead page="sotp"
       purpose={<>{name} valued business by business: each segment at its own <T k="ev_ebitda" />, listed holdings at market value less a{' '}
@@ -48,7 +65,10 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
           </table>
         </TableWrap></div>
         <p className="wb-foot"><button type="button" className="btn" disabled={s.parts.length >= 20}
-          onClick={() => set(x => ({ ...x, parts: [...x.parts, { name: '', kind: 'segment', ebitda: null, multiple: null, value: null, source: null }] }))}>Add a part</button></p>
+          onClick={() => set(x => ({ ...x, parts: [...x.parts, { name: '', kind: 'segment', ebitda: null, multiple: null, value: null, source: null }] }))}>Add a part</button>{' '}
+          <button type="button" className="btn" disabled={busy} onClick={fillReported}
+            title="Fills the operating segments from the latest year's segment results in the company's results filings">{busy ? 'Reading segments…' : 'Use reported segments'}</button></p>
+        {msg && <p className="small" role="status">{msg} <a href={href('segments')}>Segments</a></p>}
         <div className="wb-g">
           <Field id="sotp-hd" label={<T k="holdco">Holding-company discount</T>} hint="Off listed holdings and other assets" unit="%" value={s.holdco_discount}
             defaultValue={0.2} min={0} max={0.99} step={0.05} onCommit={v => v != null && set(x => ({ ...x, holdco_discount: v }))} />
