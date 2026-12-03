@@ -123,6 +123,7 @@ def sections(pages, kind="annual"):
         if h == MDA and label is None:
             label, start = MDA, n
         elif label is not None and (h == END or n - start >= MAX_PAGES):
+            out.append((label, n, "•"))  # the section ends here: its last sentence never runs on into a later one
             label = None
         elif label is not None and h is not None and h != MDA:
             label = h or MDA
