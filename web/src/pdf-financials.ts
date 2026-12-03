@@ -81,7 +81,7 @@ const AMOUNT = String.raw`(?:\(?[+\-−–]?\d[\d,]*(?:\.\d+)?\)?|[-–—])`
  * "(VII) Profit/(loss) before tax (V - VI)", "Revenue from operations 22A, 22B". */
 export function cleanLabel(raw: string) {
   let s = raw.replace(/[ \t]+/g, ' ').trim()
-  s = s.replace(/^(?:less|add)\s*:\s*/i, '')
+  s = s.replace(/^(?:less|add)\s*:\s*/i, '').replace(/^restated\s+/i, '') // an offer document's "Restated Profit before Tax"
   for (let k = 0; k < 4; k++) {
     // Scan noise before a row's number: "V__ Profit", "I1_Other income" (II read as I1), "C= Cash", "_VIL Profit".
     s = s.replace(/^(?:[_=~—–"“”'*•]+|[ivxl1]{1,4}_+|[a-z]{1,2}[=_]+)\s*/i, '')
@@ -98,7 +98,8 @@ function statement(text: string): Section | null {
   // Only actual headings qualify: audit prose and notes mentioning statements
   // must never become a financial table. A date or unit may share the heading's line.
   const header = text.slice(0, 1400).replace(/[ \t]+/g, ' ')
-  const prefix = String.raw`^\s*(?:(?:consolidated|standalone|combined|separate|audited|unaudited|summari[sz]ed)\s+)*`
+  // An offer document's restated statements: "Annexure II : Restated Consolidated Statement of Profit and Loss".
+  const prefix = String.raw`^\s*(?:annexure\s+[ivxl\d]+\s*[-–:.]?\s*)?(?:summary of\s+)?(?:(?:consolidated|standalone|combined|separate|audited|unaudited|summari[sz]ed|restated)\s+)*`
   const suffix = String.raw`(?:\s*\((?:continued|cont[’']?d)\.?\))?(?:\s+(?:(?:as (?:at|on|of)|for the|at|ended)\b|inr\b|rs\b|₹|\(|amounts? in\b|in (?:rs|inr|crores?|lakhs?|lacs|millions?|thousands?)\b|in ₹)[^\n]*|\s*\(.*|\s+[^\n]{0,12}\b(?:standalone|cons\w{2,6}dated)\b[^\n]*)?\s*$`
   const qualifiers = String.raw`(?:(?:standalone|consolidated|audited|unaudited)\s+)*`
   if (new RegExp(prefix + String.raw`(?:balance sheets?|statements? of financial position|statements? of ${qualifiers}assets\s*(?:and|&)\s*liabilities)` + suffix, 'im').test(header)) return 'bs'
@@ -130,12 +131,47 @@ function dateTokens(text: string) {
   return found.sort((a, b) => a.index - b.index).map(f => f.date)
 }
 
+/** Column dates printed on two lines, day and month over the year: "30th September   31st March   31st March"
+ * then "2026   2026   2025" (a Notes line may sit between). Each column's date in printed order; [] when none. */
+function stackedDates(text: string): string[] {
+  const lines = text.split('\n')
+  const dayMonth = new RegExp(String.raw`\b([0-3]?\d)(?:st|nd|rd|th)?\s+(${MONTH_PATTERN})\b|\b(${MONTH_PATTERN})\s+([0-3]?\d)(?:st|nd|rd|th)?\b`, 'gi')
+  for (const [i, line] of lines.entries()) {
+    const heads = [...line.matchAll(dayMonth)]
+    if (heads.length < 2 || /\b20\d{2}\b/.test(line)) continue
+    const years = lines.slice(i + 1, i + 3).map(l => [...l.matchAll(/\b20\d{2}\b/g)].map(m => m[0])).find(y => y.length === heads.length)
+    if (!years) continue
+    const dates = heads.map((h, k) => {
+      const day = +(h[1] ?? h[4]), month = Object.keys(MONTHS).findIndex(m => m.startsWith((h[2] ?? h[3]).toLowerCase().slice(0, 3))) + 1
+      const iso = `${years[k]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+      return new Date(iso + 'T00:00:00Z').getUTCDate() === day ? iso : ''
+    })
+    if (dates.every(Boolean)) return dates
+  }
+  return []
+}
+
+/** An offer document's restated statements print a part-year (stub) column and then three or more financial years:
+ * the longest run of three or more dates in printed order, each a year before the one before it (same day and month).
+ * Null when there is none (an annual report's two years, a results filing's quarters). */
+function annualRun(tokens: string[]): { dates: string[]; end: number } | null {
+  let best: { dates: string[]; end: number } | null = null
+  for (let i = 0; i < tokens.length; i++) {
+    let j = i + 1
+    while (j < tokens.length && tokens[j].slice(4) === tokens[i].slice(4) && +tokens[j - 1].slice(0, 4) - +tokens[j].slice(0, 4) === 1) j++
+    if (j - i >= 3 && (!best || j - i > best.dates.length)) best = { dates: tokens.slice(i, j), end: j }
+  }
+  return best
+}
+
 /** Annual column dates in printed order. Results filings put the two full-year
  * columns last; a quarter/nine-month filing without them is reported, not guessed. */
 function datesOf(header: string, text: string, fallback: string[], section?: Section): { dates: string[]; quarterOnly?: boolean; extra?: number } {
   // A balance sheet is as at two dates even under a results filing's "quarter and year ended" title.
   if (section !== 'bs' && /\b(?:quarter|three months|3 months|nine months|six months|half[- ]year)\b/i.test(header)) {
     const tokens = dateTokens(header)
+    const run = annualRun(tokens)
+    if (run) return { dates: run.dates }
     const [a, b] = tokens.slice(-2)
     // Indian companies report April-March years; another year end must be printed as "year ended <month>",
     // so nine-month (December) columns can't pass for a full year.
@@ -146,7 +182,7 @@ function datesOf(header: string, text: string, fallback: string[], section?: Sec
         && /\b(?:year|twelve|12 months)\b/i.test(header)) return { dates: [a, b] }
     // Header dates partly unreadable (scans): full-year columns end on the balance sheet's two dates.
     const [c, d] = fallback
-    if (c && d && c.slice(4) === d.slice(4) && Math.abs(+c.slice(0, 4) - +d.slice(0, 4)) === 1 && fullYear(c) && /\b(?:year|twelve)\b/i.test(header)) return { dates: [c, d] }
+    if (c && d && c.slice(4) === d.slice(4) && Math.abs(+c.slice(0, 4) - +d.slice(0, 4)) === 1 && fullYear(c) && /\b(?:year|twelve)\b/i.test(header)) return { dates: [...fallback] }
     if (tokens.length) return { dates: [], quarterOnly: true }
   }
   for (const source of [header, text.slice(0, 2200)]) {
@@ -163,6 +199,10 @@ function datesOf(header: string, text: string, fallback: string[], section?: Sec
     // A restated balance sheet adds an opening-balance column ("April 1, 2023") after the two years.
     // It must be printed as a column heading, on a line with another date, not in a sentence ("appointed date 1 April 2023").
     const headed = (d: string) => source.split('\n').some(line => { const t = dateTokens(line); return t.includes(d) && t.some(o => o !== d) })
+    const run = annualRun(exact)
+    if (run) return { dates: run.dates, extra: exact.slice(run.end).filter(d => d < run.dates[run.dates.length - 1] && headed(d)).length }
+    const split = annualRun(stackedDates(source))
+    if (split) return { dates: split.dates, extra: split.end < stackedDates(source).length ? stackedDates(source).length - split.end : 0 }
     if (exact.length >= 2) return { dates: exact.slice(0, 2), extra: exact.slice(2).filter(d => d < exact[0] && d < exact[1] && headed(d)).length }
     // "As at 31 March" above a "2025   2024" column row.
     const dayMonth = new RegExp(String.raw`\b(?:([0-3]?\d)(?:st|nd|rd|th)?\s+(${MONTH_PATTERN})|(${MONTH_PATTERN})\s+([0-3]?\d)(?:st|nd|rd|th)?)\b(?![\s,.-]*20\d{2})`, 'i').exec(source)
@@ -407,7 +447,7 @@ export function draftFinancials(pages: string[], filename: string): FinancialDra
   draft.dates = [...basisDates].sort()
   // The model takes full financial years: two dates a year apart on the same day (a half-year balance sheet
   // "as at 30 September / 31 March" is not two years).
-  if (draft.dates.length === 2 && !(draft.dates[0].slice(5, 7) === draft.dates[1].slice(5, 7) && +draft.dates[1].slice(0, 4) - +draft.dates[0].slice(0, 4) === 1))
+  if (draft.dates.length >= 2 && draft.dates.slice(1).some((d, i) => !(draft.dates[i].slice(5, 7) === d.slice(5, 7) && +d.slice(0, 4) - +draft.dates[i].slice(0, 4) === 1)))
     draft.unsupportedReason ??= 'These statements do not cover two full financial years (the columns are not a year apart). Upload the annual report or the year-end results to build a model.'
   draft.rows = draft.dates.map(() => Object.fromEntries(FINANCIAL_FIELDS.map(k => [k, null])))
   // Stop at the first financial amount row so narrative notes mentioning USD
@@ -458,7 +498,8 @@ export function draftFinancials(pages: string[], filename: string): FinancialDra
     const columns = counts.length ? +Object.entries(counts.reduce<Record<number, number>>((m, c) => ({ ...m, [c]: (m[c] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1])[0][0] : 0
     // Extra (opening-balance) columns are dropped only when the rows really carry them.
     const extra = p.extra && columns >= draft.dates.length + p.extra ? p.extra : 0
-    const periodic = /\b(?:quarter|three months|3 months|nine months|six months|half[- ]year)\b/i.test(p.header)
+    // (An offer document's stub period isn't a results filing's quarter: its rows print every column.)
+    const periodic = draft.dates.length === 2 && /\b(?:quarter|three months|3 months|nine months|six months|half[- ]year)\b/i.test(p.header)
     const amounts = p.lines.flatMap(line => values(line, 1)?.raw ? values(line, values(line, 1)!.count)!.raw : []).filter(t => /\d/.test(t) && !/^\d{1,2}$/.test(t)) // note numbers aside
     const decimals = amounts.length >= 10 && amounts.filter(t => /\.\d{2}\)?$/.test(t)).length >= amounts.length * .8
     for (const line of p.lines) {
@@ -493,11 +534,11 @@ export function draftFinancials(pages: string[], filename: string): FinancialDra
         else if (/^(?:profit|loss)(?: loss| profit)? before .*tax$/.test(l) && !/exceptional/.test(l)) offer('pbt', 2, p, line, v.values)
         else if (/^(?:profit|loss)(?: loss| profit)? before exceptional.*tax$/.test(l)) offer('pbt', 3, p, line, v.values)
         else if (TAX.test(l)) offer('tax', /^total/.test(l) ? 1 : 2, p, line, v.values)
-        else if (inTax && /^(?:current tax(?:es)?|deferred tax(?:es)?(?: charge| credit)?|tax (?:relating to|for) (?:earlier|prior) years?|(?:excess )?(?:short )?tax provision for earlier years)(?: net)?$/.test(l)) add('tax_parts', p, line, v.values, true)
-        else if (/^(?:net )?(?:profit|loss)(?: loss| profit)? for the (?:year|period)(?: before (?:non controlling|minority) interests?)?$/.test(l)) offer('pat', 1, p, line, v.values)
+        else if (inTax && /^(?:current tax(?:es)?|deferred tax(?:es)?(?: charge| credit)?(?: credit)?|tax (?:relating to|for|in respect of) (?:earlier|prior) years?|tax adjustments? (?:for|of|relating to) (?:earlier|prior) years?|(?:excess )?(?:short )?tax provision for earlier years)(?: net)?$/.test(l)) add('tax_parts', p, line, v.values, true)
+        else if (/^(?:net )?(?:profit|loss)(?: loss| profit)? for the (?:year|period)(?: (?:year|period))?(?: before (?:non controlling|minority) interests?)?$/.test(l)) offer('pat', 1, p, line, v.values)
         else if (/^(?:net )?(?:profit|loss)(?: loss| profit)? (?:after tax(?:es)?|from ordinary activities after tax)$/.test(l)) offer('pat', 2, p, line, v.values)
-        else if (/^(?:net )?(?:profit|loss)(?: loss| profit)? for the (?:year|period) from continuing operations$/.test(l)) offer('pat', 3, p, line, v.values)
-        else if (/^(?:net )?(?:profit|loss)(?: loss| profit)? for the (?:year|period) from discontinued operations$/.test(l)) offer('pat_discontinued', 1, p, line, v.values)
+        else if (/^(?:net )?(?:profit|loss)(?: loss| profit)? for the (?:year|period)(?: (?:year|period))? from continuing operations$/.test(l)) offer('pat', 3, p, line, v.values)
+        else if (/^(?:net )?(?:profit|loss)(?: loss| profit)? for the (?:year|period)(?: (?:year|period))? from discontinued operations$/.test(l)) offer('pat_discontinued', 1, p, line, v.values)
       } else if (p.section === 'bs') {
         if (/^(?:equity share capital|share capital|paid up equity share capital|capital)$/.test(l)) add('share_cap', p, line, v.values)
         else if (/^other equity$|^reserves(?: (?:and )?surplus)?$/.test(l)) add('reserves', p, line, v.values)
@@ -521,7 +562,7 @@ export function draftFinancials(pages: string[], filename: string): FinancialDra
         else if (/^net cash.*operating activities(?: a)?$/.test(l)) add('cfo', p, line, v.values)
         else if (/^net cash.*investing activities(?: b)?$/.test(l)) add('cfi', p, line, v.values)
         else if (/^net cash.*financing activities(?: c)?$/.test(l)) add('cff', p, line, v.values)
-        else if (/^(?:(?:equity |interim |final )?dividends? paid(?: (?:to|on|including|for) .*)?|payments? of dividends?(?: .*)?)$/.test(l)) add('dividend', p, line, v.values.map(Math.abs), true)
+        else if (/^(?:(?:equity |interim |final )?dividends? paid(?: (?:to|on|including|for|during) .*)?|payments? of dividends?(?: .*)?)$/.test(l)) add('dividend', p, line, v.values.map(Math.abs), true)
       }
     }
   }
