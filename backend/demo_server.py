@@ -51,7 +51,7 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = MAX_BODY if scope["path"] in ("/api/parse", "/api/xbrl", "/api/company/shareholding/files", "/api/company/governance/files", "/api/company/segments/files") else MAX_JSON
+        limit = MAX_BODY if scope["path"] in ("/api/parse", "/api/xbrl", "/api/company/shareholding/files", "/api/company/governance/files", "/api/company/segments/files", "/api/changes/files") else MAX_JSON
         body = bytearray()
         while True:
             message = await receive()
@@ -285,6 +285,27 @@ def ask_answer(req: AskAnswerRequest, request: Request):
     hits = [{"report": p.report, "file": docs[lb][0].file, "year": docs[lb][0].year, "kind": docs[lb][0].kind,
              "date": getattr(docs[lb][0], "date", None), "page": n} for (_, lb, n), p in zip(picks, req.pages)]
     return server.answer_pages(req.company, " ".join(req.question.split()), docs, picks, hits)[0]
+
+
+@app.post("/api/changes/files")
+async def changes_files(request: Request, old: str = Form(), new: str = Form(), old_text: UploadFile = Form(),
+                        new_text: UploadFile = Form(), company: str = Form("the company"), summary: bool = Form(False)):
+    """What changed, on the shared site: the browser sends both documents' page text (gzipped, its own copy); rules
+    compare them here and nothing is kept. The AI summary, when asked for, counts against its own per-visitor limit."""
+    try:
+        req = server.ChangesRequest(old=server.Report.model_validate_json(old), new=server.Report.model_validate_json(new),
+                                    company=company[:200], summary=summary)
+    except ValidationError:
+        raise HTTPException(422, "The documents to compare are damaged; attach them again.")
+    who = _client(request)
+    if not pdf_ai.allow("changes:" + who, limit=int(os.environ.get("CHANGES_LIMIT", "20"))):
+        raise HTTPException(429, "Too many comparisons from this connection. Wait a few minutes and try again.")
+    pages = [await server.changes_text(f) for f in (old_text, new_text)]
+    ai_on = summary and pdf_ai.available() and pdf_ai.allow("changes-ai:" + who, limit=int(os.environ.get("AI_ASK_LIMIT", "10")))
+    out = await run_in_threadpool(server.changes_run, req, *pages, ai_on)
+    if summary and pdf_ai.available() and not ai_on and not out["summary"]:
+        out["message"] = "No AI summary this time: too many summaries from this connection. The list below is the full comparison."
+    return out
 
 
 @app.post("/api/import/financials")

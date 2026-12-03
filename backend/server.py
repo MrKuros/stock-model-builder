@@ -1617,6 +1617,57 @@ def report_page(rid: str, page: int):
     return {"file": d["file"], "page": page, "pages": len(d["pages"]), "text": d["pages"][page - 1][0]}
 
 
+# ---- What changed (Sources): two attached documents of one kind compared by rules (changes.py), AI summary optional ----
+import gzip  # noqa: E402
+from backend import changes  # noqa: E402  kept with its endpoints
+
+CHANGES_PAGES, CHANGES_TEXT = 1500, 8 << 20  # pages and characters of text a document may bring (an annual report: ~2 MB)
+
+
+class ChangesRequest(BaseModel):
+    old: Report
+    new: Report
+    company: str = Field("the company", max_length=200)
+    summary: bool = False  # also ask the AI for a short summary of the differences
+
+
+def changes_run(req, old_pages, new_pages, ai_on):
+    """The rules' comparison of two documents' page texts, with the AI summary when asked for and AI is on."""
+    if req.old.kind != req.new.kind or req.old.kind == "statements":
+        raise HTTPException(422, "Pick two documents of the same kind: two annual reports, two call transcripts or two presentations.")
+    if req.old.id == req.new.id:
+        raise HTTPException(422, "Pick two different documents.")
+    out = changes.compare(old_pages, new_pages, req.new.kind)
+    out["summary"], out["message"] = None, ""
+    if req.summary and not ai_on:
+        out["message"] = "AI is off, so there is no summary; the list below is the full comparison."
+    elif req.summary:
+        try:
+            out["summary"] = changes.summarize(req.company, out, doc_title(req.old), doc_title(req.new), old_pages, new_pages)
+        except ai.LLMError as e:
+            out["message"] = f"No AI summary this time: {e}"
+    return out
+
+
+@app.post("/api/changes")
+def changes_compare(req: ChangesRequest):
+    """What changed between two attached documents (their text kept by /api/report on this machine)."""
+    return changes_run(req, *([p[0] for p in report_pages(r)] for r in (req.old, req.new)), ai.available())
+
+
+async def changes_text(f: UploadFile):
+    """One document's pages, sent gzipped as a JSON list of strings (the hosted browser's own copy, never kept)."""
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(await f.read(CHANGES_TEXT))) as z:
+            raw = z.read(CHANGES_TEXT + 1)
+        pages = json.loads(raw) if len(raw) <= CHANGES_TEXT else None
+    except (OSError, EOFError, ValueError):
+        pages = None
+    if not isinstance(pages, list) or not 0 < len(pages) <= CHANGES_PAGES or not all(isinstance(p, str) for p in pages):
+        raise HTTPException(422, "A document's text didn't arrive whole, or it is too large to compare. Attach it again.")
+    return pages
+
+
 # ---------- annual-report notes (3.3): rules pick pages per topic, the LLM extracts, rules check, the user approves ----------
 
 class NotesRequest(BaseModel):
