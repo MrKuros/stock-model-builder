@@ -29,6 +29,7 @@ import { compareHref, peerSlugs } from './compare'
 import { LenderFinancials, LenderImpliedPage, LenderValuationPage, isLender, lenderOf } from './Lender'
 import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, type Here, type MenuItem, type RailNote } from './Shell'
 import { AddAlert, AlertBell, targetOf } from './Alerts'
+import { TagSheet } from './Tags'
 import { ago, pendingMerge, streamFetch } from './Fetch'
 import { Accuracy, Changed, QuarterCard, ResultsReview, VarianceSheet, latestScored, quarterWords, unreviewed } from './Tracking'
 import { path } from './Draft'
@@ -111,6 +112,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   const [error, setError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [sheet, setSheet] = useState(false)
+  const [tagging, setTagging] = useState(false) // Tags and lists, from the ⋯ menu
   const nHist = histYears.length
 
   useEffect(() => {
@@ -446,6 +448,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   const menu: MenuItem[] = [
     ...(HOSTED ? [] : [{ label: 'Check for new results', onClick: check }]),
     { label: doc.reviewed_at ? 'Mark as draft' : 'Mark as reviewed', onClick: review },
+    { label: 'Tags and lists…', onClick: () => setTagging(true) },
   ]
   const tape = (
     <header className="tape" aria-label={`${company.name}: CMP, fair value, scenario and forecast years`}>
@@ -501,6 +504,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
             onReset={() => setDoc(d => ({ ...d, scenarios: { ...d.scenarios, [d.active]: rules[d.active] }, assumption_sources: { ...d.assumption_sources, [d.active]: {} } }))} />}
           <Sheet open={sheet} title="Scenario, forecast years, results and Excel" onClose={() => setSheet(false)}>
             <Controls where="sheet" doc={doc} setDoc={setDoc} inert={inert} lender={lender} check={checkButton('btn wide')} excel={excelButton('btn wide')} /></Sheet>
+          <TagSheet open={tagging} onClose={() => setTagging(false)} slugs={[slug]} title={`Tags and lists for ${short}`} />
           {msg && <p className="notice-bar" role="status">{msg}</p>}
           {route.version && <div className="notice-bar ro" role="region" aria-label="Older version">
             Viewing the {verLabel} version, read-only.{' '}

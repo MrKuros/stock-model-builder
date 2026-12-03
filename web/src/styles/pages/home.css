@@ -117,6 +117,31 @@
 }
 .watching .empty-state { margin-top: 12px; }
 
+/* Organise Coverage (Home.tsx, Tags.tsx): filter by tag, list or sector, group with subtotals, pick several, your tags */
+.cov-org label { display: inline-flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; color: var(--ink-2); font-weight: 600; }
+.cov-org .sel { max-width: 100%; }
+.cov-org .btn { margin-left: auto; }
+.cov-for, .cov-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; padding: 10px 20px; border-bottom: 1px solid var(--rule); }
+.cov-bulk { background: var(--accent-soft); position: sticky; top: 0; z-index: 2; }
+.cov-g { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; padding: 12px 20px 8px; border-bottom: 1px solid var(--rule); background: var(--ground); font-size: var(--fs-14); }
+.cov-gr + .cov-gr { border-top: 1px solid var(--rule); }
+.c-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.c-pick { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.c-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.c-tag { border: 1px solid var(--rule-2); background: var(--raise); color: var(--ink-2); border-radius: 3px; padding: 2px 6px; min-height: 24px; font: 600 11px/1.2 var(--ui); cursor: pointer; }
+.c-tag:hover { border-color: var(--ink-3); color: var(--ink); }
+.tag-ed { display: grid; gap: 12px; }
+.tag-ed h3 { margin: 4px 0 0; font-size: var(--fs-14); }
+.tag-lists { display: grid; gap: 6px; border: 0; margin: 0; padding: 0; }
+.tag-lists legend { font: 600 var(--fs-14)/1.3 var(--ui); padding: 0; margin-bottom: 6px; }
+.tag-list { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.tag-list label { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tag-list input { width: 18px; height: 18px; margin: 0; }
+@media screen and (max-width: 760px) {
+  .cov-for, .cov-bulk, .cov-g { padding-left: 14px; padding-right: 14px; }
+  .cov-org .btn { margin-left: 0; }
+}
+
 /* Today in your companies (Today.tsx): the exchanges' latest filings and deals, regulators' releases */
 .today { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; display: grid; gap: 10px; margin-top: 22px; min-width: 0; }
 .today-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; }

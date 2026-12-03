@@ -313,6 +313,26 @@ def check_top_pages(browser, url):
     print(f"OK: {len(TOP_PAGES)} library pages open by address with title, heading and rail link, no errors, no sideways scroll at 390px")
 
 
+def check_tags(browser, url, models):
+    """Pick both companies on Coverage, tag them in one go, then filter and group by the tag from the address, and run
+    Screens on it: the tag is kept in tags.json and the view in the address."""
+    browser.navigate(url + "/")
+    n = wait_for("coverage rows", lambda: browser.script("return document.querySelectorAll('.c-pick').length"))
+    browser.click_text(f"Pick all {n} shown")
+    browser.click_text("Tag or add to a list")
+    browser.keys('.tag-ed input[list]', "Core")
+    browser.click_text("Add tag")
+    book = wait_for("tags saved", lambda: (models / "tags.json").is_file() and json.loads((models / "tags.json").read_text()))
+    assert list(book["tags"].values()) == [["Core"]] * n, book
+    browser.navigate(url + "/?tag=Core&group=sector")
+    wait_for("grouped by sector", lambda: browser.script("return document.querySelectorAll('.cov-g').length") >= 1)
+    assert browser.script("return document.querySelectorAll('.cov-row .c-tag').length") == n
+    assert browser.script("return location.search") == "?tag=Core&group=sector", "the view stays in the address"
+    browser.navigate(url + "/screens?tag=Core")
+    wait_for("screen runs on the tag", lambda: browser.script("return document.querySelector('#scr-on')?.value") == "tag:Core")
+    print("OK: tag every company at once; Coverage filters and groups by the tag from the address; Screens runs on it")
+
+
 def check_design(browser, url, slug):
     """Check principal research pages at desktop, laptop and phone widths.
 
@@ -485,6 +505,7 @@ def main():
                 errors = [r for r in logs if r.get("level") == "SEVERE"]
                 assert not errors, f"Browser console errors: {errors}"
                 check_top_pages(browser, url)
+                check_tags(browser, url, models)
                 print("OK: browser upload → summary → keyboard forecast edit → disk autosave → reload → live-formula Excel download")
                 print(f"Growth {before:.4%} → {expected:.4%}; {len(formulas)} live Model formulas; temporary library only")
             except Exception:

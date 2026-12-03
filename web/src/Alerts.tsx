@@ -112,22 +112,24 @@ export interface Target { key: string; name: string; slug?: string | null; price
 export const targetOf = (m: ModelSummary): Target => ({ key: keyOf(m), name: m.company, slug: slugOf(m.id), price: m.price, values: m.values, model: true })
 export const watchTarget = (w: Watched): Target => ({ key: w.symbol, name: w.name, price: w.price, model: false })
 
-/** "Add alert": what to watch for, the number where it needs one, then Save. Given no target, pick the company. */
-export function AddAlert({ target, targets, label = 'Add alert', className = 'btn' }: { target?: Target; targets?: Target[]; label?: string; className?: string }) {
+/** "Add alert": what to watch for, the number where it needs one, then Save. Given no target, pick the company; given
+ * many (a tag, a list or the companies picked on Coverage), the same alert is set on each. */
+export function AddAlert({ target, targets, many, label = 'Add alert', className = 'btn' }: { target?: Target; targets?: Target[]; many?: Target[]; label?: string; className?: string }) {
   const [open, setOpen] = useState(false)
   return <>
     <button type="button" className={className} onClick={() => setOpen(true)} aria-haspopup="dialog">{label}</button>
-    <Sheet open={open} title={target ? `Alert for ${properName(target.name)}` : 'Add alert'} onClose={() => setOpen(false)}>
-      <AlertForm target={target} targets={targets ?? []} onDone={() => setOpen(false)} />
+    <Sheet open={open} title={target ? `Alert for ${properName(target.name)}` : many ? `Alert on each of ${many.length} companies` : 'Add alert'} onClose={() => setOpen(false)}>
+      <AlertForm target={target} targets={targets ?? []} many={many} onDone={() => setOpen(false)} />
     </Sheet>
   </>
 }
 
-function AlertForm({ target, targets, onDone }: { target?: Target; targets: Target[]; onDone: () => void }) {
+function AlertForm({ target, targets, many, onDone }: { target?: Target; targets: Target[]; many?: Target[]; onDone: () => void }) {
   const id = useId()
   const [pick, setPick] = useState(target?.key ?? targets[0]?.key ?? '')
-  const t = target ?? targets.find(x => x.key === pick)
-  const kinds = KINDS.filter(k => t?.model || k[3] === 'any')
+  const t = target ?? (many ? many[0] : targets.find(x => x.key === pick))
+  // many are library companies; no alert at a price in rupees there: one number can't suit them all
+  const kinds = KINDS.filter(k => many ? k[2] !== 'Rs' : t?.model || k[3] === 'any')
   const [picked, setKind] = useState<Kind>(kinds[0][0])
   const kind = kinds.some(k => k[0] === picked) ? picked : kinds[0][0] // a watched ticker has price alerts only
   const unit = KINDS.find(k => k[0] === kind)![2]
@@ -145,15 +147,20 @@ function AlertForm({ target, targets, onDone }: { target?: Target; targets: Targ
   const save = async () => {
     if (bad) { setError('Enter a number.'); return }
     setBusy(true); setError(null)
+    let done = 0
     try {
-      await alertOp({ add: { key: t.key, name: t.name, slug: t.slug ?? null, kind, level: unit ? level : null,
-        scenario: kind === 'fv_above' || kind === 'fv_below' ? scenario : null, category: kind === 'filing' ? category : null } })
+      for (const x of many ?? [t]) { // one after another: each add saves the whole list
+        await alertOp({ add: { key: x.key, name: x.name, slug: x.slug ?? null, kind, level: unit ? level : null,
+          scenario: kind === 'fv_above' || kind === 'fv_below' ? scenario : null, category: kind === 'filing' ? category : null } })
+        done++
+      }
       onDone()
-    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+    } catch (e) { setError(`${many && done ? `Set on ${done} of ${many.length}; the rest weren’t: ` : ''}${(e as Error).message}`) } finally { setBusy(false) }
   }
   return (
     <form className="alert-form" onSubmit={e => { e.preventDefault(); void save() }}>
-      {!target && <div className="field"><label className="field-l" htmlFor={`${id}-c`}>Company</label>
+      {many && <p className="small">The same alert is set on each: {many.map(x => properName(x.name)).join(', ')}.</p>}
+      {!target && !many && <div className="field"><label className="field-l" htmlFor={`${id}-c`}>Company</label>
         <select id={`${id}-c`} className="sel" value={pick} onChange={e => setPick(e.target.value)}>
           {targets.map(x => <option key={x.key} value={x.key}>{properName(x.name)}{x.model ? '' : ' (watchlist)'}</option>)}</select></div>}
       <div className="field"><label className="field-l" htmlFor={`${id}-k`}>Tell me when</label>
@@ -164,14 +171,14 @@ function AlertForm({ target, targets, onDone }: { target?: Target; targets: Targ
           aria-describedby={`${id}-h`} onChange={e => setText(e.target.value)} /><span className="field-u" aria-hidden="true">{unit === 'RSI' ? '' : unit}</span></span></div>}
       {(kind === 'fv_above' || kind === 'fv_below') && <div className="field"><label className="field-l" htmlFor={`${id}-s`}>Fair value</label>
         <select id={`${id}-s`} className="sel" value={scenario} onChange={e => setScenario(e.target.value as typeof scenario)}>
-          {(['bear', 'base', 'bull'] as const).map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}{t.values?.[s] != null ? ` (Rs ${rs(t.values[s]!)})` : ''}</option>)}</select></div>}
+          {(['bear', 'base', 'bull'] as const).map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}{!many && t.values?.[s] != null ? ` (Rs ${rs(t.values[s]!)})` : ''}</option>)}</select></div>}
       {kind === 'filing' && <div className="field"><label className="field-l" htmlFor={`${id}-f`}>Kind of filing</label>
         <select id={`${id}-f`} className="sel" value={category} onChange={e => setCategory(e.target.value)}>
           {CATEGORIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>}
-      <p id={`${id}-h`} className="small muted">{t.price != null ? <>CMP now Rs {rs(t.price)}{t.values?.base != null ? <>, base fair value Rs {rs(t.values.base)}</> : null}. </> : null}
+      <p id={`${id}-h`} className="small muted">{!many && t.price != null ? <>CMP now Rs {rs(t.price)}{t.values?.base != null ? <>, base fair value Rs {rs(t.values.base)}</> : null}. </> : null}
         It fires once when this becomes true, and again only after it has stopped being true. Checked when Coverage opens{import.meta.env.VITE_DEMO === '1' ? '' : ' and in the scheduled checks'}.</p>
       {error && <p className="error" role="alert">{error}</p>}
-      <p><button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save alert'}</button></p>
+      <p><button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : many ? `Save on all ${many.length}` : 'Save alert'}</button></p>
     </form>
   )
 }

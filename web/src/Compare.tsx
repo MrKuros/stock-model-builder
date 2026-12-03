@@ -6,6 +6,9 @@ import { LineChart } from './Risk'
 import { GROUPS, MAX, best, compareHref, indexed, marginAt, picked, revenueAt, rowsFor, series, slugsOf, toCsv, type Row } from './compare'
 import { latestRows, notRead } from './screens'
 import { TableWrap } from './ui/Table'
+import { downloadCsv } from './csv'
+import { listed, tagged } from './library'
+import { PickOptions, pickTo, useTags } from './Tags'
 
 const name = (r: ModelSummary) => properName(r.company).replace(/\s+(ltd\.?|limited)$/i, '')
 /** A short tag for a chart line's end (the chart leaves about seven letters): the name's first word. */
@@ -55,12 +58,7 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
     : <>Of {ranked} measures with a better direction, <b>{names[lead]}</b> has the best value on {wins[lead]}; {cos.map((_, i) => i).filter(i => i !== lead)
       .map(i => `${names[i]} on ${wins[i]}`).join(', ')}.</>
 
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([toCsv(cos, names)], { type: 'text/csv;charset=utf-8' }))
-    const a = Object.assign(document.createElement('a'), { href: url, download: `compare-${slugs.join('-').slice(0, 80)}.csv` })
-    a.click()
-    URL.revokeObjectURL(url)
-  }
+  const download = () => downloadCsv(`compare-${slugs.join('-').slice(0, 80)}.csv`, toCsv(cos, names))
 
   return (
     <main id="main" className="page cmp-page" tabIndex={-1}>
@@ -71,7 +69,7 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
         next={cos.length > 1 ? <button type="button" className="btn" onClick={download}>{DL}Download for Excel (CSV)</button> : <a className="btn" href="/add">Add company</a>} />
       {error && <p className="notice-bar inline bad" role="alert">{error}</p>}
 
-      {models != null && <Picker all={all} cos={cos} add={s => setSlugs(x => [...x, s].slice(0, MAX))} remove={s => setSlugs(x => x.filter(y => y !== s))} />}
+      {models != null && <Picker all={all} cos={cos} pick={setSlugs} add={s => setSlugs(x => [...x, s].slice(0, MAX))} remove={s => setSlugs(x => x.filter(y => y !== s))} />}
 
       {cos.length > 1 && <>
         {mixed && <p className="notice-bar inline" role="note">Banks and NBFCs earn from lending, so EBITDA, ROCE, net debt and working capital don’t mean
@@ -111,8 +109,17 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
 }
 
 /** Pick companies: a search box over your library (the browser's own suggestions) and the picks as removable chips. */
-function Picker({ all, cos, add, remove }: { all: ModelSummary[]; cos: ModelSummary[]; add: (slug: string) => void; remove: (slug: string) => void }) {
+function Picker({ all, cos, pick, add, remove }: { all: ModelSummary[]; cos: ModelSummary[]; pick: (slugs: string[]) => void; add: (slug: string) => void; remove: (slug: string) => void }) {
   const id = useId()
+  const b = useTags()
+  const [note, setNote] = useState<string | null>(null)
+  const byGroup = (v: string) => { // a tag or list: its companies in your library, A to Z, the first five
+    if (!b || !v) return
+    const { tag, list } = pickTo(v), set = tag ? tagged(b, tag) : listed(b, list)
+    const got = all.filter(r => set.has(slugOf(r.id))).map(r => slugOf(r.id))
+    pick(got.slice(0, MAX))
+    setNote(`“${tag || list}”: ${got.length > MAX ? `the first five of its ${got.length} companies, A to Z.` : got.length < 2 ? `${got.length ? 'one company' : 'no company'} in your library; add more to compare.` : `its ${got.length} companies.`}`)
+  }
   const [q, setQ] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
   const have = new Set(cos.map(r => slugOf(r.id)))
@@ -142,6 +149,11 @@ function Picker({ all, cos, add, remove }: { all: ModelSummary[]; cos: ModelSumm
         </span>
         {msg && <span id={`${id}-m`} className="small bad" role="status">{msg}</span>}
       </form>
+      {b && (Object.keys(b.tags).length > 0 || Object.keys(b.lists).length > 0) && <p className="cmp-add">
+        <label htmlFor={`${id}-g`}>Or compare a tag or list</label>
+        <select id={`${id}-g`} className="sel" value="" onChange={e => byGroup(e.target.value)} aria-describedby={note ? `${id}-n` : undefined}>
+          <option value="">Pick a tag or list…</option><PickOptions b={b} value="" /></select>
+        {note && <span id={`${id}-n`} className="small" role="status">{note}</span>}</p>}
       {!full && left.length > 0 && left.length <= 12 && <p className="small cmp-quick">Or pick: {left.map((r, i) => <span key={r.id}>{i ? ' · ' : ''}
         <button type="button" className="link" onClick={() => add(slugOf(r.id))}>{name(r)}</button></span>)}</p>}
     </section>

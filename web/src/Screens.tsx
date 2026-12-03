@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { PageHead, slugOf } from './Shell'
+import { DL, PageHead, slugOf } from './Shell'
 import { pathOf, placed } from './route'
 import { api, fmt, money, postJson, properName, rs, signed, type ModelSummary } from './lib'
 import { METRICS, OPS, PRESETS, colKey, metric, notRead, run, type Condition, type Group, type Hit, type Metric, type Screen } from './screens'
 import { T } from './Term'
 import { EmptyState } from './ui/EmptyState'
 import { TableWrap } from './ui/Table'
+import { PickOptions, pickOf, pickTo, useTags } from './Tags'
+import { filterRows, readView, viewSearch } from './library'
+import { csv, downloadCsv } from './csv'
 
 const HOSTED = import.meta.env.VITE_DEMO === '1'
 type Saved = { screens: Screen[]; damaged: boolean }
@@ -39,6 +42,13 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
   const [draft, setDraft] = useState<Screen>(() => fromPreset(PRESETS[0]))
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'upside', dir: -1 })
   const [msg, setMsg] = useState<ReactNode>(null)
+  const [on, setOn] = useState(() => { const v = readView(location.search); return { tag: v.tag, list: v.list } }) // run on a tag or list: ?tag=, ?list=
+  const book = useTags()
+  useEffect(() => { // the address keeps the tag or list, so Coverage can link here and it can be bookmarked
+    if (location.pathname !== '/screens') return
+    const url = `/screens${viewSearch({ ...on, sector: '', industry: '', group: 'none' }, location.search)}${location.hash}`
+    if (url !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', url)
+  }, [on])
   const load = () => api<Saved>('/api/screens').then(s => { setSaved(s); setLoadErr(null) }).catch(e => setLoadErr((e as Error).message))
   useEffect(() => { load() }, [])
   useEffect(() => {
@@ -46,7 +56,8 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
     placed.once = true
   }, [])
 
-  const rows = models ?? []
+  const rows = useMemo(() => on.tag || on.list ? filterRows(models ?? [], book, { ...on, sector: '', industry: '', group: 'none' }) : models ?? [], [models, book, on])
+  const among = on.tag ? ` tagged “${on.tag}”` : on.list ? ` in the list “${on.list}”` : ''
   const hits = useMemo(() => run(draft, rows), [draft, rows])
   const passing = hits.filter(h => h.pass)
   const conds = draft.groups.flatMap(g => g.conditions)
@@ -84,9 +95,10 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
   const setCond = (gi: number, ci: number, c: Partial<Condition>) => setGroup(gi, g => ({ ...g, conditions: g.conditions.map((x, j) => j === ci ? { ...x, ...c } : x) }))
   const n = hits.length
 
-  const answer = models == null ? null : !n ? 'Your library is empty: add companies, then screen them here.'
+  const answer = models == null ? null : !n && among ? <>No company in your library is{among}. Run the screen on every company instead, or tag some on Coverage.</>
+    : !n ? 'Your library is empty: add companies, then screen them here.'
     : !conds.length ? <>No conditions yet: all <b className="num">{n}</b> companies in your library are listed.</>
-    : <><b className="num">{passing.length}</b> of {n} {n === 1 ? 'company' : 'companies'} in your library pass{passing.length === 1 ? 'es' : ''} <b>{draft.name || 'this screen'}</b>
+    : <><b className="num">{passing.length}</b> of {n} {n === 1 ? 'company' : 'companies'} in your library{among} pass{passing.length === 1 ? 'es' : ''} <b>{draft.name || 'this screen'}</b>
       {yearOk ? ` (reported figures for ${yearOk})` : ''}{untested.length ? `; ${untested.length} could not be tested on every condition for lack of data` : ''}.</>
 
   return (
@@ -131,6 +143,10 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
               <option value="">Latest reported (each company)</option>
               {years.map(y => <option key={y} value={y}>{y}</option>)}</select>
             <span className="field-hint">Valuation at CMP is always today’s</span></div>
+          <div className="field"><label className="field-l" htmlFor="scr-on">Run on</label>
+            <select id="scr-on" className="sel" value={pickOf(on)} onChange={e => setOn(pickTo(e.target.value))}>
+              <option value="">Every company in your library</option><PickOptions b={book} value={pickOf(on)} /></select>
+            <span className="field-hint">Your tags and lists: make them on Coverage</span></div>
           {draft.groups.length > 1 && <div className="field"><label className="field-l" htmlFor="scr-join">Companies must pass</label>
             <select id="scr-join" className="sel" value={draft.join} onChange={e => setDraft(d => ({ ...d, join: e.target.value as 'and' | 'or' }))}>
               <option value="and">All groups (AND)</option><option value="or">Any group (OR)</option></select></div>}
@@ -159,7 +175,8 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
       </section>
 
       <section className="blk" aria-labelledby="scr-r-h">
-        <h2 id="scr-r-h">Results <span className="cnt">{passing.length}</span></h2>
+        <div className="strip-head"><h2 id="scr-r-h">Results <span className="cnt">{passing.length}</span></h2>
+          {passing.length > 0 && <button type="button" className="btn" onClick={() => downloadCsv(`screen-${(draft.name || 'results').replace(/[^\w-]+/g, '-').slice(0, 60)}.csv`, resultsCsv(sorted, cols))}>{DL}Download CSV</button>}</div>
         {models != null && !n ? <EmptyState title="No companies in your library yet" action={<a className="primary" href="/add">Add company</a>}>
             Screens run over the companies you have added; each one brings its reported years, CMP and fair values.</EmptyState>
           : !passing.length ? <p className="muted">No company in your library passes. Loosen a condition, switch AND to OR, or add more companies.</p>
@@ -203,6 +220,16 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
       </section>
     </main>
   )
+}
+
+/** The results as shown, for Excel: CMP and fair value in rupees a share, percentages as 12.5. */
+function resultsCsv(hits: Hit[], cols: Condition[]): string {
+  const r2 = (v: number | null | undefined) => v == null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100
+  const val = (v: number | null | undefined, c: Condition) => { const u = metric(c.metric)!.unit; return r2(v == null ? null : u === 'pct' || u === 'pp' ? v * 100 : v) }
+  const label = (c: Condition) => { const m = metric(c.metric)!, k = m.years ? c.years ?? m.years[0] : null; return `${m.short}${k ? ` ${k}Y` : ''}${UNIT[m.unit] ? ` (${UNIT[m.unit]})` : ''}` }
+  return csv([['Company', 'NSE symbol', 'Industry', 'CMP (Rs)', 'Base FV (Rs)', 'Upside to base FV (%)', ...cols.map(label)],
+    ...hits.map(h => { const u = upside(h.row); return [h.row.company, h.row.symbol ?? h.row.ticker ?? '', h.row.industry ?? '', r2(h.row.price), r2(h.row.values?.base),
+      u == null ? null : Math.round(u * 1000) / 10, ...cols.map(c => val(h.values[colKey(c)], c))] })])
 }
 
 const upside = (r: ModelSummary) => r.price && r.price > 0 && r.values?.base && r.values.base > 0 ? r.values.base / r.price - 1 : null

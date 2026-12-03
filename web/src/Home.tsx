@@ -1,7 +1,7 @@
 import { TodayPanel } from './Today'
 import { CalendarPanel } from './Calendar'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Confirm, Menu, Scale, ScaleHead, ScaleKey, Verdict, latestOf, slugOf } from './Shell'
+import { Confirm, DL, Menu, Scale, ScaleHead, ScaleKey, Verdict, latestOf, slugOf } from './Shell'
 import { pathOf, placed } from './route'
 import { api, clock, fmt, postJson, properName, rs, gap, signed, verdict, when, px, type AutoState, type ModelSummary, type VerdictKind, type WatchList } from './lib'
 import { ago, streamFetch } from './Fetch'
@@ -9,7 +9,11 @@ import { fy, qfy } from './lib'
 import { Q_WORD, quarterWords } from './Tracking'
 import { T } from './Term'
 import { Prices, Spark, WatchSection } from './Watch'
-import { AlertsSection } from './Alerts'
+import { AddAlert, AlertsSection, targetOf } from './Alerts'
+import { NO_SECTOR, coverageCsv, filterRows, groupRows, readView, sectors, viewSearch, type Group, type View } from './library'
+import { PickOptions, TagSheet, pickOf, pickTo, useTags } from './Tags'
+import { downloadCsv } from './csv'
+import { compareHref } from './compare'
 import AddPage, { type BuildApi, type OnAdd } from './Add'
 import { Notice } from './ui/Notice'
 
@@ -50,6 +54,15 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
   const [sort, setSort] = useState<Sort>(() => pref('sort', Object.keys(SORTS) as Sort[], 'cheap'))
   const [chip, setChip] = useState<Chip>(() => pref('filter', ['all', 'cheap', 'range', 'dear', 'fix', 'none', 'results', 'draft'], 'all'))
   useEffect(() => { try { localStorage.setItem(PREFS, JSON.stringify({ sort, filter: chip })) } catch { /* private window */ } }, [sort, chip])
+  const [view, setView] = useState<View>(() => readView(location.search)) // tag, list, sector and grouping: in the address
+  const [picked, setPicked] = useState<Set<string>>(() => new Set()) // companies picked for a change to all of them
+  const [tagging, setTagging] = useState<{ slugs: string[]; title: string } | null>(null)
+  const book = useTags()
+  useEffect(() => { // the address keeps the view, so it can be bookmarked; no new Back step for each change
+    if (location.pathname !== '/') return
+    const url = `/${viewSearch(view, location.search)}${location.hash}`
+    if (url !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', url)
+  }, [view])
   const [gone, setGone] = useState<ModelSummary | null>(null)
   const [delError, setDelError] = useState<string | null>(null)
   const head = useRef<HTMLHeadingElement>(null)
@@ -87,12 +100,23 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
   const reviewed = latest.filter(m => !!m.reviewed_at).length
   const newResults = latest.filter(m => !!m.new_results?.length).length
   const flagged = latest.filter(m => (m.flags ?? 0) > 0).length
-  const count = (c: Chip) => latest.filter(m => matches(c, m)).length
-  const shown = latest.filter(m => matches(chip, m))
+  const scope = filterRows(latest, book, view) // the tag, list, sector or industry chosen; the chips count within it
+  const count = (c: Chip) => scope.filter(m => matches(c, m)).length
+  const shown = scope.filter(m => matches(chip, m))
   const ratio = (m: ModelSummary) => (m.price && m.values?.base != null ? m.values.base / m.price : null)
   const by = (f: (m: ModelSummary) => number | null) => (x: ModelSummary, y: ModelSummary) => (f(y) ?? -Infinity) - (f(x) ?? -Infinity)
   shown.sort(sort === 'cheap' ? by(ratio) : sort === 'flags' ? by(m => m.flags ?? null)
     : sort === 'changed' ? by(m => (m.saved_at ? new Date(m.saved_at).getTime() : null)) : (x, y) => x.company.localeCompare(y.company))
+  const groups = groupRows(shown, book, view.group)
+  const secs = sectors(latest)
+  const narrowed = !!(view.tag || view.list || view.sector || view.industry)
+  const what = view.tag ? `tagged “${view.tag}”` : view.list ? `in “${view.list}”` : ''
+  const bySlug = new Map(latest.map(m => [slugOf(m.id), m]))
+  const pickedRows = [...picked].map(s => bySlug.get(s)).filter((m): m is ModelSummary => !!m)
+  const pick = (slug: string) => setPicked(p => { const n = new Set(p); if (!n.delete(slug)) n.add(slug); return n })
+  const allPicked = shown.length > 0 && shown.every(m => picked.has(slugOf(m.id)))
+  const named = (ms: ModelSummary[]) => [...ms].sort((x, y) => x.company.localeCompare(y.company)).map(m => slugOf(m.id))
+  const download = () => downloadCsv(`coverage${view.tag ? `-${view.tag}` : view.list ? `-${view.list}` : ''}.csv`.replace(/[^\w.-]+/g, '-'), coverageCsv(groups, book, view.group))
   const versionsOf = (m: ModelSummary) => models!.filter(x => slugOf(x.id) === slugOf(m.id))
   const remove = async (m: ModelSummary) => {
     setDelError(null)
@@ -124,7 +148,7 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
       </dl>
 
       <div className="chips" role="group" aria-label="Filter">
-        <button type="button" className="chip-b" aria-pressed={chip === 'all'} onClick={() => setChip('all')}>All {latest.length}</button>
+        <button type="button" className="chip-b" aria-pressed={chip === 'all'} onClick={() => setChip('all')}>All {scope.length}</button>
         {CHIPS.map(([c, words]) => {
           const k = count(c)
           return k > 0 || chip === c ? <button key={c} type="button" className={`chip-b c-${c}`} aria-pressed={chip === c} onClick={() => setChip(chip === c ? 'all' : c)}>{words(k)}</button> : null
@@ -133,7 +157,7 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
 
       <section className="cov-box" aria-labelledby="library-head">
         <h2 id="library-head" ref={head} tabIndex={-1} className="sr">Companies, {shown.length} shown</h2>
-        <div className="coverage-section-head"><p><b>Company monitor</b><span className="small">{shown.length} of {latest.length} companies</span></p>
+        <div className="coverage-section-head"><p><b>Company monitor</b><span className="small">{shown.length} of {latest.length} companies{what ? ` ${what}` : ''}</span></p>
           <span className="small muted">CMP and fair value · Rs/share</span></div>
         <div className="cov-tools">
           <Prices models={latest} watch={watch?.watch ?? []} onDone={onReload} />
@@ -142,11 +166,47 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
           <label className="sort">Sort <select className="sel" value={sort} onChange={e => setSort(e.target.value as Sort)}>
             {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         </div>
+        <div className="cov-tools cov-org" role="group" aria-label="Filter, group and download">
+          <label>Tag or list <select className="sel" value={pickOf(view)} onChange={e => setView(v => ({ ...v, ...pickTo(e.target.value) }))}>
+            <option value="">All companies</option><PickOptions b={book} value={pickOf(view)} /></select></label>
+          {(secs.length > 0 || view.sector || view.industry) && <label>Sector <select className="sel" value={view.industry ? `i:${view.industry}` : view.sector ? `s:${view.sector}` : ''}
+            onChange={e => { const x = e.target.value; setView(v => ({ ...v, sector: x.startsWith('s:') ? x.slice(2) : '', industry: x.startsWith('i:') ? x.slice(2) : '' })) }}>
+            <option value="">All sectors</option>
+            {view.sector && !secs.some(([s]) => s === view.sector) && <option value={`s:${view.sector}`}>{view.sector} (none now)</option>}
+            {view.industry && !secs.some(([, is]) => is.includes(view.industry)) && <option value={`i:${view.industry}`}>{view.industry} (none now)</option>}
+            {secs.map(([s, is]) => <optgroup key={s} label={s}>{s !== NO_SECTOR && <option value={`s:${s}`}>All of {s}</option>}
+              {is.map(i => <option key={i} value={`i:${i}`}>{i}</option>)}</optgroup>)}</select></label>}
+          <label>Group by <select className="sel" value={view.group} onChange={e => setView(v => ({ ...v, group: e.target.value as View['group'] }))}>
+            <option value="none">None</option><option value="tag">Tag</option><option value="sector">NSE sector</option></select></label>
+          <button type="button" className="link" onClick={() => setPicked(allPicked ? new Set() : new Set([...picked, ...shown.map(m => slugOf(m.id))]))}
+            disabled={!shown.length}>{allPicked ? 'Unpick all' : `Pick all ${shown.length} shown`}</button>
+          <button type="button" className="btn" onClick={download} disabled={!shown.length}>{DL}Download CSV</button>
+        </div>
+        {book?.damaged && <Notice kind="error">tags.json in the models folder is damaged, so your tags and lists aren’t shown and nothing will be saved over it. Move the file away (or fix it) and reload.</Notice>}
+        {narrowed && <p className="cov-for small">
+          {what ? <>Companies {what}: </> : 'These companies: '}
+          {what && <><a href={`/screens${viewSearch({ tag: view.tag, list: view.list, sector: '', industry: '', group: 'none' })}`}>Screen them</a> · </>}
+          {scope.length > 1 && <><a href={compareHref(named(scope))}>Compare {scope.length > 5 ? 'the first five, A to Z' : 'them'}</a> · </>}
+          {scope.length > 0 && <><AddAlert many={scope.map(targetOf)} label={`Add an alert to each of ${scope.length}`} className="link" /> · </>}
+          <button type="button" className="link" onClick={() => setView(v => ({ ...v, tag: '', list: '', sector: '', industry: '' }))}>Show all</button></p>}
+        {pickedRows.length > 0 && <div className="cov-bulk" role="region" aria-label="Picked companies">
+          <b>{pickedRows.length} picked</b>
+          <button type="button" className="btn" aria-haspopup="dialog"
+            onClick={() => setTagging({ slugs: pickedRows.map(m => slugOf(m.id)), title: `Tags and lists for ${pickedRows.length} ${pickedRows.length === 1 ? 'company' : 'companies'}` })}>Tag or add to a list</button>
+          {pickedRows.length > 1 && <a className="btn" href={compareHref(named(pickedRows))}>Compare{pickedRows.length > 5 ? ' the first five' : ''}</a>}
+          <AddAlert many={pickedRows.map(targetOf)} label="Add an alert to each" />
+          <button type="button" className="link" onClick={() => setPicked(new Set())}>Clear picks</button>
+        </div>}
         <ScaleKey />
         <div className="cov-head" aria-hidden="true"><span>Company / expectations</span><ScaleHead /><span>Valuation</span><span>Risk / reporting</span></div>
         {shown.length === 0
-          ? <p className="pad-s">No company matches. <button type="button" className="link" onClick={() => setChip('all')}>Show all {latest.length}</button></p>
-          : <ul className="cov">{shown.map(m => <Row key={m.id} m={m} hist={watch?.history[slugOf(m.id)]} versions={versionsOf(m).length} onDelete={() => setGone(m)} />)}</ul>}
+          ? <p className="pad-s">No company matches. <button type="button" className="link" onClick={() => { setChip('all'); setView(v => ({ ...v, tag: '', list: '', sector: '', industry: '' })) }}>Show all {latest.length}</button></p>
+          : groups.map(g => <div key={g.name} className="cov-gr">
+            {view.group !== 'none' && <h3 className="cov-g">{g.name} <span className="small muted">{subtotal(g)}</span></h3>}
+            <ul className="cov">{g.rows.map(m => <Row key={m.id} m={m} hist={watch?.history[slugOf(m.id)]} versions={versionsOf(m).length} onDelete={() => setGone(m)}
+              tags={book?.tags[slugOf(m.id)] ?? []} onTag={t => setView(v => ({ ...v, tag: t, list: '' }))}
+              picked={picked.has(slugOf(m.id))} onPick={() => pick(slugOf(m.id))}
+              onTagging={() => setTagging({ slugs: [slugOf(m.id)], title: `Tags and lists for ${properName(m.company)}` })} />)}</ul></div>)}
         {delError && <Notice kind="error" alert>{delError}</Notice>}
       </section>
 
@@ -162,6 +222,7 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
         <p>Valuation basis: FCFF DCF for non-financials; residual income for banks and NBFCs. Prices reflect their stated check time.
           Models save locally. Review assumptions and source evidence before relying on the analysis.</p>
       </footer>
+      <TagSheet open={!!tagging} onClose={() => setTagging(null)} slugs={tagging?.slugs ?? []} title={tagging?.title ?? ''} />
       <Confirm open={!!gone} onClose={() => setGone(null)} onYes={() => gone && remove(gone)} yes="Delete"
         title={gone ? `Delete ${gone.company}?` : ''}
         body={<p>Its assumptions, research note, documents{n > 1 ? ` and ${n} versions` : ''} are deleted too. This can’t be undone.</p>} />
@@ -171,7 +232,10 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
 
 /** One company: name and state, the verdict, fair value against CMP on the shared scale, implied growth, red flags
  * and results. */
-function Row({ m, hist, versions, onDelete }: { m: ModelSummary; hist?: Parameters<typeof Spark>[0]['pts']; versions: number; onDelete: () => void }) {
+function Row({ m, hist, versions, onDelete, tags, onTag, picked, onPick, onTagging }: {
+  m: ModelSummary; hist?: Parameters<typeof Spark>[0]['pts']; versions: number; onDelete: () => void
+  tags: string[]; onTag: (t: string) => void; picked: boolean; onPick: () => void; onTagging: () => void
+}) {
   const slug = slugOf(m.id)
   const v = m.values
   const g = gap(m.price, v?.base)
@@ -180,8 +244,11 @@ function Row({ m, hist, versions, onDelete }: { m: ModelSummary; hist?: Paramete
   return (
     <li className="cov-row">
       <div className="c-name">
-        <a className="c-open" href={pathOf(slug, 'summary')}>{properName(m.company)}</a>
+        <span className="c-top"><input type="checkbox" className="c-pick" checked={picked} onChange={onPick} aria-label={`Pick ${properName(m.company)}`} />
+          <a className="c-open" href={pathOf(slug, 'summary')}>{properName(m.company)}</a></span>
         <span className="c-meta">{state}{m.new_results?.length ? <b> · new results</b> : null}</span>
+        {tags.length > 0 && <span className="c-tags">{tags.map(t => <button key={t} type="button" className="c-tag" onClick={() => onTag(t)}
+          aria-label={`Tag ${t}: show every company tagged ${t}`}>{t}</button>)}</span>}
         {v?.base != null && <p className="c-say">{assumes(m)}</p>}
       </div>
       {v?.base == null
@@ -209,10 +276,18 @@ function Row({ m, hist, versions, onDelete }: { m: ModelSummary; hist?: Paramete
       <Menu label={`More for ${m.company}`} items={[
         { label: 'Open', href: pathOf(slug, 'summary') },
         { label: `Versions${versions > 1 ? ` (${versions})` : ''}`, href: pathOf(slug, 'versions') },
+        { label: 'Tags and lists…', onClick: onTagging },
         { label: `Delete ${m.company}…`, onClick: onDelete, danger: true },
       ]} />
     </li>
   )
+}
+
+/** A group's subtotals: "4 companies · median upside +12.0% · 3 red flags in 2". */
+function subtotal(g: Group): string {
+  const n = g.rows.length
+  return [`${n} ${n === 1 ? 'company' : 'companies'}`, g.upside == null ? 'no upside to base FV yet' : `median upside ${signed(g.upside, 'pct')}`,
+    g.flags ? `${g.flags} red flag${g.flags === 1 ? '' : 's'}${n > 1 ? ` in ${g.flagged}` : ''}` : 'no red flags'].join(' · ')
 }
 
 /** "Implied revenue growth 13.5% vs 5.8% base case." */
