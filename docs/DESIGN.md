@@ -2,25 +2,39 @@
 
 ## Audience and purpose
 
-An equity analyst or investment professional covering Indian listed companies.
-The interface should help them answer four questions: what the market implies,
-what the model values, which assumptions drive the gap, and what evidence needs
-review. Figures use Rs crore unless a per-share or percentage unit is stated.
+The app is for a stock analyst or investment professional who follows companies
+listed in India. The screens should help them answer four questions:
+
+1. What value does the market price suggest?
+2. What value does our model give?
+3. Which assumptions cause the gap between the two?
+4. Which evidence still needs to be checked?
+
+Figures are in Rs crore unless a screen says the number is per share or a
+percentage. (One crore is 10 million rupees.)
 
 ## Direction
 
-An institutional research workspace, with white analytical surfaces on a slate
-canvas. Navigation is quiet; valuation and evidence carry the visual emphasis.
-The signature element is the shared CMP-relative valuation scale: the same
-market marker and bear/base/bull range connect Coverage, Summary and Valuation.
-It encodes a comparison, rather than serving as decoration.
+The look is a professional research workspace. White work areas sit on a
+light blue-grey (slate) background. The navigation stays quiet so that the
+valuation and the evidence stand out.
 
-The previous broad grey background and large serif answer paragraphs made the
-app read like a report assembled from cards. The revised design separates the
-navigation, current company context, analytical tables and written conclusions.
-Colour keeps its provenance meaning without painting entire screens.
+The key visual element is one shared price-and-value scale. It is measured
+against the CMP (current market price, the price the stock trades at now). The
+same market marker and the same bear/base/bull range (the bad, expected and good
+cases) appear on Coverage, Summary and Valuation. The scale shows a comparison.
+It is not there for decoration.
+
+The old design had a wide grey background and large serif paragraphs for the
+answers. It looked like a report put together from cards. The new design keeps
+four things apart: the navigation, the current company, the data tables and the
+written conclusions. Colour still tells you where a number came from, but it no
+longer fills whole screens.
 
 ## Tokens
+
+Tokens are the named colour values the whole app uses, so every screen shares
+the same palette.
 
 | Role | Light palette |
 | --- | --- |
@@ -31,16 +45,20 @@ Colour keeps its provenance meaning without painting entire screens.
 | Model values and selected controls | `#2456b8` |
 | Market values | `#875300` |
 
-Risk and completion statuses retain explicit words as well as red/green marks.
-Dark mode uses a blue-slate canvas (`#0e1726`) and separately checked colour pairs.
-The complete tokens live in `web/src/styles.css`; all text-token combinations
-are checked for at least 4.5:1 contrast by the existing test suite.
+Risk and completion states always use words as well as red or green marks.
+Dark mode uses a blue-slate background (`#0e1726`) and its own colour pairs,
+which are checked separately. The full set of tokens is in `web/src/styles.css`.
+The existing tests check that every pair of text and background colours has a
+contrast of at least 4.5:1, so the text stays easy to read.
 
-IBM Plex Sans is the interface and research-text face; Archivo is reserved for
-page titles and identity; IBM Plex Mono presents tabular numeric data. System
-fallbacks preserve usability when remote fonts cannot load.
+IBM Plex Sans is the font for the interface and research text. Archivo is used
+only for page titles and the app's name. IBM Plex Mono shows numbers in tables
+so the digits line up. If the web fonts cannot load, the system fonts take over
+and the app still works.
 
 ## Information architecture
+
+This is how the pages are organised and what each one shows, in order.
 
 ```text
 Coverage: review workload → company valuation monitor → watchlist
@@ -51,34 +69,57 @@ Evidence: documents and citations → proposed changes → explicit decisions
 Results: review queue → guidance vs actuals → forecast accuracy → versions
 ```
 
-Keep professional terminology: CMP, FV, WACC, FCFF, NIM, Ke and implied RoE.
-Definitions are available on keyboard focus or hover. Banks and NBFCs retain
-their separate residual-income valuation terminology.
+Keep the professional terms on screen. Analysts expect them:
+
+- CMP: current market price.
+- FV: fair value, the value per share our model gives.
+- WACC: weighted average cost of capital, the blended return that lenders and
+  shareholders expect. The model uses it to discount future cash.
+- FCFF: free cash flow to the firm, the cash left after running costs and
+  investment, before paying lenders or shareholders.
+- NIM: net interest margin, what a lender earns on loans minus what it pays on
+  deposits and borrowings, as a share of its assets.
+- Ke: cost of equity, the return shareholders expect.
+- Implied RoE: the return on equity that today's price suggests.
+
+The app shows a definition when the user hovers over a term or moves to it with
+the keyboard. Banks and NBFCs (non-bank finance companies) keep their own
+terms, because they are valued with a different method: residual income, which
+is the profit earned above what shareholders expect.
 
 ## Interaction and layout rules
 
-- The company bar keeps scenario, horizon, results refresh and Excel export in
-  consistent positions across analytical pages.
-- Actuals remain neutral; projections are blue; manual overrides retain their
-  existing input highlighting; proposed AI values remain distinguishable.
-- Summary makes the scenario range visible as figures before supporting detail.
-- Tables align numeric columns and expose units and fiscal periods. Wide data
-  tables scroll within their region; the entire page must not scroll sideways.
-- The review queue links to decisions; acknowledgement does not delete history.
-- Mobile uses the existing top bar, bottom navigation and controls sheet.
-  Content stacks rather than shrinking financial figures to unreadable sizes.
-- Keyboard focus remains visible. Motion respects reduced-motion preferences.
-  Printed pages omit navigation and controls.
+- The company bar keeps the scenario, time horizon, results refresh and Excel
+  export in the same place on every analysis page.
+- Reported figures (actuals) stay in plain colours. Forecast figures are blue.
+  Numbers the user typed in by hand keep their existing input highlight.
+  Values proposed by AI still look different from all of these.
+- Summary shows the range of scenario values as numbers before any detail.
+- Tables line up number columns and show units and financial years. Wide tables
+  scroll sideways inside their own box. The whole page must never scroll
+  sideways.
+- The review queue links to the decisions. Marking an item as seen does not
+  delete its history.
+- On phones, the app keeps its top bar, bottom navigation and controls panel.
+  Content stacks in a column. Financial figures do not shrink until they are too
+  small to read.
+- The keyboard focus outline is always visible. Animations follow the user's
+  setting to reduce motion. Printed pages leave out navigation and controls.
 
 ## Validation and boundaries
 
 Check Coverage, Summary, Valuation, Forecast, Financials and Statements at
-1440, 1024 and 390 pixels, plus light/dark themes. Preserve the upload → edit →
-autosave → reload → live-formula Excel flow and cited lender/guidance workflows.
-The automated browser suite uses a disposable model library and can capture
+screen widths of 1440, 1024 and 390 pixels, in both the light and dark themes.
+Keep these flows working: upload → edit → autosave → reload → Excel with live
+formulas. Also keep the lender and guidance workflows working, with their
+sources cited.
+
+The automated browser tests use a throwaway model library. They can save
 screenshots with `BROWSER_ARTIFACTS=/tmp/stock-design-review`.
 
-Visual polish does not change financial calculations, imply an investment
-recommendation, or make stale prices current. Data freshness, source attribution,
-model review status and unavailable valuations remain visible. AI features
-require the user's configured `LLM_CMD`.
+Design changes must not change any financial calculation. They must not suggest
+a buy or sell recommendation, or make an old price look current. These must stay
+visible: how fresh the data is, where it came from, whether the model has been
+reviewed, and when a valuation is not available. AI features only work when
+the user has set the `LLM_CMD` setting (the command the app runs to reach an AI
+model).
