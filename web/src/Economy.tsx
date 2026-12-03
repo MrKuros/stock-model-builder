@@ -1,0 +1,74 @@
+import { api, clock } from './lib'
+import { Notice } from './ui/Notice'
+import { LineChart, useCached } from './Risk'
+
+export interface EcoPoint { date: string; value: number }
+export interface EcoSeries {
+  key: 'cpi' | 'wpi' | 'iip' | 'gdp' | 'repo' | 'gsec10'; name: string; meaning: string; frequency: string; unit: string
+  latest: EcoPoint & { period: string; since?: string }; points: EcoPoint[]; release: string
+  bases: { base: string; from: string; to: string }[]; source: 'MoSPI' | 'RBI'; link: string | null; cite: string | null
+}
+export interface EconomyData { series: EcoSeries[]; problems: string[]; fetched: string; error: string | null }
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const month = (iso: string) => `${MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`
+const day = (iso: string) => `${+iso.slice(8, 10)} ${month(iso)}`
+const pct = (v: number) => `${v.toFixed(2)}%`
+
+/** GET /api/economy once a session (backend/economy.py); errors come back as `error` and are asked again next time. */
+export const useEconomy = () => useCached<EconomyData>('economy', () => api<Omit<EconomyData, 'error'>>('/api/economy').then(d => ({ ...d, error: null })))
+/** One series of the answer, if it came. */
+export const ecoSeries = (d: EconomyData | null, key: EcoSeries['key']) => d?.series?.find(s => s.key === key) ?? null
+
+function Source({ s }: { s: EcoSeries }) {
+  if (s.source === 'RBI') return <p className="small muted">Source: {s.cite}.{s.latest.since && <> Last changed {day(s.latest.since)}.</>}</p>
+  const bases = s.bases.length > 1 ? ` Base year ${s.bases[s.bases.length - 1].base} from ${month(s.bases[s.bases.length - 1].from)}, base ${s.bases[0].base} before.` : ''
+  return <p className="small muted">Source: MoSPI. {s.release}.{bases}{' '}
+    {s.link && <a href={s.link} target="_blank" rel="noopener noreferrer">Open on eSankhyiki</a>}</p>
+}
+
+/** Economy: India's main economic numbers from MoSPI and RBI, the latest and about ten years back, each with a plain
+ * meaning, a small chart and its source. Two of them feed the DCF's inputs on Valuation. */
+export default function Economy() {
+  const data = useEconomy()
+  const series = data?.series ?? []
+  return (
+    <main id="main" className="page eco-page" tabIndex={-1} aria-busy={!data}>
+      <p className="label">Library</p>
+      <h1 id="page-h" tabIndex={-1} className="h1">Economy</h1>
+      <p className="purpose">India’s main economic numbers, the latest and the last ten years, from MoSPI (the statistics ministry) and RBI (the
+        central bank). Two of them feed a DCF: the 10-year government bond yield as the risk-free rate, and inflation as a check on
+        terminal growth. <a href="#eco-use">How they feed a valuation</a>.</p>
+
+      {data?.error && <Notice kind="error" title="The economy figures couldn’t be read.">{data.error} Reload the page to try again.</Notice>}
+      {data && !data.error && data.problems.length > 0 && <Notice kind="warn" title="Some figures are missing.">{data.problems.join(' ')}</Notice>}
+
+      <section aria-labelledby="eco-h">
+        <h2 id="eco-h" className="sr">Latest figures</h2>
+        {!data && <div className="skel-block" aria-hidden="true" />}
+        {series.length > 0 && <ul className="eco-list">{series.map(s => <li key={s.key} className="eco-card" id={`eco-${s.key}`}>
+          <h3>{s.name}</h3>
+          <p className="eco-now"><b className="num">{pct(s.latest.value)}</b> <span className="small muted">{s.latest.period}</span></p>
+          <p className="small">{s.meaning}</p>
+          {s.points.length > 1 && <LineChart dates={s.points.map(p => p.date)} label={s.name} step="month" fmtY={v => `${v.toFixed(1)}%`}
+            lines={[{ key: s.key, cls: 'px', values: s.points.map(p => p.value), main: true }]} />}
+          <Source s={s} />
+        </li>)}</ul>}
+        {data && <p className="small muted">Read {clock(data.fetched)}. Figures are fetched from MoSPI and RBI when this page opens and kept a few
+          hours; the charts show {series.some(s => s.frequency === 'quarterly') ? 'months, and quarters for GDP' : 'months'}.</p>}
+      </section>
+
+      <section className="pane eco-terms" id="eco-use" aria-labelledby="eco-use-h">
+        <h2 id="eco-use-h">How they feed a valuation</h2>
+        <dl>
+          <div><dt>Risk-free rate</dt><dd>A DCF starts the cost of equity from the return on a loan with no default risk. In India that is usually the
+            10-year government bond yield. On a company’s Valuation page you can use today’s yield with one click.</dd></div>
+          <div><dt>Terminal growth</dt><dd>The growth a DCF assumes for ever after the forecast years. It should not run far above inflation plus the
+            economy’s real growth; below inflation, the business shrinks once price rises are taken out. Valuation shows the latest CPI inflation beside it.</dd></div>
+          <div><dt>Base year</dt><dd>Price and output indexes are measured against a base year. When MoSPI moves to a new base, this page uses the new
+            series from its first month and the old one before.</dd></div>
+        </dl>
+      </section>
+    </main>
+  )
+}

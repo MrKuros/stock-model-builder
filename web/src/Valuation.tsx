@@ -11,6 +11,7 @@ import { Next, PageHead } from './ui/PageHead'
 import { useHref } from './route'
 import { shortHistory } from './Model'
 import { T, def } from './Term'
+import { ecoSeries, useEconomy } from './Economy'
 import {
   NAMES, copyBase, dec2, drifted, fmt, fy, gap, money, noNegZero, verdict, type Cagr, type ModelDoc, type Multiple, type Parsed, type Projection,
   type Scenario, type ValInputs, type Valuation,
@@ -81,6 +82,9 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
   const valued = v && !v.error && shown != null && v.shares != null
   // ponytail: practical bounds for typed DCF inputs; the engine itself only refuses WACC at or below TG (v.error)
   const pctF = { unit: '%' as const, step: 0.0025 }
+  // today's 10-year bond yield and the latest CPI inflation, from the Economy page's sources: shown, used only on a click
+  const eco = useEconomy(), g10 = ecoSeries(eco, 'gsec10'), cpi = ecoSeries(eco, 'cpi')
+  const rf10 = g10 ? Math.round(g10.latest.value * 1e4) / 1e6 : null
 
   return (
     <>
@@ -107,7 +111,9 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
               defaultValue={inputs.shares == null && market?.shares != null ? Math.round(market.shares * 100) / 100 : undefined} fallback="Not set" onCommit={set('shares')} />
           </div>
           <div className="wb-g"><p className="label">Cost of capital (<T k="wacc" />)</p>
-            <Field id="v-rf" label={<T k="rf">Risk-free (Rf)</T>} {...pctF} min={0} max={0.25} value={inputs.rf} defaultValue={defaults.rf} onCommit={req('rf')} />
+            <Field id="v-rf" label={<T k="rf">Risk-free (Rf)</T>} {...pctF} min={0} max={0.25} value={inputs.rf} defaultValue={defaults.rf} onCommit={req('rf')}
+              hint={g10 && rf10 != null && <>Today’s 10-year government bond yield: <b className="num">{g10.latest.value.toFixed(2)}%</b> (RBI, {g10.latest.period}).{' '}
+                {inputs.rf !== rf10 ? <button type="button" className="link" onClick={() => set('rf')(rf10)}>Use it as Rf</button> : <a href="/economy#eco-gsec10">Economy</a>}</>} />
             <Field id="v-erp" label={<T k="erp">ERP</T>} {...pctF} min={0} max={0.2} value={inputs.erp} defaultValue={defaults.erp} onCommit={req('erp')} />
             <Field id="v-beta" label={<T k="beta" />} unit="" step={0.05} min={0} max={5} value={inputs.beta} defaultValue={defaults.beta} onCommit={req('beta')} />
             <Field id="v-kd" label={<T k="kd">Kd, pre-tax</T>} {...pctF} min={0} max={0.5} value={inputs.kd} nullable
@@ -119,7 +125,9 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
             {' '}at {fmt(v.tax, 'pct')} tax; weights {fmt(v.we, 'pct')} equity ({v.price && v.shares ? 'market' : 'book'}), {fmt(1 - v.we, 'pct')} debt.{' '}
             <b>WACC <span className="num ours">{fmt(v.wacc, 'pct')}</span></b>{inputs.wacc_override != null && <> (override; build-up {fmt(buildUp, 'pct')})</>}.</p>}
           <div className="wb-g"><p className="label">Terminal value</p>
-            <Field id="v-g" label={<T k="tg">Terminal growth</T>} {...pctF} min={-0.05} max={0.15} value={inputs.g} defaultValue={defaults.g} onCommit={req('g')} />
+            <Field id="v-g" label={<T k="tg">Terminal growth</T>} {...pctF} min={-0.05} max={0.15} value={inputs.g} defaultValue={defaults.g} onCommit={req('g')}
+              hint={cpi && <>Latest CPI inflation: <b className="num">{cpi.latest.value.toFixed(2)}%</b> ({cpi.latest.period}, MoSPI). Terminal growth below
+                inflation means the business shrinks once price rises are taken out. <a href="/economy#eco-cpi">Economy</a></>} />
             <ExitField doc={doc} setDoc={setDoc} deals={projection?.deals} />
           </div>
           <label className="vcheck">

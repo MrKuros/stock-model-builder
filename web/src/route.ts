@@ -1,4 +1,4 @@
-/** Real path URLs: / (coverage), /add, /portfolio, /screens, /indices[/<index>], /ipos, /market, /c/<slug>/<page>[/<statement>][?v=<version>][#<anchor>]. Every link is an
+/** Real path URLs: / (coverage), /add, /portfolio, /screens, /indices[/<index>], /ipos, /market, /economy, /c/<slug>/<page>[/<statement>][?v=<version>][#<anchor>]. Every link is an
  * <a href>; clicks on same-origin links are taken here (pushState), so a page switch keeps the open model. */
 import { createContext, useContext } from 'react'
 import { PAGE_GROUPS, PAGE_META, type Group } from './pages'
@@ -50,7 +50,7 @@ export function moved(page: string, anchor = ''): [Page, string] {
 
 export interface Route {
   slug: string | null; page: Page; sub: string; version: string | null; anchor: string; y: number | null
-  top: 'home' | 'add' | 'portfolio' | 'funds' | 'screens' | 'indices' | 'ipos' | 'market' | 'none' | null // a top-level page (no company), 'none' = no page at this address
+  top: 'home' | 'add' | 'portfolio' | 'funds' | 'screens' | 'indices' | 'ipos' | 'market' | 'economy' | 'none' | null // a top-level page (no company), 'none' = no page at this address
 }
 
 /** The address as a route; an old address comes back with `redirect` set to its new one. */
@@ -72,6 +72,7 @@ export function readRoute(): Route & { redirect?: string } {
   if (parts[0] === 'indices' && parts.length <= 2) return { ...base, top: 'indices', sub: parts[1] ?? '' } // sub: one index's name
   if (parts[0] === 'ipos' && parts.length === 1) return { ...base, top: 'ipos' }
   if (parts[0] === 'market' && parts.length === 1) return { ...base, top: 'market' }
+  if (parts[0] === 'economy' && parts.length === 1) return { ...base, top: 'economy' }
   if (parts[0] !== 'c' || !parts[1]) return { ...base, top: 'none' }
   const [page, a] = moved(parts[2] ?? 'summary', anchor)
   const sub = page === 'statements' ? (STATEMENTS.some(s => s[0] === parts[3]) ? parts[3] : STATEMENTS[0][0]) : ''
