@@ -19,3 +19,7 @@
 .ev-table tr.cr-lit th, .ev-table tr.cr-lit td { background: var(--flag-soft); }
 .cr-unread { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; font-size: 13px; }
 .risk-card.cr-card { grid-template-columns: minmax(0, 1fr); }
+.cr-add { display: grid; gap: 8px; margin: 18px 0 8px; padding: 12px 14px; border: 1px solid var(--rule); }
+.cr-add h3 { margin: 0; font: 600 15px var(--ui); }
+.cr-add p { margin: 0; }
+.cr-add .feed-row .cell-in.wide { width: 30rem; }

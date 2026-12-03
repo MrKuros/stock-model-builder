@@ -1,51 +1,143 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Sev } from './Shell'
 import { useHref } from './route'
 import { TableWrap } from './ui/Table'
 import { Notice } from './ui/Notice'
 import { api, clock, postJson } from './lib'
+import { letterPages } from './letter-text'
 
 /** POST /api/company/ratings (backend/ratings.py): the company's credit-rating filings, each letter read by rules. */
 export interface Rating {
   agency: string; instrument: string; grade: string; scale: 'long' | 'short'; rating: string; outlook: string | null
   watch: 'negative' | 'positive' | 'developing' | null; action: string | null; previous: string | null; page: number | null
 }
-export interface RatingFiling { date: string; category: string; subject: string; url: string | null; source: 'NSE' | 'BSE'; ratings: Rating[]; note: string | null }
-export interface DatedRating extends Rating { date: string; url: string | null; source: 'NSE' | 'BSE' }
+/** Where a filing's ratings were read: its letter on this server, its letter in your browser (the exchange's file, or
+ * your own), or only the filing's title. */
+export type ReadFrom = 'letter' | 'browser' | 'upload' | 'title'
+type Source = 'NSE' | 'BSE' | 'File'
+export interface RatingFiling {
+  date: string; category: string; subject: string; url: string | null; source: Source; ratings: Rating[]; note: string | null
+  read: ReadFrom; browser?: boolean // browser: the server can't open the letter; your browser may
+}
+export interface DatedRating extends Rating { date: string; url: string | null; source: Source; read: ReadFrom }
 export interface RatingSignal extends DatedRating { kind: 'downgrade' | 'negative outlook' | 'watch' | 'below investment grade'; text: string }
 export interface CompanyRatings {
   symbol: string; site_api: boolean; filings: RatingFiling[]; current: DatedRating[]; history: DatedRating[]; signals: RatingSignal[]
   error: string | null; note: string | null; links: { label: string; url: string }[]; at: string | null
 }
+/** A letter read in this browser, sent to POST /api/company/ratings/read; pages null: the filing's title only. */
+interface Letter { date: string; category: string; subject: string; url: string | null; source: Source; pages: string[] | null; read: ReadFrom; note: string | null }
 
 const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T00:00` : iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
-/** The filing's PDF opened at the letter's page. */
-const letter = (r: { url: string | null; page: number | null; source: string }) => r.url
-  ? <a href={r.page ? `${r.url}#page=${r.page}` : r.url} target="_blank" rel="noopener noreferrer">{r.source} filing{r.page ? `, p. ${r.page}` : ''}</a> : '–'
+const FROM: Record<ReadFrom, string> = { letter: 'from the letter', browser: 'letter read in your browser', upload: 'read in your browser', title: 'from the filing’s title only' }
+/** The filing's PDF opened at the letter's page, and where the reading came from. */
+const letter = (r: { url: string | null; page: number | null; source: string; read?: ReadFrom }) => <>
+  {r.url ? <a href={r.page ? `${r.url}#page=${r.page}` : r.url} target="_blank" rel="noopener noreferrer">{r.source} filing{r.page ? `, p. ${r.page}` : ''}</a>
+    : r.source === 'File' ? `Your file${r.page ? `, p. ${r.page}` : ''}` : '–'}
+  {r.read && <span className="small muted"> · {FROM[r.read]}</span>}</>
+
+/** A filing's PDF on the exchange's archive, passed through the server (not kept), as each page's text. */
+async function exchangeLetter(url: string, signal?: AbortSignal) {
+  const res = await fetch('/api/company/ratings/pdf', postJson({ url }, signal))
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? `Server error (${res.status}). Try again.`)
+  return letterPages(await res.arrayBuffer())
+}
+const readLetters = (name: string, filings: Letter[], signal?: AbortSignal) =>
+  api<Pick<CompanyRatings, 'filings' | 'current' | 'history' | 'signals'>>('/api/company/ratings/read', postJson({ name, filings }, signal))
 const action = (r: Rating) => r.action ? cap(r.action) + (r.previous && /graded/.test(r.action) ? ` from ${r.previous}` : '') : '–'
 const outlook = (r: Rating) => [r.outlook, r.watch && `on watch, ${r.watch}`].filter(Boolean).join('; ') || '–'
 const SIGNAL: Record<RatingSignal['kind'], string> = {
   downgrade: 'Downgraded', 'negative outlook': 'Negative outlook', watch: 'On watch with negative implications', 'below investment grade': 'Below investment grade',
 }
 
-/** The ratings for a symbol, loaded once per symbol and name; `reload` asks again. */
+/** The ratings for a symbol, loaded once per symbol and name; `reload` asks again. On the shared site (no PDF reader on
+ * the server) this browser opens each filing's letter and sends its pages' text back to be read by the same rules;
+ * `add` reads one more letter (your file, or a link to the exchange's archive) the same way. */
 export function useRatings(symbol: string, name: string) {
   const [data, setData] = useState<CompanyRatings | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [step, setStep] = useState<string | null>(null)
   const [tries, setTries] = useState(0)
+  const letters = useRef<Letter[]>([])
   useEffect(() => {
     if (!symbol) { setData(null); return }
     const ctl = new AbortController()
-    setBusy(true); setError(null); setData(null)
+    setBusy(true); setError(null); setData(null); letters.current = []
     api<CompanyRatings>('/api/company/ratings', postJson({ symbol, name }, ctl.signal))
-      .then(setData)
+      .then(async d => {
+        setData(d)
+        const ls: Letter[] = d.filings.map(f => ({ date: f.date, category: f.category, subject: f.subject, url: f.url, source: f.source, pages: null, read: f.read, note: f.note }))
+        letters.current = ls
+        if (d.site_api || !d.filings.some(f => f.browser)) return
+        for (const [i, f] of d.filings.entries()) {
+          if (!f.browser || !f.url) continue
+          setStep(`Opening the letter filed ${day(f.date)} in your browser…`)
+          try { ls[i] = { ...ls[i], pages: await exchangeLetter(f.url, ctl.signal), read: 'browser', note: null } }
+          catch (e) { if (ctl.signal.aborted) return; ls[i] = { ...ls[i], note: `Your browser couldn’t read the letter: ${(e as Error).message}`.slice(0, 300) } }
+        }
+        setData({ ...d, ...await readLetters(name, ls, ctl.signal) })
+      })
       .catch(e => { if (!ctl.signal.aborted) setError((e as Error).message) })
-      .finally(() => { if (!ctl.signal.aborted) setBusy(false) })
+      .finally(() => { if (!ctl.signal.aborted) { setBusy(false); setStep(null) } })
     return () => ctl.abort()
   }, [symbol, name, tries])
-  return { data, busy, error, reload: () => setTries(t => t + 1) }
+  const add = async (l: Letter) => {
+    const all = [...letters.current, l]
+    const got = await readLetters(name, all)
+    letters.current = all
+    setData(d => d && { ...d, ...got })
+  }
+  return { data, busy, step, error, add, reload: () => setTries(t => t + 1) }
+}
+
+/** Shared site: add an older rating letter, your PDF or its link on the exchange's archive, read in this browser. */
+function AddLetter({ add }: { add: (l: Letter) => Promise<void> }) {
+  const [file, setFile] = useState<File | null>(null)
+  const [link, setLink] = useState('')
+  const [date, setDate] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const pickLink = (v: string) => {
+    setLink(v); setFile(null)
+    const m = v.match(/_(\d{2})(\d{2})(\d{4})\d{6}_/) // NSE's archive names carry the filing's time: _27112026171830_
+    if (m && !date) setDate(`${m[3]}-${m[2]}-${m[1]}`)
+  }
+  const submit = async () => {
+    setBusy(true); setError(null); setDone(null)
+    try {
+      const url = link.trim()
+      const pages = file ? await letterPages(await file.arrayBuffer()) : await exchangeLetter(url)
+      await add({ date, category: 'Credit Rating', subject: file ? `Your file ${file.name}` : url.split('/').pop() ?? url, url: file ? null : url,
+        source: file ? 'File' : /bseindia/.test(url) ? 'BSE' : 'NSE', pages, read: file ? 'upload' : 'browser', note: null })
+      setDone(`Read ${file ? file.name : 'the linked letter'}; its ratings are in the tables above.`)
+      setFile(null); setLink(''); setDate('')
+    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+  return <form className="cr-add" aria-labelledby="cr-add-h" onSubmit={e => { e.preventDefault(); void submit() }}>
+    <h3 id="cr-add-h">Add an older rating letter</h3>
+    <p className="small muted">This shared site sees only the rating filings made today. For an earlier one, choose the letter’s PDF, or paste the
+      filing’s PDF link from NSE’s archive (nsearchives.nseindia.in) or BSE’s filing attachments (www.bseindia.com/xml-data/corpfiling/…). Your
+      browser reads the letter and the same rules read its text; nothing is kept.</p>
+    <div className="feed-row small">
+      <label className="btn">Choose the letter (PDF)<input type="file" accept=".pdf,application/pdf" className="sr" disabled={busy}
+        onChange={e => { const f = e.target.files?.[0]; if (f) { setFile(f); setLink('') } e.target.value = '' }} /></label>
+      {file ? <span>{file.name}</span> : <>
+        <label htmlFor="cr-link" className="muted">or its link</label>
+        <input id="cr-link" type="url" className="cell-in wide" value={link} onChange={e => pickLink(e.target.value)} disabled={busy}
+          placeholder="https://nsearchives.nseindia.in/corporate/….pdf" spellCheck={false} /></>}
+    </div>
+    <div className="feed-row small">
+      <label htmlFor="cr-date">Filed on</label>
+      <input id="cr-date" type="date" required className="cell-in" value={date} max={new Date().toISOString().slice(0, 10)} onChange={e => setDate(e.target.value)} disabled={busy} />
+      <button type="submit" className="btn" disabled={busy || !date || !(file || link.trim())}>{busy ? 'Reading…' : 'Read the letter'}</button>
+    </div>
+    {busy && <p className="small" role="status">Reading the letter in your browser…</p>}
+    {done && <p className="small" role="status">{done}</p>}
+    {error && <Notice kind="error" title="The letter couldn’t be read.">{error}</Notice>}
+  </form>
 }
 
 const Intro = () => <p className="small muted">A credit rating is an agency’s view of how safely the company will repay its loans and bonds.
@@ -55,12 +147,12 @@ const Intro = () => <p className="small muted">A credit rating is an agency’s 
 /** Events & disclosures · Credit ratings: the latest rating from each agency for each kind of debt, what lights the
  * Risks check, every rating action read, and the filings no rule could read, each linked to its filing. */
 export function CreditRatings({ symbol, name }: { symbol: string; name: string }) {
-  const { data, busy, error, reload } = useRatings(symbol, name)
+  const { data, busy, step, error, add, reload } = useRatings(symbol, name)
   const unread = data?.filings.filter(f => !f.ratings.length) ?? []
   return <section className="blk" aria-labelledby="ev-cr-h" id="ratings" aria-busy={busy}>
     <h2 id="ev-cr-h">Credit ratings</h2>
     <Intro />
-    {busy && <p className="small" role="status">Reading the rating filings and their letters… The first time takes a few seconds a letter.</p>}
+    {busy && <p className="small" role="status">{step ?? 'Reading the rating filings and their letters… The first time takes a few seconds a letter.'}</p>}
     {error && <Notice kind="error" title="The rating filings couldn’t be read." action={<button type="button" className="btn" onClick={reload}>Try again</button>}>{error}</Notice>}
     {data && <>
       {data.note && <Notice kind="info" title="Read the full list on the exchange">{data.note}<p className="ev-links">
@@ -104,9 +196,10 @@ export function CreditRatings({ symbol, name }: { symbol: string; name: string }
         <ul className="cr-unread">{unread.map((f, i) => <li key={i}><span className="small">{day(f.date)}</span> {f.subject}
           <div className="small muted">{f.note} {f.url && <a href={f.url} target="_blank" rel="noopener noreferrer">{f.source} filing</a>}</div></li>)}</ul>
       </details>}
+      {!data.site_api && <AddLetter add={add} />}
       <p className="small muted">Read by rules from each rating filing’s letter (the agency, what is rated, the rating, the outlook and the action), with the
         page cited. An upgrade or downgrade is read from the rating scale: AAA, AA+, AA … BBB- … D; A1+, A1 … A4. International agencies’ ratings
-        (S&amp;P, Moody’s, Fitch) are listed, not read. {data.at ? `Filings list read ${clock(data.at)}.` : ''}</p>
+        (S&amp;P, Moody’s, Fitch) are listed, not read.{data.site_api ? '' : ' Here the letters are opened in your browser and their text read on the server by the same rules.'} {data.at ? `Filings list read ${clock(data.at)}.` : ''}</p>
     </>}
   </section>
 }
