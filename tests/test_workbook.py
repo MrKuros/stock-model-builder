@@ -155,6 +155,24 @@ class Workbooks(unittest.TestCase):
         co = read(wb)
         self.assertTrue(any("No borrowings line" in c for c in model.data_checks(co)), model.data_checks(co))
 
+    def test_broken_workbooks_are_read_right_or_flagged(self):
+        """A debt total beside its parts isn't added twice; expenses typed as negatives read the same; a net profit that
+        doesn't follow from PBT less tax is flagged, never imported quietly. (Cash flows aren't tied to the change in
+        cash: real statements miss by a median 8% of the largest flow, as balance-sheet cash holds bank balances.)"""
+        def make(pl=PL, bs=BS):
+            wb = openpyxl.Workbook()
+            sheet(wb.active, "Income Statement", YEARS_AE, pl)
+            sheet(wb.create_sheet("Balance Sheet"), "Balance Sheet", YEARS_AE, bs)
+            sheet(wb.create_sheet("Cash Flow"), "Cash Flow", YEARS_AE, CF)
+            return read(wb)
+        lines = list(BS.items())
+        lines.insert([k for k, _ in lines].index("Trade Payables"), ("Total Borrowings", [230, 190, 150, 110, 70]))
+        self.check(make(bs=dict(lines)))
+        costs = ("Cost of Materials", "Employee", "Other Expenses", "Depreciation", "Finance", "Tax")
+        self.check(make(pl={k: [-x for x in v] if k.startswith(costs) else v for k, v in PL.items()}))
+        checks = model.data_checks(make(pl={**PL, "Profit After Tax": [x * 10 for x in PL["Profit After Tax"]]}))
+        self.assertTrue(any("PBT - tax vs net profit" in c for c in checks), checks)
+
     def test_real_companies_in_every_layout(self):
         """Ten companies' real statements (tests/fixtures/statements.json) in each analyst layout of
         tests/workbook_layouts.py: every model line, every year, within 0.5%."""
