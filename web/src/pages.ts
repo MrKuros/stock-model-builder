@@ -51,6 +51,8 @@ export const PAGE_META: Record<Page, PageMeta> = {
     keywords: 'beta volatility drawdown var value at risk prices returns band chart p/e band pe band p/b band ev/ebitda band historical multiples delivery 52-week high low nifty relative performance' },
   ownership: { label: 'Shareholding', group: 'Diligence', purpose: 'Who owns the company, quarter by quarter from its NSE filings: promoter, FPI, DII and retail stakes, holders above 1%, promoter pledge and three rules.',
     keywords: 'shareholding promoter fii fpi dii mutual fund insurance retail pledge encumbered holders ownership pattern' },
+  board: { label: 'Board & management', group: 'Diligence', purpose: 'Who runs and oversees the company, from its NSE filings: directors and their committees, the CEO, CFO, company secretary and auditor, three years of appointments and exits, and four rules.',
+    keywords: 'board directors independent director din kmp key managerial personnel management ceo md cfo company secretary auditor resignation appointment governance committees chairman profile registrar' },
   lbo: { label: 'LBO', group: 'Transactions', purpose: 'A leveraged buyout on the base-case forecast: sources and uses, a yearly debt schedule, covenants, and the sponsor’s IRR and MOIC.',
     keywords: 'leveraged buyout irr moic sponsor debt schedule covenant sources uses private equity pe', lender: 'na' },
   merger: { label: 'Merger model', group: 'Transactions', purpose: 'An acquisition of another company: the offer, how it is paid for, purchase price allocation, and EPS accretion or dilution.',

@@ -163,3 +163,7 @@ ul.passed li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseli
 .bchart .lvl { fill: none; stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 3 3; }
 .bchart .lvl-t { font: 600 var(--fs-11) var(--num); fill: var(--ink-2); }
 .bchart .hov circle { fill: var(--ink); }
+
+/* Board & management (Governance.tsx): text columns read left to right and wrap; a cell's note sits under it */
+.gov-t td.txt { text-align: left; white-space: normal; font: 13px var(--ui); min-width: 12ch; }
+.gov-t td .cell-sub { display: block; }

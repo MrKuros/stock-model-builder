@@ -4,6 +4,7 @@ import type { Upgrade } from './Model'
 import { More, Next, PageHead, Sev } from './Shell'
 import { useHref } from './route'
 import { T } from './Term'
+import { GovernanceRules } from './Governance'
 import {
   SEV_WORD, fmt, isAnnual, properName, sevCounts, fy, type Forensic, type ModelDoc, type OneOff, type OneOffNote, type Parsed, type Proposal,
   type Row, type Severity,
@@ -226,6 +227,8 @@ export default function RisksPage({ parsed, doc, setDoc, upgrades, onApply, onKe
       {passed.length > 0 && <div id="passed" tabIndex={-1}><More title={<span><b>Clear</b> · {passed.map(f => plain(f).gloss).slice(0, 4).join(', ')}{passed.length > 4 ? '…' : ''}</span>} n={passed.length}>
         <ul className="passed">{passed.map(f => <li key={f.key} id={`a-${f.key}`} tabIndex={-1}><Sev level="ok" /> <span>{plain(f).gloss}</span> <span className="num dim">{fy(f.fact)}</span></li>)}</ul>
       </More></div>}
+
+      <GovernanceRules symbol={company.source?.symbol ?? ''} />
 
       <section className="blk" id="unusual" tabIndex={-1} aria-labelledby="odd-h">
         <h2 id="odd-h">Outlier years (not flags) <span className="cnt">{oneoffYears.length}</span></h2>

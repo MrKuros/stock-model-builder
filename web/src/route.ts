@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react'
 import { PAGE_GROUPS, PAGE_META, type Group } from './pages'
 
 export type Page = 'summary' | 'valuation' | 'reverse-dcf' | 'risks' | 'tracking' | 'peers' | 'forecast' | 'note' | 'financials'
-  | 'statements' | 'documents' | 'ask' | 'versions' | 'football' | 'precedents' | 'lbo' | 'merger' | 'sotp' | 'quality' | 'qoe' | 'market' | 'ownership' | 'montecarlo' | 'tearsheet' | 'scorecard' | 'events'
+  | 'statements' | 'documents' | 'ask' | 'versions' | 'football' | 'precedents' | 'lbo' | 'merger' | 'sotp' | 'quality' | 'qoe' | 'market' | 'ownership' | 'montecarlo' | 'tearsheet' | 'scorecard' | 'events' | 'board'
 /** Page names from before: links and addresses using them land on their current page (moved()). The question-first
  * names (value, priced-in, business, changes) and the first ones (overview, fundamentals, checks). */
 type OldPage = 'overview' | 'fundamentals' | 'checks' | 'value' | 'priced-in' | 'business' | 'changes'
