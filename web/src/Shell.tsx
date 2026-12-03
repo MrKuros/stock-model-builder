@@ -65,6 +65,7 @@ const ICON: Record<string, ReactNode> = {
   screens: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h13l-5 6v5l-3 1.5v-6.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>,
   scorecard: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M3 13.5V9h2.5v4.5M6.75 13.5V4h2.5v9.5M10.5 13.5V7H13v6.5" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="8" cy="2" r="1" fill="currentColor" /></svg>,
   'reverse-dcf': <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 4H6a3 3 0 0 0 0 6h7M10 1l3 3-3 3M3 12h10" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>,
+  events: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M2 6.5h12M5 1.5v3M11 1.5v3M5 9h2M9 9h2M5 11.5h2" stroke="currentColor" strokeWidth="1.3" /></svg>,
   tracking: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v11h11M5.5 10l3-3 2 1 3-4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>,
   peers: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13V7h3v6m2 0V3h3v10m2 0V5h2v8" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>,
   note: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5h7l3 3v10H3zM10 1.5v3h3M5.5 7h5M5.5 10h5M5.5 12h3" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>,

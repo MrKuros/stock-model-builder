@@ -55,6 +55,8 @@ export const PAGE_META: Record<Page, PageMeta> = {
     keywords: 'm&a accretion dilution acquisition eps synergies ppa open offer merger', lender: 'na' },
   tracking: { label: 'Results tracking', group: 'Monitor & publish', purpose: 'Reported results against this model’s forecast: variance by line and driver, guidance against actuals.',
     keywords: 'results quarterly guidance variance actuals run-rate changes tracking' },
+  events: { label: 'Events & disclosures', group: 'Monitor & publish', purpose: 'What the company has filed with NSE: dividends, bonuses, splits and buybacks, board meetings, announcements, and insider and promoter trades.',
+    keywords: 'corporate actions dividend bonus split rights buyback ex-date record date board meeting announcements filings insider trading pit sast promoter buying selling pledge disclosures calendar' },
   note: { label: 'Research note', group: 'Monitor & publish', purpose: 'An investment thesis, key metrics and risks drafted from computed facts and cited quotations; it changes no model input.',
     keywords: 'research note notes thesis report memo write-up analyst notes' },
   tearsheet: { label: 'Tear sheet', group: 'Monitor & publish', purpose: 'The company on one printable page: valuation, the football field, credit, the LBO and comps.',

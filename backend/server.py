@@ -44,6 +44,7 @@ from backend import sotp
 from backend import model
 from backend import sources
 from backend import guidance
+from backend import events
 
 try:  # optional local source of older years (not in this repo)
     from handoff import local_source
@@ -4097,6 +4098,20 @@ def market_delivery(req: SymbolRequest):
 
 app.post("/api/market/bands")(market_bands)
 app.post("/api/market/delivery")(market_delivery)
+
+# ---------- Events & disclosures (events.py): corporate actions, board meetings, announcements, insider trades ----------
+
+class EventsRequest(BaseModel):
+    symbol: str = Field(max_length=40)
+    since: datetime | None = None  # the model's last review (doc.reviewed_at): announcements after it are marked new
+    name: str | None = Field(None, max_length=200)  # the company's name: the published feeds are matched by it
+
+
+@app.post("/api/company/events")
+def company_events(req: EventsRequest):
+    """NSE's lists for one symbol, read by rules; each list carries its own error, so one refusal leaves the rest. Where
+    the exchanges' data interfaces aren't read (the shared site), their published feeds and links instead."""
+    return events.fetch(nse(), _sym(req.symbol), req.since, bse=bse(), name=req.name)
 
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the install manifest

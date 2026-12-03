@@ -620,6 +620,14 @@ def market_delivery(req: server.SymbolRequest, request: Request):
         raise HTTPException(429, "Too many delivery checks from this connection. Wait a few minutes and try again.")
     return server.market_delivery(req)
 
+@app.post("/api/company/events")
+def company_events(req: server.EventsRequest, request: Request):
+    """Events & disclosures, a few loads per visitor. Here sources.SITE_API is off: only the exchanges' published feeds
+    are read (kept 15 minutes in the scratch folder), and each list NSE's data service would fill links to the exchange."""
+    if not pdf_ai.allow("events:" + _client(request), limit=int(os.environ.get("EVENTS_LIMIT", "20"))):
+        raise HTTPException(429, "Too many event lookups from this connection. Wait a few minutes and try again.")
+    return server.company_events(req)
+
 
 app.post("/api/peers/yahoo")(server.peers_yahoo)
 app.post("/api/merger/target/yahoo")(server.merger_target_yahoo)

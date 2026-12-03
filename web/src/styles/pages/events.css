@@ -1,0 +1,16 @@
+/* Events & disclosures (Events.tsx): NSE's corporate actions, board meetings, announcements and insider trades. */
+.ev-sym { display: flex; flex-wrap: wrap; gap: var(--sp-2) 12px; align-items: end; margin-top: 18px; }
+.ev-sym .field { width: min(100%, 260px); }
+.ev-sym .field-hint { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--ink-3); }
+.ev-table th.t, .ev-table td.t { text-align: left; white-space: normal; font-family: var(--ui); min-width: 10ch; }
+.ev-table td.src { color: var(--ink-2); font-size: 12px; min-width: 24ch; max-width: 56ch; }
+.ev-table td .small { color: var(--ink-3); font-size: 11.5px; }
+.ev-table tr.up th, .ev-table tr.up td { background: var(--ours-soft); }
+.ev-tag { display: inline-block; margin-top: 3px; font: 600 11px/1.3 var(--ui); color: var(--ours); border: 1px solid var(--ours-tint); border-radius: var(--r-sm); padding: 1px 6px; white-space: nowrap; }
+.ev-filter { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin: 4px 0 12px; font-size: 13px; }
+.ev-filter label { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.ev-filter select { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.ev-more { margin-top: 8px; }
+.ev-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; }
+.ev-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 24px; padding: 14px 18px; margin: 10px 0 18px; }
+#insider h3 { margin: 22px 0 8px; font: 600 15px var(--ui); }

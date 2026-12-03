@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react'
 import { PAGE_GROUPS, PAGE_META, type Group } from './pages'
 
 export type Page = 'summary' | 'valuation' | 'reverse-dcf' | 'risks' | 'tracking' | 'peers' | 'forecast' | 'note' | 'financials'
-  | 'statements' | 'documents' | 'ask' | 'versions' | 'football' | 'precedents' | 'lbo' | 'merger' | 'sotp' | 'quality' | 'qoe' | 'market' | 'montecarlo' | 'tearsheet' | 'scorecard'
+  | 'statements' | 'documents' | 'ask' | 'versions' | 'football' | 'precedents' | 'lbo' | 'merger' | 'sotp' | 'quality' | 'qoe' | 'market' | 'montecarlo' | 'tearsheet' | 'scorecard' | 'events'
 /** Page names from before: links and addresses using them land on their current page (moved()). The question-first
  * names (value, priced-in, business, changes) and the first ones (overview, fundamentals, checks). */
 type OldPage = 'overview' | 'fundamentals' | 'checks' | 'value' | 'priced-in' | 'business' | 'changes'
@@ -17,7 +17,7 @@ export const FLOATING: Page[] = ['ask']
 /** The number keys 1-7: the first page of each group (Summary, DCF valuation, Forecast, Risks, LBO, Results tracking, Documents). */
 export const ANSWERS = RAIL.map(g => g[1][0][0])
 /** Pages that show reported years only: the case and years controls do nothing there (dimmed, still focusable). */
-export const REPORTED: Page[] = ['financials', 'risks', 'documents', 'ask', 'versions', 'peers', 'scorecard']
+export const REPORTED: Page[] = ['financials', 'risks', 'documents', 'ask', 'versions', 'peers', 'scorecard', 'events']
 
 /** Statement sub-pages: url, tab label, the LAYOUT section it shows */
 export const STATEMENTS = [

@@ -16,8 +16,8 @@ run() {  # name, command...
 run web bash -c 'cd web && npx tsc --noEmit -p . && npm test && npm run build'
 run pdf_ai "$PY" -m backend.pdf_ai
 run yahoo "$PY" -m backend.yahoo
-for t in in test_workbook test_feeds test_funds test_deals test_lbo test_merger test_scores test_sotp test_qoe test_risk test_fund test_montecarlo test_deal_sheets test_screens test_bands \
-         test_model test_demo test_guidance test_lender_ai test_lender_tracking test_browser test_hosted_workstation \
+for t in test_workbook test_feeds test_funds test_deals test_lbo test_merger test_scores test_sotp test_qoe test_risk test_fund test_montecarlo test_deal_sheets test_screens test_bands \
+         test_model test_demo test_events test_guidance test_lender_ai test_lender_tracking test_browser test_hosted_workstation \
          test_pdf_ocr_browser test_import_workflow test_demo_browser; do
   run "$t" "$PY" -u -m "tests.$t"
 done

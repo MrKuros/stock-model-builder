@@ -12,6 +12,7 @@ import { MergerPage } from './Merger'
 import { QualityPage } from './Quality'
 import { QoePage, SotpPage } from './Sotp'
 import { RiskPage } from './Risk'
+import { EventsPage } from './Events'
 import { MonteCarloPage, TearSheetPage } from './Outputs'
 import Fundamentals from './Fundamentals'
 import StatementsPage from './Statements'
@@ -373,6 +374,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     case 'quality': page = lender ? <LenderNA page="quality" what="Credit & scores" /> : <QualityPage parsed={parsed} projection={proj} />; break
     case 'qoe': page = lender ? <LenderNA page="qoe" what="Quality of earnings" /> : <QoePage {...common} />; break
     case 'market': page = <RiskPage {...common} />; break
+    case 'events': page = <EventsPage parsed={parsed} doc={doc} />; break
     case 'montecarlo': page = lender ? <LenderNA page="montecarlo" what="The Monte Carlo" /> : <MonteCarloPage parsed={parsed} doc={doc} projection={proj} />; break
     case 'tearsheet': page = lender ? <LenderNA page="tearsheet" what="The tear sheet" /> : <TearSheetPage parsed={parsed} doc={doc} projection={proj} />; break
     case 'peers': {

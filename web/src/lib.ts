@@ -714,3 +714,28 @@ export function signed(v: number | null | undefined, kind: 'pct' | 'pp' | 'bps' 
   const unit = { pct: '%', pp: ' pp', bps: ' bps', days: ' days', x: 'x' }[kind]
   return `${n > 0 ? '+' : n < 0 ? '−' : ''}${body}${unit}`
 }
+
+/** Events & disclosures (POST /api/company/events, backend/events.py): NSE's lists for one symbol, read by rules. Dates
+ * are ISO; each list has its own error (NSE refused or didn't answer) and `at` (when NSE answered). */
+export interface ActionItem {
+  type: 'dividend' | 'bonus' | 'split' | 'rights' | 'buyback' | 'meeting'; label: string
+  amount?: number | null; pct?: number | null; ratio?: string; from_fv?: number; to_fv?: number; price?: number | null; premium?: boolean
+}
+export interface CorporateAction { ex_date: string | null; record_date: string | null; book_closure: [string, string] | null; text: string; items: ActionItem[]; face_value: number | null; upcoming: boolean; source: 'NSE' | 'BSE'; url: string | null }
+export interface BoardMeeting { date: string; purpose: string; detail: string; url: string | null; upcoming: boolean }
+export interface Announcement { date: string; category: string; subject: string; url: string | null; new: boolean; source: 'NSE' | 'BSE' }
+/** One holding change filed with NSE: shares moved, the holding before and after (shares, % of capital), trade dates. */
+export interface HoldingChange {
+  person: string; type: string | null; quantity: number | null; before: number | null; before_pct: number | null; after: number | null; after_pct: number | null
+  from: string | null; to: string | null; reported: string | null; mode: string | null; url: string | null
+}
+export interface InsiderTrade extends HoldingChange { category: string | null; value: number | null; security: string | null }
+export interface SastDisclosure extends HoldingChange { promoter: boolean; pct: number | null; regulation: string | null }
+export interface PromoterSummary { bought: number; sold: number; net: number; shares_net: number; trades: number; since: string }
+/** `note` and `links`: a list the shared site doesn't read in full (it reads only the exchanges' published feeds), with
+ * where to read it on the exchange. */
+export interface EventList<T> { rows: T[]; error: string | null; at: string | null; note?: string; links?: { label: string; url: string }[] }
+export interface CompanyEvents {
+  symbol: string; since: string | null; site_api: boolean; actions: EventList<CorporateAction>; meetings: EventList<BoardMeeting>
+  announcements: EventList<Announcement>; insider: EventList<InsiderTrade> & { summary: PromoterSummary }; sast: EventList<SastDisclosure>
+}
