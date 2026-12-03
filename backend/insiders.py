@@ -141,9 +141,12 @@ def brief(pit, sast, today):
 
 # ---------- today's published files and feeds (on the hosted site too) ----------
 
-FILING = [("pledge", re.compile(r"encumb|pledge|regulation\s*31\b|reg\.?\s*31\b", re.I)),
-          ("sast", re.compile(r"substantial acquisition|takeover|\bsast\b|regulation\s*29\b|reg\.?\s*29\b|regulation\s*10\s*\(\s*[56]", re.I)),
-          ("pit", re.compile(r"insider trading|\bpit\b|regulation\s*7\s*\(\s*2", re.I))]
+# Words, not regulation numbers alone: Regulations 29 and 31 of the listing rules (LODR) are board-meeting notices and
+# shareholding patterns. Regulation 31 of the takeover rules is the pledge (encumbrance) disclosure.
+SAST_WORDS = r"substantial acquisition|takeover|\bsast\b"
+FILING = [("pledge", re.compile(rf"encumb|pledge|regulation\s*31\b.*(?:{SAST_WORDS})", re.I | re.S)),
+          ("sast", re.compile(SAST_WORDS, re.I)),
+          ("pit", re.compile(r"insider trading|\bpit\b", re.I))]
 NOT_A_TRADE = re.compile(r"trading window", re.I)  # a trading-window closure names the PIT rules but reports no trade
 
 

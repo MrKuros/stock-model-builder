@@ -37,7 +37,7 @@ CATEGORIES = {  # a filing's category, read from its subject (NSE) or text (BSE)
     "rating": ("Credit ratings", r"credit rating"),
     "merger": ("Acquisitions, mergers and sales", r"acqui|merger|amalgamat|demerger|scheme of arrangement|divest|disinvest|slump sale"),
     "people": ("Management and auditor changes", r"resign|appoint|cessation|change in (?:director|management|auditor|key managerial)|auditor"),
-    "insider": ("Insider and promoter trades", r"insider|\bsast\b|substantial acquisition|pledge|encumb|regulation 29|regulation 31"),
+    "insider": ("Insider and promoter trades", r"insider|\bsast\b|substantial acquisition|takeover|pledge|encumb"),  # not "regulation 29": LODR board notices
     "any": ("Any filing", r""),
 }
 # the kind of alert -> (family, needs a number, page that shows the evidence)

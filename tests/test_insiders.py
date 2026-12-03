@@ -146,6 +146,9 @@ class Today(unittest.TestCase):
                          "a trading-window closure reports no trade")
         self.assertEqual(insiders.filing_kinds({"text": "Disclosure under regulation 7(2) of SEBI (PIT) Regulations, 2015"}), ["pit"])
         self.assertEqual(insiders.filing_kinds({"subject": "Copy of Newspaper Publication"}), [])
+        for lodr in ("Intimation of board meeting under Regulation 29 of SEBI (LODR) Regulations, 2015",
+                     "Shareholding pattern under Regulation 31 of SEBI (Listing Obligations and Disclosure Requirements) Regulations"):
+            self.assertEqual(insiders.filing_kinds({"text": lodr}), [], "the listing rules' Regulations 29 and 31 are not SAST")
         rows = feeds.nse_announcements(FEED[feeds.NSE_RSS].read_bytes()) + feeds.bse_announcements(FEED[feeds.BSE_RSS].read_bytes())
         self.assertEqual(sum(bool(insiders.filing_kinds(a)) for a in rows), 24, "every PIT, SAST and encumbrance item in the trimmed feeds")
 
