@@ -1,0 +1,40 @@
+{
+ "annual": [
+  {
+   "toDate": "31-Mar-2023",
+   "fromDate": "01-Apr-2022",
+   "period": "Annual",
+   "consolidated": "Consolidated",
+   "xbrl": "https://nsearchives.nseindia.in/corporate/xbrl/INDAS_90701_817055_13042023124544.xml",
+   "filingDate": "13-Apr-2023 12:45"
+  }
+ ],
+ "quarterly": [
+  {
+   "toDate": "31-Mar-2023",
+   "fromDate": "01-Jan-2023",
+   "period": "Quarterly",
+   "consolidated": "Consolidated",
+   "xbrl": "https://nsearchives.nseindia.in/corporate/xbrl/INDAS_90701_817055_13042023124544.xml",
+   "filingDate": "13-Apr-2023 12:45"
+  }
+ ],
+ "integrated": {
+  "data": [
+   {
+    "qe_Date": "30-SEP-2026",
+    "consolidated": "Consolidated",
+    "xbrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1734607_08102026100810_WEB.xml",
+    "broadcast_Date": "08-Oct-2026 22:07:33",
+    "type": "Integrated Filing- Financials"
+   },
+   {
+    "qe_Date": "30-SEP-2026",
+    "consolidated": "Standalone",
+    "xbrl": "https://nsearchives.nseindia.in/corporate/xbrl/INTEGRATED_FILING_INDAS_1734606_08102026100748_WEB.xml",
+    "broadcast_Date": "08-Oct-2026 22:07:30",
+    "type": "Integrated Filing- Financials"
+   }
+  ]
+ }
+}

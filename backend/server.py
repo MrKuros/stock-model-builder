@@ -4253,6 +4253,61 @@ app.post("/api/company/governance")(company_governance)
 app.post("/api/company/governance/files")(company_governance_files)
 # ---- end Board & management ----
 
+# ---- Segments (Model · Segments): segment results read from the results XBRL filings by rules (segments.py) ----
+from backend import segments  # noqa: E402  kept with its endpoint
+
+
+class SegmentsRequest(BaseModel):
+    symbol: str = Field(max_length=40)
+    basis: Literal["consolidated", "standalone"] | None = None  # None: consolidated when the company files it
+    # links to results XBRL files on NSE's archive (the online app's way in, besides adding files)
+    links: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=segments.MAX_FILES)
+
+
+def company_segments(req: SegmentsRequest):
+    """Segment revenue, result, assets and liabilities across the latest years and quarters: from NSE's list of
+    results filings, or from the `links` given (published files on NSE's archive, fetched when asked)."""
+    sym = _sym(req.symbol)
+    if not req.links:
+        try:
+            return segments.history(nse(), sym, req.basis)
+        except sources.Offline as e:
+            raise HTTPException(503, str(e))
+    got = []
+    for url in req.links:
+        url = url.strip()
+        if not (sources.allowed(url) and urlsplit(url).hostname.startswith("nsearchives.") and url.lower().endswith(".xml")):
+            raise HTTPException(422, "Links must be results XBRL files (.xml) on NSE's archive, nsearchives.nseindia.in.")
+        try:
+            got.append(({"url": url}, nse().get(url, None, sources.MAX_XBRL)[0]))
+        except sources.Offline as e:
+            raise HTTPException(503, f"{url.rsplit('/', 1)[-1]}: {e}")
+    try:
+        return segments.read_files(got, sym)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+async def company_segments_files(files: list[UploadFile], symbol: str | None = Form(None)):
+    """Results XBRL files the user downloaded from NSE or BSE, read in memory (never kept): the same payload."""
+    if len(files) > segments.MAX_FILES:
+        raise HTTPException(422, f"Add at most {segments.MAX_FILES} results files at a time.")
+    got = []
+    for f in files:
+        data = await f.read(sources.MAX_XBRL + 1)
+        if len(data) > sources.MAX_XBRL:
+            raise HTTPException(413, f"{f.filename} is over {sources.MAX_XBRL >> 20} MB; a results XBRL file is usually under 1 MB.")
+        got.append(({"file": (f.filename or "results.xml")[:200]}, data))
+    try:
+        return segments.read_files(got, _sym(symbol) if symbol else None)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+app.post("/api/company/segments")(company_segments)
+app.post("/api/company/segments/files")(company_segments_files)
+# ---- end Segments ----
+
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the install manifest
 

@@ -53,7 +53,7 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = MAX_BODY if scope["path"] in ("/api/parse", "/api/xbrl", "/api/company/shareholding/files", "/api/company/governance/files") else MAX_JSON
+        limit = MAX_BODY if scope["path"] in ("/api/parse", "/api/xbrl", "/api/company/shareholding/files", "/api/company/governance/files", "/api/company/segments/files") else MAX_JSON
         body = bytearray()
         while True:
             message = await receive()
@@ -665,6 +665,18 @@ def company_governance(req: server.GovernanceRequest, request: Request):
 
 
 app.post("/api/company/governance/files")(server.company_governance_files)  # the visitor's own files, never kept
+
+@app.post("/api/company/segments")
+def company_segments(req: server.SegmentsRequest, request: Request):
+    """Segment results: here NSE's list isn't read (sources.SITE_API is off), so the page says to add files; links the
+    visitor gives to results XBRL files on NSE's archive are fetched when asked, a few per visitor."""
+    server._sym(req.symbol)  # a bad symbol is refused before it counts against the limit
+    if not pdf_ai.allow("segments:" + _client(request), limit=int(os.environ.get("SEGMENTS_LIMIT", "10"))):
+        raise HTTPException(429, "Too many segment requests from this connection. Wait a few minutes and try again.")
+    return server.company_segments(req)
+
+
+app.post("/api/company/segments/files")(server.company_segments_files)  # the visitor's own files, never kept
 
 
 app.post("/api/peers/yahoo")(server.peers_yahoo)
