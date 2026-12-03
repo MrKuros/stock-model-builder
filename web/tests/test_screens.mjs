@@ -140,6 +140,26 @@ try {
   const notYet = S.run(screen([{ join: 'and', conditions: [{ metric: 'pledge', op: '<', value: 5 }] }]), SH)
   assert.deepEqual(names(notYet), ['alpha'], 'pledge under 5%: an unread company is not taken as 0% pledged')
   assert.equal(notYet.find(h => h.row.company === 'bank').missing, true, 'listed as not tested, with the link to read it')
+  // dividends: yield on today's market cap, payout, DPS CAGR on the share count in today's shares, years paid
+  const yrs10 = Array.from({ length: 11 }, (_, i) => `FY${2015 + i}`)
+  const dco = (id, dividend, pat, shares, mcap) => ({ ...co(id, {}), mcap, history: { years: yrs10, lines: { dividend, pat, shares } } })
+  const D1 = dco('steady', yrs10.map((_, i) => 40 * 1.1 ** i), yrs10.map((_, i) => 100 * 1.1 ** i), yrs10.map(() => 10), 4000)
+  // a 1:1 bonus five years ago: the server sends the share count in today's shares (20 every year, not 10 then 20)
+  const D2 = dco('bonus', yrs10.map((_, i) => 10 * 1.1 ** i), yrs10.map((_, i) => 12 * 1.1 ** i), yrs10.map(() => 20), 100)
+  const D3 = dco('skipped', yrs10.map((_, i) => i === 4 ? 0 : 30), yrs10.map(() => 100), yrs10.map(() => 10), 1000)
+  const D4 = dco('stingy', yrs10.map(() => 5), yrs10.map(() => 100), yrs10.map(() => 10), 1000)
+  assert.ok(Math.abs(S.valueOf(D1, 'div_yield', null) - 40 * 1.1 ** 10 / 4000) < 1e-12, 'last year’s dividends ÷ market cap')
+  assert.ok(Math.abs(S.valueOf(D1, 'payout', null) - 0.4) < 1e-12)
+  assert.ok(Math.abs(S.valueOf(D1, 'dps_cagr', null, 5) - 0.1) < 1e-12)
+  assert.ok(Math.abs(S.valueOf(D2, 'dps_cagr', null, 10) - 0.1) < 1e-12, 'DPS on the share count in today’s shares')
+  assert.equal(S.valueOf(dco('noshares', D1.history.lines.dividend, D1.history.lines.pat, yrs10.map(() => null), 1), 'dps_cagr', null, 5), null, 'no share count: no DPS')
+  assert.equal(S.valueOf(D1, 'div_years', null, 10), 10)
+  assert.equal(S.valueOf(D3, 'div_years', null, 10), 9, 'one year skipped')
+  assert.equal(S.valueOf(D3, 'div_years', null, 5), 5)
+  assert.equal(S.valueOf(dco('short', [1, 1], [2, 2], [1, 1], 1), 'div_years', null, 10), null, 'ten years asked, two reported')
+  assert.equal(S.valueOf(dco('loss', yrs10.map(() => 5), yrs10.map(() => -5), yrs10.map(() => 1), 1), 'payout', null), null, 'a loss: no payout')
+  assert.deepEqual(names(S.run(preset('Steady dividend payers'), [D1, D2, D3, D4])), ['steady'],
+    'bonus: payout above 80%; skipped: a year without; stingy: payout 5% and yield 0.5%')
 
   // scorecard: cohort by industry (latest versions), medians, ranks with direction, ties share the better rank
   const it = S.cohort(rows, A, 'industry')

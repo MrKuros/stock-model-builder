@@ -47,6 +47,10 @@ export const ROWS: Row[] = [
   { key: 'pb', label: 'P/B', group: VAL, unit: 'x', kind: 'all', dir: -1, better: CHEAP, of: s('pb') },
   // dividends paid in the last reported year over today's market cap
   { key: 'div_yield', label: 'Dividend yield', group: VAL, unit: 'pct', kind: 'all', dir: 1, better: '↑ higher', of: r => div(at(r, 'dividend'), r.mcap ?? null) },
+  { key: 'payout', label: 'Dividend payout (dividends ÷ PAT)', group: VAL, unit: 'pct', kind: 'all', dir: 0, of: s('payout') },
+  { key: 'dps_cagr5', label: 'Dividend per share (DPS) CAGR, 5 years', group: VAL, unit: 'pct', kind: 'all', dir: 1, better: FAST, of: s('dps_cagr', 5) },
+  { key: 'div_streak', label: 'Years in a row with a dividend', group: VAL, unit: 'n', kind: 'all', dir: 1, better: '↑ longer',
+    of: r => { const v = line(r, 'dividend'); let n = 0; for (let j = v.length - 1; j >= 0 && fin(v[j]) && v[j]! > 0; j--) n++; return v.length ? n : null } },
   ...([3, 5, 10] as const).flatMap((k): Row[] => [
     { key: `rev_cagr${k}`, label: `Revenue CAGR, ${k} years`, group: GRO, unit: 'pct', kind: 'all', dir: 1, better: FAST, of: s('rev_cagr', k) },
     { key: `ebitda_cagr${k}`, label: `EBITDA CAGR, ${k} years`, group: GRO, unit: 'pct', kind: 'co', dir: 1, better: FAST, of: s('ebitda_cagr', k) },

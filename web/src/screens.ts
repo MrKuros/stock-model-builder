@@ -44,6 +44,17 @@ export const cfoPat = (cfo: V, pat: V, i: number, k: number) => {
   return p > 0 ? c / p : null
 }
 
+/** Years with a dividend paid (above zero) in the k years ending at i; null without k years of the line. */
+export const paidYears = (v: V, i: number, k: number) => {
+  if (i - k + 1 < 0) return null
+  let n = 0
+  for (let j = i - k + 1; j <= i; j++) {
+    if (!fin(v[j])) return null
+    if (v[j]! > 0) n++
+  }
+  return n
+}
+
 /** One company as the metrics read it: its lines, the year index screened, the library row. */
 export interface Co { row: ModelSummary; years: string[]; line: (k: string) => V }
 const coOf = (row: ModelSummary): Co => {
@@ -53,6 +64,9 @@ const coOf = (row: ModelSummary): Co => {
 const debt = (c: Co, i: number) => fin(c.line('borrowings')[i]) ? c.line('borrowings')[i]! + (c.line('lease')[i] ?? 0) : null
 const equity = (c: Co, i: number) => fin(c.line('share_cap')[i]) && fin(c.line('reserves')[i]) ? c.line('share_cap')[i]! + c.line('reserves')[i]! : null
 const margin = (c: Co, i: number) => div(c.line('ebitda')[i], c.line('revenue')[i])
+/** Dividend per share in today's shares: dividends paid ÷ the year-end share count adjusted for bonuses and splits
+ * (server.screen_history's shares line, dividends.shares). */
+export const dpsLine = (c: Co): V => c.line('dividend').map((d, j) => div(d, c.line('shares')[j]))
 const positive = (x: number | null | undefined) => fin(x) && x > 0 ? x : null
 const toFv = (c: Co, s: 'bear' | 'base' | 'bull') => {
   const p = c.row.price, v = c.row.values?.[s]
@@ -74,6 +88,7 @@ const tech = (key: keyof Technicals, label: string, short: string, unit: Unit): 
   ({ key, label, short, group: TECH, unit, cmp: true, hint: 'on the saved daily prices', of: c => { const v = c.row.technicals?.[key]; return typeof v === 'number' ? v : null } })
 /** NSE's own figures on the last trading day, from its published full bhavcopy (Market.tsx withEod, one file for the
  * whole library): delivery % is the share of traded shares actually delivered, not squared off the same day. */
+const DIV = 'Dividends'
 const EOD = 'NSE, last trading day'
 const EOD_HINT = 'on NSE’s last trading day'
 /** The shareholding kept with each model when its Shareholding page reads it (or the scheduled checks do): the latest
@@ -119,6 +134,12 @@ export const METRICS: Metric[] = [
   { key: 'pb', label: 'P/B at CMP', short: 'P/B', group: 'Valuation at CMP', unit: 'x', cmp: true, of: c => positive(c.row.multiples?.pb) },
   { key: 'upside', label: 'Upside to base-case FV', short: 'Upside', group: 'Valuation at CMP', unit: 'pct', cmp: true, of: c => toFv(c, 'base') },
   { key: 'upside_bear', label: 'Upside to bear-case FV', short: 'To bear FV', group: 'Valuation at CMP', unit: 'pct', cmp: true, of: c => toFv(c, 'bear') },
+  { key: 'div_yield', label: 'Dividend yield at CMP (last year’s dividends ÷ market cap)', short: 'Div yield', group: DIV, unit: 'pct', cmp: true,
+    of: (c, i) => div(c.line('dividend')[i], c.row.mcap) },
+  { key: 'payout', label: 'Dividend payout (dividends ÷ PAT)', short: 'Payout', group: DIV, unit: 'pct',
+    of: (c, i) => fin(c.line('pat')[i]) && c.line('pat')[i]! > 0 ? div(c.line('dividend')[i], c.line('pat')[i]) : null },
+  { key: 'dps_cagr', label: 'Dividend per share (DPS) CAGR', short: 'DPS CAGR', group: DIV, unit: 'pct', years: [5, 3, 10], of: (c, i, k) => cagr(dpsLine(c), i, k) },
+  { key: 'div_years', label: 'Years a dividend was paid', short: 'Div paid yrs', group: DIV, unit: 'n', years: [10, 5, 3], of: (c, i, k) => paidYears(c.line('dividend'), i, k) },
   tech('px_sma50', 'Price against its 50-day average', 'vs 50-day avg', 'pct'),
   tech('px_sma200', 'Price against its 200-day average', 'vs 200-day avg', 'pct'),
   tech('rsi', 'RSI, 14 days (0 to 100)', 'RSI', 'num'),
@@ -222,6 +243,9 @@ export const PRESETS: (Omit<Screen, 'id'> & { why: string; pending?: string })[]
     groups: [{ join: 'and', conditions: [{ metric: 'promoter_chg', op: '<', value: 0 }] }] },
   { name: 'Pledge falling', why: 'A smaller share of the promoter holding pledged than a year earlier', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'pledge_chg', op: '<', value: 0 }] }] },
+  { name: 'Steady dividend payers', why: 'A dividend every year for 10 years, paying out 20% to 80% of profit, dividend yield above 1%', join: 'and', year: null,
+    groups: [{ join: 'and', conditions: [{ metric: 'div_years', op: '>=', value: 10, years: 10 }, { metric: 'payout', op: '>=', value: 20 },
+      { metric: 'payout', op: '<=', value: 80 }, { metric: 'div_yield', op: '>', value: 1 }] }] },
   { name: 'High promoter pledge', why: 'Promoter shares pledged above 20% of their holding', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'pledge', op: '>', value: 20 }] }] },
   { name: 'Mutual funds buying', why: 'Mutual funds hold more than a year earlier', join: 'and', year: null,
