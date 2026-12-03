@@ -668,3 +668,16 @@ def portfolio_export(req: PortfolioRequest):
         raise HTTPException(422, "The portfolio snapshot is incomplete or invalid; reload Portfolio before exporting.")
     return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="Portfolio.xlsx"'})
+
+
+# ---- Portfolio transactions: the browser keeps them; these read a CSV and work out returns, nothing is stored ----
+app.post("/api/portfolio/parse")(server.portfolio_parse)
+app.post("/api/portfolio/ledger")(server.portfolio_ledger)
+
+
+@app.post("/api/portfolio/history")
+def portfolio_history(req: server.LedgerRequest, request: Request):
+    """The Nifty 50 comparison: Yahoo's daily closes, a few loads per visitor (each ticker fetched once a day)."""
+    if not pdf_ai.allow("portfolio:" + _client(request), limit=int(os.environ.get("PORTFOLIO_LIMIT", "20"))):
+        raise HTTPException(429, "Too many Nifty comparisons from this connection. Wait a few minutes and try again.")
+    return server.portfolio_history(req)

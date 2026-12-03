@@ -348,6 +348,13 @@ def _order(rows, key):
     return up + sorted((r for r in rows if not r["upcoming"]), key=lambda r: r[key] or "", reverse=True)
 
 
+def actions_url(sym, today):
+    """NSE's corporate actions for a symbol, asked on `today` (the cache keeps one copy per day asked; the Portfolio
+    page looks for it)."""
+    q = urllib.parse.quote(sym)
+    return f"{NSE}/api/corporates-corporateActions?index=equities&symbol={q}&from_date={ACTIONS_FROM}&to_date={today + timedelta(days=AHEAD):%d-%m-%Y}"
+
+
 def fetch(c, sym, since=None, today=None, bse=None, name=None, site_api=None):
     """Everything on the page for an NSE symbol: {symbol, since, site_api, actions, meetings, announcements, insider,
     sast}, each {rows, error (plain words, or None), at (when the exchange answered, ISO)}; insider also has `summary`.
@@ -365,7 +372,7 @@ def fetch(c, sym, since=None, today=None, bse=None, name=None, site_api=None):
         except ValueError:  # 29 February
             return today.replace(year=today.year - years, day=28)
     urls = {
-        "actions": f"{NSE}/api/corporates-corporateActions?index=equities&symbol={q}&from_date={ACTIONS_FROM}&to_date={ahead:%d-%m-%Y}",
+        "actions": actions_url(sym, today),
         "meetings": f"{NSE}/api/corporate-board-meetings?index=equities&symbol={q}&from_date={back(MEETINGS_YEARS):%d-%m-%Y}&to_date={ahead:%d-%m-%Y}",
         "announcements": f"{NSE}/api/corporate-announcements?index=equities&symbol={q}&from_date={back(NEWS_YEARS):%d-%m-%Y}&to_date={today:%d-%m-%Y}",
         "insider": f"{NSE}/api/corporates-pit?index=equities&symbol={q}&from_date={back(PIT_YEARS):%d-%m-%Y}&to_date={today:%d-%m-%Y}",

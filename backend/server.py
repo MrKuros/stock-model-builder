@@ -3298,8 +3298,13 @@ def watch_prices():
 
 # ---------- portfolio (6.3): your holdings against the models, rules only, offline from the cache ----------
 
-PORTFOLIO = "portfolio.json"  # library root (list_models reads only */*.json): {"holdings": [{symbol, qty, cost}]}
+PORTFOLIO = "portfolio.json"  # library root (list_models reads only */*.json): {"version": 2, "holdings": [{symbol, qty,
+# cost}] (opening positions, no date), "transactions": [Txn]}; a file from before transactions has holdings only
 HOLDINGS_MAX = 300
+TXNS_MAX = 3000
+import functools  # noqa: E402  kept with the portfolio
+from datetime import date as _day, timedelta  # noqa: E402
+from backend import ledger  # noqa: E402
 
 
 class Holding(BaseModel):
@@ -3308,26 +3313,50 @@ class Holding(BaseModel):
     cost: FiniteFloat = Field(ge=0, le=1e9)  # average cost per share, Rs
 
 
+class Txn(BaseModel):
+    """One transaction (backend/ledger.py): qty and price for a buy, sell or dividend (price = dividend a share,
+    charges = tax deducted from it); ratio [new, held] for a bonus (1:1 = one free share for each held) or a split
+    (5:1 = each share becomes five)."""
+    date: _day
+    symbol: Annotated[str, AfterValidator(lambda s: sources.symbol(s))] = Field(max_length=40)
+    type: Literal["buy", "sell", "dividend", "bonus", "split"]
+    qty: FiniteFloat = Field(0, ge=0, le=1e12)
+    price: FiniteFloat = Field(0, ge=0, le=1e9)
+    charges: FiniteFloat = Field(0, ge=0, le=1e12)
+    ratio: tuple[Annotated[float, Field(gt=0, le=1e6)], Annotated[float, Field(gt=0, le=1e6)]] | None = None
+
+    @model_validator(mode="after")
+    def _complete(self):
+        if self.type in ("bonus", "split") and not self.ratio:
+            raise ValueError(f"a {self.type} needs a ratio, like 1:1")
+        if self.type not in ("bonus", "split") and not (self.qty > 0 and (self.price > 0 or self.type == "buy")):
+            raise ValueError(f"a {self.type} needs a quantity above 0 and a price")
+        return self
+
+
 class Holdings(BaseModel):
     holdings: list[Holding] = Field(max_length=HOLDINGS_MAX)
+    transactions: list[Txn] | None = Field(None, max_length=TXNS_MAX)  # None on a save: the kept ones stay
 
 
 class Paste(BaseModel):
-    text: str = Field(max_length=100_000)
+    text: str = Field(max_length=500_000)
     replace: bool = False  # True: the pasted lines become the portfolio; False: added to it
 
 
 def _holdings(root=None, strict=False):
-    """(holdings, damaged). A damaged file reads as empty; strict makes it a 409, so a write never replaces it."""
+    """(holdings, transactions, damaged). A file from before transactions reads with none (it is written in the new
+    shape on the next save). A damaged file reads as empty; strict makes it a 409, so a write never replaces it."""
     p = (root or MODELS) / PORTFOLIO
     try:
-        return Holdings.model_validate_json(p.read_bytes()).model_dump()["holdings"], False
+        f = Holdings.model_validate_json(p.read_bytes()).model_dump(mode="json")
+        return f["holdings"], f["transactions"] or [], False
     except FileNotFoundError:
-        return [], False
+        return [], [], False
     except (OSError, ValidationError):
         if strict:
             raise HTTPException(409, f"{PORTFOLIO} in the models folder is damaged; move it away and try again.")
-        return [], True
+        return [], [], True
 
 
 def merge(holdings):
@@ -3435,7 +3464,8 @@ def portfolio(root=None):
     multiples (P/E on all, EV/EBITDA without lenders, P/B on lenders), sector exposure and concentration. Weights are
     of the market value that has a CMP. Rules only: never calls the LLM."""
     root = root or MODELS
-    hs, damaged = _holdings(root)
+    opening, txns, damaged = _holdings(root)
+    hs = ledger.holdings_of(ledger.book(opening, txns))
     rows_of = {m["symbol"]: m for m in latest_models(root) if m.get("symbol")} if hs else {}
     # ponytail: a model is matched by its NSE symbol; one built from an Excel export alone has none, so it shows
     # "no model yet" until it is refreshed by ticker
@@ -3483,17 +3513,45 @@ def portfolio(root=None):
             "concentration": {"top5": sum(ws[:5]) if ws else None, "hhi": hhi if ws else None,
                               "effective": 10_000 / hhi if ws else None, "n": len(ws)},
             "flags": sum(r["flags"] or 0 for r in rows),
-            "new_results": [r["symbol"] for r in rows if r["new_results"]]}
+            "new_results": [r["symbol"] for r in rows if r["new_results"]],
+            "opening": opening, "transactions": txns,
+            "ledger": _ledger(opening, txns, rows, root) if opening or txns else None}
 
 
-def save_holdings(hs, root=None):
+def _ledger(opening, txns, rows, root):
+    """Returns, sales, dividends and the tax view from the transactions, with the bonuses and splits found in the
+    corporate actions kept for a held symbol (the Events page's NSE list, read from the cache only)."""
+    out = ledger.summary(opening, txns, {r["symbol"]: r["price"] for r in rows})
+    b = ledger.book(opening, txns)
+    today = datetime.now(events.IST).replace(tzinfo=None)
+    dated = {t["symbol"] for t in txns if t["type"] == "buy"} - {h["symbol"] for h in opening}
+    out["actions"] = ledger.suggest(b, txns, {s: _kept_actions(root, s, today) for s in dated if b["positions"][s]["qty"] > 0})
+    return out
+
+
+def _kept_actions(root, sym, today, days=60):
+    """NSE's corporate actions for a symbol as the Events page last fetched them (in the last `days`), never online."""
+    if not getattr(sources, "SITE_API", True):
+        return []
+    for k in range(days):
+        try:
+            d, _ = nse(root).json(events.actions_url(sym, today - timedelta(days=k)), cached=True)
+        except sources.Offline:
+            continue
+        return events.actions(d, today)
+    return []
+
+
+def save_holdings(hs, root=None, transactions=None):
+    """Opening holdings (merged per symbol) and, unless None, the transactions in place of the kept ones."""
     root = root or MODELS
-    _holdings(root, strict=True)
+    _, kept, _ = _holdings(root, strict=True)
     try:  # what is written must read back: a repeated symbol's summed quantity can pass the cap each line was held to
-        hs = Holdings(holdings=merge(hs)).model_dump()["holdings"]
+        f = Holdings(holdings=merge(hs), transactions=kept if transactions is None else transactions).model_dump(mode="json")
     except ValidationError:
-        raise HTTPException(422, "Nothing saved: a company's combined quantity would be above 1e12 shares.") from None
-    _write(root / PORTFOLIO, json.dumps({"holdings": hs}).encode())
+        raise HTTPException(422, "Nothing saved: a company's combined quantity would be above 1e12 shares, or there are "
+                            f"more than {TXNS_MAX} transactions.") from None
+    _write(root / PORTFOLIO, json.dumps({"version": 2, **f}).encode())
 
 
 @app.get("/api/portfolio")
@@ -3503,21 +3561,109 @@ def portfolio_get():
 
 @app.post("/api/portfolio")
 def portfolio_post(req: Holdings):
-    """The whole holdings list (an add, edit or remove on the page sends the list back)."""
-    save_holdings(req.model_dump()["holdings"])
+    """The whole holdings list, and the transactions when sent (an add, edit or remove on the page sends them back)."""
+    f = req.model_dump(mode="json")
+    save_holdings(f["holdings"], transactions=f["transactions"])
     return portfolio()
+
+
+class ParseText(BaseModel):
+    text: str = Field(max_length=500_000)
+
+
+def portfolio_parse(req: ParseText):
+    """Pasted or uploaded CSV read, nothing saved: a tradebook (by its header names) as transactions, else holdings
+    lines. -> {holdings, transactions, skipped, kind}; 422 naming every bad line."""
+    got = ledger.read_trades(req.text)
+    if got is not None:
+        (txns, errors, skipped), hs = got, []
+        if not errors:
+            try:
+                txns = [Txn.model_validate(t).model_dump(mode="json") for t in txns]
+            except ValidationError as e:
+                raise HTTPException(422, "Nothing saved. " + "; ".join(x["msg"] for x in e.errors()[:5])) from None
+    else:
+        (hs, errors), txns, skipped = parse_holdings(req.text), [], 0
+    if errors:
+        raise HTTPException(422, "Nothing saved. " + errors_text(errors))
+    if not hs and not txns:
+        raise HTTPException(422, f"No equity trades in the file ({skipped} rows skipped: orders not executed, or futures and "
+                            "options)." if skipped else "No holdings or transactions in the pasted text.")
+    return {"holdings": hs, "transactions": txns, "skipped": skipped, "kind": "holdings" if got is None else "transactions"}
 
 
 @app.post("/api/portfolio/paste")
 def portfolio_paste(req: Paste):
-    """Pasted 'symbol,qty,cost' lines, added (or replacing all). Any bad line: nothing is saved, and every bad line is named."""
-    hs, errors = parse_holdings(req.text)
-    if errors:
-        raise HTTPException(422, "Nothing saved. " + errors_text(errors))
-    if not hs:
-        raise HTTPException(422, "No holdings in the pasted text.")
-    save_holdings(hs if req.replace else _holdings(strict=True)[0] + hs)
-    return portfolio()
+    """Pasted holdings lines or a broker's tradebook, added (or replacing all). Any bad line: nothing is saved, and
+    every bad line is named."""
+    got = portfolio_parse(ParseText(text=req.text))
+    hs, txns, _ = _holdings(strict=True)
+    if req.replace:
+        save_holdings(got["holdings"], transactions=got["transactions"])
+    else:
+        save_holdings(hs + got["holdings"], transactions=txns + got["transactions"])
+    return {**portfolio(), "pasted": {"holdings": len(got["holdings"]), "transactions": len(got["transactions"]),
+                                      "skipped": got["skipped"]}}
+
+
+class LedgerRequest(BaseModel):
+    holdings: list[Holding] = Field([], max_length=HOLDINGS_MAX)
+    transactions: list[Txn] = Field([], max_length=TXNS_MAX)
+    prices: dict[str, FiniteFloat | None] = Field({}, max_length=HOLDINGS_MAX + TXNS_MAX)
+
+
+def portfolio_ledger(req: LedgerRequest):
+    """ledger.summary for the holdings and transactions sent (the hosted site keeps them in the browser)."""
+    f = req.model_dump(mode="json")
+    return {**ledger.summary(merge(f["holdings"]), f["transactions"], f["prices"]), "actions": []}
+
+
+CHART_MAX = 25  # companies in the value-over-time chart: one Yahoo request each
+
+
+@functools.lru_cache(maxsize=256)
+def _yahoo_days(sym, rng, raw, day):  # day: one fetch per ticker a day (an error isn't kept)
+    return yahoo._chart(sym, rng, raw)[1]
+
+
+def portfolio_history(req: LedgerRequest):
+    """The same money in the Nifty 50 on the same dates (benchmark XIRR, overall and per company), and the value over
+    time beside it, from Yahoo Finance's daily closes. Needs every holding dated."""
+    f = req.model_dump(mode="json")
+    txns = f["transactions"]
+    if f["holdings"]:
+        return {"error": "Give your opening holdings a buy date (add each as a Buy) to compare them with the Nifty 50."}
+    if not txns:
+        return {"error": "Add transactions with dates to compare them with the Nifty 50."}
+    today = _day.today()
+    years = (today - min(_day.fromisoformat(t["date"]) for t in txns)).days / 365
+    if years > 9.9:
+        return {"error": "The Nifty comparison covers ten years of prices; your first transaction is older than that."}
+    rng = next(r for r, y in (("1y", 0.95), ("2y", 1.95), ("5y", 4.9), ("10y", 9.9)) if years <= y)
+    try:
+        nifty = ledger.Closes(_yahoo_days(yahoo.INDEX, rng, False, today))
+    except yahoo.Unavailable as e:
+        return {"error": f"No Nifty 50 prices: {e}"}
+    s = ledger.summary([], txns, f["prices"], today, nifty)
+    out = {"error": None, "total": {k: s["total"][k] for k in ("xirr", "bench_xirr", "bench_value", "value")},
+           "rows": [{k: r[k] for k in ("symbol", "xirr", "bench_xirr", "bench_value")} for r in s["rows"]], "series": None,
+           "source": "Yahoo Finance: Nifty 50 (^NSEI) daily closes (the price index, without dividends); share prices "
+                     "adjusted for splits and bonuses"}
+    syms = sorted({t["symbol"] for t in txns})
+    if len(syms) <= CHART_MAX:
+        closes = {}
+        for sym in syms:
+            try:
+                closes[sym] = ledger.Closes(_yahoo_days(yahoo.symbol(sym), rng, True, today))
+            except yahoo.Unavailable:
+                pass  # its weeks read as no value; the Nifty line still draws
+        out["series"] = ledger.series(txns, closes, nifty, today)
+    return out
+
+
+app.post("/api/portfolio/parse")(portfolio_parse)
+app.post("/api/portfolio/ledger")(portfolio_ledger)
+app.post("/api/portfolio/history")(portfolio_history)
 
 
 @app.get("/api/portfolio.xlsx")

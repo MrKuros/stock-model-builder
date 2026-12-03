@@ -1,0 +1,4 @@
+Stock Symbol,Company Name,ISIN Code,Action,Quantity,Transaction Price,Brokerage,Transaction Charges,StampDuty,Segment,STT Paid,Remarks,Transaction Date,Exchange
+INFTEC,INFOSYS LTD,INE009A01021,Buy,10,1385.50,6.93,0.45,2.08,Rolling,13.86,,12-Apr-2023,NSE
+INFTEC,INFOSYS LTD,INE009A01021,Sell,4,1500.00,3.00,0.20,0.00,Rolling,6.00,,20-Jun-2024,NSE
+TCS,TATA CONSULTANCY SERVICES LTD,INE467B01029,Buy,2,3850.00,3.85,0.25,1.16,Rolling,7.70,,21-Jun-2024,NSE
