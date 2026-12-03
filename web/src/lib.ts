@@ -462,6 +462,19 @@ export interface AnalystCase {
 export interface Precedent { name: string; date: string | null; ev: number | null; revenue: number | null; ebitda: number | null; stake: number | null; premium: number | null; source: string | null }
 /** Daily closes from a CSV (risk.parse_csv), with the index's where given. */
 export interface PriceSeries { dates: string[]; close: number[]; index: (number | null)[] }
+/** One multiple's band (bands.py): weekly values, statistics over every day with a value, and constant-multiple levels.
+ * steps: the per-share figure in force from each reported year's results (price at multiple m = m × a − b). */
+export interface Band { name: string; per: string; values: (number | null)[]; steps: { year: string; from: string; a: number; b: number }[]
+  days: number; years: string[]; current: number | null; median: number | null; mean: number | null; sd: number | null
+  p5: number | null; p95: number | null; min: number | null; max: number | null; percentile: number | null; levels: number[] }
+export interface ReturnRow { period: string; from: string | null; stock: number | null; nifty: number | null; relative: number | null; stock_cagr: number | null; nifty_cagr: number | null }
+/** POST /api/market/bands: valuation bands, returns against the Nifty and the 52-week range on closing prices. */
+export interface Bands { error: string | null; source?: string; symbol?: string | null; lag?: number; from?: string; to?: string; price?: number
+  dates?: string[]; close?: number[]; multiples?: Partial<Record<Multiple, Band>>; returns?: ReturnRow[]
+  high_low?: { high: number; high_on: string; low: number; low_on: string; price: number; on: string; from_high: number; from_low: number } }
+/** POST /api/market/delivery: NSE's delivery position today (pct a fraction). */
+export interface Delivery { error: string | null; symbol?: string; quantity?: number; traded?: number | null; pct?: number; as_of?: string | null
+  source?: 'NSE quote' | 'NSE bhavcopy'; note?: string; link?: string } // note + link: the hosted site couldn't read it
 export interface RiskOut { error: string | null; days: number; from: string; to: string; vol: number; cagr: number | null; sharpe: number | null; sortino: number | null
   max_drawdown: number; drawdown_from: string; drawdown_to: string; beta: number | null; correlation: number | null; beta_unlevered?: number; beta_relevered?: number | null
   var95: number | null; es95: number | null; var95_parametric: number; var99: number | null; es99: number | null; var99_parametric: number }

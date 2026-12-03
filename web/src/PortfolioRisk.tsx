@@ -5,7 +5,7 @@ import { api, fmt, money, postJson, type FundOut, type Opened, type PortfolioRis
 const pc = (v: number | null | undefined) => fmt(v, 'pct')
 const rs = (v: number | null | undefined) => (v == null ? '–' : `Rs ${money(v)}`)
 
-/** Portfolio: value at risk across the holdings, from the daily prices uploaded on each company's Market risk page. */
+/** Portfolio: value at risk across the holdings, from the daily prices uploaded on each company's Price & market risk page. */
 export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
   const [out, setOut] = useState<PortfolioRisk | null>(null)
   const [busy, setBusy] = useState(false)
@@ -21,7 +21,7 @@ export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
         if (!s) { missing.push(h.name ?? h.symbol); return null }
         return { name: h.name ?? h.symbol, weight: h.weight!, series: s, value: h.value ?? 0 }
       }))).filter((x): x is NonNullable<typeof x> => !!x)
-      if (missing.length) setNote(`No prices for ${missing.join(', ')}: upload them on each company's Market risk page. They are left out and the weights rescaled.`)
+      if (missing.length) setNote(`No prices for ${missing.join(', ')}: upload them on each company's Price & market risk page. They are left out and the weights rescaled.`)
       if (!holdings.length) return
       // the Rs amounts are on the part of the portfolio that has prices, not the whole of it
       const covered = holdings.reduce((a, h) => a + h.value, 0)

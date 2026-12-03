@@ -605,6 +605,21 @@ async def funds_upload(request: Request, file: UploadFile, companies: str = Form
     finally:
         await file.close()
 
+# Price & market risk: each call goes to Yahoo (ten years, twice) or NSE, so a per-visitor limit like the quotes'
+@app.post("/api/market/bands")
+def market_bands(req: server.BandsRequest, request: Request):
+    _bounded(req.company)
+    if not pdf_ai.allow("bands:" + _client(request), limit=int(os.environ.get("BANDS_LIMIT", "20"))):
+        raise HTTPException(429, "Too many band charts from this connection. Wait a few minutes and try again.")
+    return server.market_bands(req)
+
+
+@app.post("/api/market/delivery")
+def market_delivery(req: server.SymbolRequest, request: Request):
+    if not pdf_ai.allow("delivery:" + _client(request), limit=int(os.environ.get("DELIVERY_LIMIT", "20"))):
+        raise HTTPException(429, "Too many delivery checks from this connection. Wait a few minutes and try again.")
+    return server.market_delivery(req)
+
 
 app.post("/api/peers/yahoo")(server.peers_yahoo)
 app.post("/api/merger/target/yahoo")(server.merger_target_yahoo)

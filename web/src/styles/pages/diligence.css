@@ -149,3 +149,12 @@ ul.passed li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseli
 .pchart .hov line { stroke: var(--ink-2); stroke-width: 1; }
 .pchart .hov circle { fill: var(--market); stroke: var(--panel); stroke-width: 2; }
 .pchart-read { margin: 4px 0 0; min-height: 1.4em; }
+/* Price & market risk: returns and 52-week side by side, valuation band charts (Risk.tsx) */
+.rk-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: var(--sp-4); align-items: start; }
+.rk-h3 { font-size: var(--t-sub); font-weight: 600; margin: var(--sp-4) 0 var(--sp-2); }
+.bchart .mx { fill: none; stroke: var(--ours); stroke-width: 1.6; stroke-linejoin: round; }
+.bchart .med { fill: none; stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 5 4; }
+.bchart .sd-band { fill: var(--ours-soft); }
+.bchart .lvl { fill: none; stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 3 3; }
+.bchart .lvl-t { font: 600 var(--fs-11) var(--num); fill: var(--ink-2); }
+.bchart .hov circle { fill: var(--ink); }

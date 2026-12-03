@@ -4007,6 +4007,98 @@ def remove_model(model_id: str):
     return {"ok": True}
 
 
+# ---------- Price & market risk: valuation bands, returns, 52-week range, delivery (bands.py), rules only ----------
+from urllib.parse import quote as _quote  # noqa: E402
+
+from backend import bands  # noqa: E402
+
+class BandsRequest(BaseModel):
+    company: Company
+    symbol: str | None = Field(None, max_length=30)  # Yahoo ticker: ten years of split-adjusted closes are fetched
+    prices: PriceSeries | None = None  # no ticker (prices uploaded as a CSV): these closes instead
+    shares: FiniteFloat | None = Field(None, gt=0)  # crore; the Valuation page's override of today's count
+
+
+def market_bands(req: BandsRequest):
+    """P/E, P/B and EV/EBITDA bands over the price history against each day's trailing reported year, returns against
+    the Nifty over 1M-5Y and the 52-week range (bands.py). Prices: ten years from Yahoo for a ticker (closes adjusted
+    for splits and bonuses, not dividends, as the multiples need), else the stored series."""
+    co, series, source = req.company, None, None
+    sym = yahoo.symbol(req.symbol) if req.symbol else None
+    why = None
+    if sym:
+        try:
+            series = yahoo.history(sym, "10y", raw=True)
+            source = f"Yahoo Finance, {series['symbol']}: daily closes adjusted for splits and bonuses, not dividends"
+        except yahoo.Unavailable as e:
+            why = str(e)
+    if series is None and req.prices and len(req.prices.close) > 20:
+        series, source = req.prices.model_dump(), "The daily prices stored with this model" + (f" ({why})" if why else "")
+    if series is None or len(series["close"]) < 21:
+        return {"error": why or "Fetch or upload daily prices first."}
+    shares = req.shares or co.market.shares
+    out = bands.bands(series, co.hist, co.dates, co.market.shares_hist, shares, lender=co.kind == "lender")
+    out.update(source=source, returns=bands.returns(series), high_low=bands.high_low(series),
+               symbol=series.get("symbol") or sym)
+    return out
+
+
+BHAV = "https://nsearchives.nseindia.in/products/content/sec_bhavdata_full_{:%d%m%Y}.csv"  # NSE's published daily file
+BHAV_DAYS = 7  # calendar days back to look for the latest file (a weekend and a holiday or two)
+
+
+def _bhav_delivery(s, today=None):
+    """The symbol's delivery from the latest full bhavcopy NSE has published (one file for every security, fetched
+    once per day and kept: a dated file never changes). None when no file in BHAV_DAYS, or NSE refused."""
+    from datetime import timedelta, timezone
+    today = today or datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    for k in range(BHAV_DAYS):
+        day = today - timedelta(days=k)
+        if day.weekday() > 4:
+            continue
+        try:
+            data, _ = nse().get(BHAV.format(day), max_age=None, check=lambda b: b.lstrip().startswith(b"SYMBOL"))
+        except sources.NotFound:
+            continue  # not published yet today, or a holiday
+        except sources.Offline:
+            return None
+        return bands.bhav_delivery(data.decode("utf-8", "replace"), s) or {"missing": f"{s} has no delivery figure in NSE's bhavcopy of {day:%d %b %Y}."}
+    return None
+
+
+def market_delivery(req: SymbolRequest):
+    """The delivery quantity and delivery % from NSE: its quote (the same cached answer as the price, 15 minutes)
+    where this app may read NSE's site data, else (the hosted site, or the quote refused) the latest published full
+    bhavcopy file, end of day. On the hosted site a failure is a note with NSE's quote page, never an error. NSE only:
+    BSE's quote has no delivery position."""
+    s = req.symbol.strip().upper().removesuffix(".NS")
+    if s.endswith(".BO") or sources.is_code(s):
+        return {"error": "Delivery figures come from NSE; this listing is on BSE only."}
+    s, why = _sym(s), None
+    if getattr(sources, "SITE_API", True):
+        try:
+            q = sources.quote(nse(), s)
+            d, _ = nse().json(f"{sources.NSE}/api/NextApi/apiClient/GetQuoteApi?functionName=getSymbolData&marketType=N"
+                              f"&series={q['series']}&symbol={_quote(s)}", sources.PRICE_AGE)
+            got = bands.delivery(d)
+            if got:
+                return {**got, "symbol": s, "source": "NSE quote", "error": None}
+            why = f"NSE's quote for {s} has no delivery position yet today."
+        except sources.Offline as e:  # incl. sources.NotPublished: the site's data isn't read here
+            why = str(e)
+    got = _bhav_delivery(s)
+    if got and "missing" not in got:
+        return {**got, "symbol": s, "source": "NSE bhavcopy", "error": None}
+    if not getattr(sources, "SITE_API", True):
+        return {"error": None, "symbol": s, "link": f"{sources.NSE}/get-quotes/equity?symbol={_quote(s)}",
+                "note": "Delivery % is shown in the app on your computer, or on NSE’s quote page."}
+    return {"error": (got or {}).get("missing") or why or "NSE didn't answer."}
+
+
+app.post("/api/market/bands")(market_bands)
+app.post("/api/market/delivery")(market_delivery)
+
+
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the install manifest
 
 

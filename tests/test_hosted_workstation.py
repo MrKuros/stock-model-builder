@@ -243,6 +243,12 @@ def check_deals(browser, url, slug, public=False):
     # the price chart: the pasted closes, the rebased Nifty and the fair values, a period switch when there is more than a year
     chart = wait_for('price chart', lambda: browser.script("const s = document.querySelector('.pchart svg[role=img]'); return s && s.querySelector('path.px') && s.querySelector('path.nifty') ? s.getAttribute('aria-label') : null"))
     assert chart.startswith('Share price ') and ' Base Rs ' in chart and 'Nifty' in chart, chart
+    # returns against the Nifty from ten years of (fake) prices; delivery on the hosted site: NSE's published file, or
+    # (offline here) a note pointing to the app on your computer and NSE's quote page, never an error
+    wait_for('returns against the Nifty', lambda: browser.script("return /52-week high/.test(document.querySelector('#rk-r-h')?.parentElement.innerText || '')"))
+    if not public:
+        note = wait_for('delivery note', lambda: browser.script("const r = [...document.querySelectorAll('#rk-r-h ~ * tr')].find(t => /^Delivery \\(NSE\\)/.test(t.innerText)); return r && /app on your computer/.test(r.innerText) && r.querySelector('a[href*=\"get-quotes/equity?symbol=TESTIND\"]') ? r.innerText : null"))
+        assert 'Delivery' in note, note
     browser.script("[...document.querySelectorAll('button')].find(b => /^Use beta/.test(b.textContent)).click()")
     wait_for('beta used in the WACC', lambda: 1.1 < ((current(browser, slug) or {}).get('valuation') or {}).get('beta', 1.0) < 1.5)
     open_page(browser, url, slug, 'montecarlo')
@@ -302,8 +308,11 @@ def main():
         with (temp / 'api.log').open('w+') as log, (temp / 'driver.log').open('w+') as driver_log:
             try:
                 if not public:
-                    code = ("import sys; from pathlib import Path; from backend import server, demo_server, yahoo; import uvicorn; from tests import test_hosted_workstation as t; "
+                    # offline: NSE's published bhavcopy isn't reachable, so delivery degrades to its note (the hosted
+                    # site never reads NSE's site data: SITE_API False, as demo_server sets it)
+                    code = ("import sys; from pathlib import Path; from backend import server, demo_server, yahoo, sources; import uvicorn; from tests import test_hosted_workstation as t; "
                             "server.MODELS=Path(sys.argv[2]); yahoo._get=t.fake_yahoo; from backend import pdf_ai; pdf_ai.chat=t.fake_groq; "
+                            "sources.SITE_API=False; server._bhav_delivery=lambda *a, **k: None; "
                             "demo_server.app.mount('/',server.AppPages(directory=sys.argv[1],html=True),name='web'); "
                             "uvicorn.run(demo_server.app,host='127.0.0.1',port=int(sys.argv[3]))")
                     processes.append(subprocess.Popen([sys.executable, '-u', '-c', code, str(static), str(private), str(app_port)],

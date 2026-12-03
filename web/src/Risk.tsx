@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { More, Next, PageHead } from './Shell'
 import { Field } from './ui/Field'
 import { TableWrap } from './ui/Table'
@@ -9,13 +9,37 @@ import { useHref } from './route'
 import { dealsOf } from './Deals'
 import { MarketFeed } from './MarketFeed'
 import { PriceChart } from './ui/PriceChart'
-import { api, fmt, postJson, type ModelDoc, type Parsed, type PriceSeries, type Projection } from './lib'
+import { niceTicks } from './Chart'
+import { useWidth } from './Ruler'
+import { api, fmt, money, postJson, rs, type Band, type Bands, type Delivery, type ModelDoc, type Multiple, type Parsed, type PriceSeries, type Projection } from './lib'
 
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
 const pc = (v: number | null | undefined) => fmt(v, 'pct')
 const n2 = (v: number | null | undefined) => (v == null ? '–' : v.toFixed(2))
+const xx = (v: number | null | undefined) => fmt(v, 'x')
+const pp = (v: number | null | undefined) => (v == null ? '–' : `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)} pp`)
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const when = (d: string) => `${+d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`
+const nth = (p: number) => {
+  const n = Math.round(p * 100)
+  return `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'}`
+}
 
-/** Diligence · Market risk: from daily prices fetched or uploaded; beta can feed the WACC. */
+// one answer per key for the session: leaving the page and coming back doesn't ask Yahoo or NSE again (errors are retried)
+const memo = new Map<string, Promise<{ error: string | null }>>()
+function useCached<T extends { error: string | null }>(key: string | null, load: () => Promise<T>): T | null {
+  const [got, setGot] = useState<{ key: string; v: T } | null>(null)
+  useEffect(() => {
+    if (!key) return
+    let live = true
+    if (!memo.has(key)) memo.set(key, load().catch(e => ({ error: (e as Error).message })))
+    memo.get(key)!.then(v => { if (v.error) memo.delete(key); if (live) setGot({ key, v: v as T }) })
+    return () => { live = false }
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  return got && got.key === key ? got.v : null
+}
+
+/** Diligence · Price & market risk: from daily prices fetched or uploaded; bands, returns and delivery from /api/market/bands and /delivery; beta can feed the WACC. */
 export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; doc: ModelDoc; setDoc: SetDoc; projection: Projection | null }) {
   const href = useHref()
   const d = dealsOf(doc)
@@ -35,13 +59,21 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
   }
   const v = projection?.valuation
   const ok = out && !out.error ? out : null
+  const co = doc.company, sym = d.market.symbol ?? null
+  const bandsKey = d.prices ? [sym ?? `csv ${d.prices.dates.at(-1)} ${d.prices.close.length}`, co.dates.at(-1), co.hist.length, co.hist.at(-1)?.pat, doc.valuation.shares].join('|') : null
+  const b = useCached<Bands>(bandsKey, () => api<Bands>('/api/market/bands', postJson({ company: co, symbol: sym, prices: sym ? null : d.prices, shares: doc.valuation.shares })))
+  // NSE's symbol: the Yahoo ticker's (TCS.NS), else the exchange the company was added from
+  const src = co.source, nseSym = sym?.endsWith('.NS') ? sym.slice(0, -3) : !sym && src?.exchange === 'NSE' ? src.symbol : null
+  const dl = useCached<Delivery>(nseSym ? `delivery ${nseSym}` : null, () => api<Delivery>('/api/market/delivery', postJson({ symbol: nseSym })))
+  const pe = b?.multiples?.pe
   return <>
     <PageHead page="market"
-      purpose={<>How {parsed.company.name}’s share price has behaved: <T k="volatility">volatility</T>, <T k="beta">beta</T> against the Nifty, <T k="drawdown">drawdowns</T>,{' '}
-        risk-adjusted return and one-day <T k="var" />. The beta can replace the one in the WACC.</>}
+      purpose={<>How {parsed.company.name}’s share price has behaved and how it is valued against its own history: returns against the Nifty, the 52-week range,{' '}
+        delivery, <T k="pe" />, <T k="pb" /> and <T k="ev_ebitda" /> bands, <T k="volatility">volatility</T>, <T k="beta">beta</T>, <T k="drawdown">drawdowns</T> and one-day <T k="var" />. The beta can replace the one in the WACC.</>}
       loading={!!d.prices && !out}
       answer={!d.prices ? <>No prices yet. Fetch them from Yahoo Finance, or upload a CSV.</> : out?.error ? <>{out.error}</>
-        : ok && <>{ok.days} days to {ok.to}: volatility {pc(ok.vol)} a year{ok.beta != null && <>, beta {n2(ok.beta)}</>}, worst fall {pc(ok.max_drawdown)}.</>} />
+        : ok && <>{ok.days} days to {ok.to}: volatility {pc(ok.vol)} a year{ok.beta != null && <>, beta {n2(ok.beta)}</>}, worst fall {pc(ok.max_drawdown)}.
+          {pe?.current != null && pe.percentile != null && b?.from && <> P/E {xx(pe.current)} on {pe.years.at(-1)} EPS, the {nth(pe.percentile)} percentile of its history since {b.from.slice(0, 4)} (median {xx(pe.median)}).</>}</>} />
     <div className="wb in-cells">
       <aside className="card wb-in" aria-labelledby="rk-in-h">
         <h2 id="rk-in-h">Prices</h2>
@@ -81,6 +113,8 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
             <PriceChart prices={d.prices} marks={v ? [{ name: 'Bear', at: v.scenarios.bear.per_share }, { name: 'Base', at: v.scenarios.base.per_share, base: true },
               { name: 'Bull', at: v.scenarios.bull.per_share }] : []} />
           </section>
+          <PriceSections b={b} dl={dl} nseSym={nseSym} />
+          <BandsSection b={b} lender={parsed.kind === 'lender'} />
           <section className="blk" aria-labelledby="rk-s-h">
             <h2 id="rk-s-h">Return and risk</h2>
             <TableWrap className="narrow" label="Return and risk" units={`${ok.from} to ${ok.to}, ${ok.days} days`}>
@@ -126,6 +160,12 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
             })()}
           </section>}
           <More title="Method">
+            <p className="small">Valuation bands: each trading day’s close against the trailing reported year: P/E = price ÷ EPS (net profit ÷ shares),
+              P/B = price ÷ book value per share (share capital + reserves), EV/EBITDA = (market cap + borrowings incl. leases − cash − investments) ÷ EBITDA.
+              A year’s figures apply from {b?.lag ?? 60} days after its year end (SEBI’s deadline for annual results), so no day uses results not yet published.
+              Shares are the export’s adjusted count for that year, else today’s, to match prices adjusted for splits and bonuses (not dividends).
+              Statistics are over every day with a positive multiple (a loss year has no P/E); band levels are round multiples inside the 5th–95th percentile.
+              Returns are price returns from the last close on or before the same day 1 to 60 months back; the Nifty 50 is a price index too.</p>
             <p className="small">Simple daily returns on consecutive closes; a year is 252 trading days. Historical VaR is the 5th (or 1st) percentile day;
               normal VaR assumes normally distributed returns. Beta is the slope against the Nifty’s daily returns, unlevered and relevered with Hamada at the tax rate.</p>
           </More>
@@ -134,4 +174,123 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
     </div>
     <Next lead="Portfolio value at risk combines the holdings’ prices."><a className="btn" href="/portfolio">Portfolio</a> <a className="btn" href={href('valuation')}>DCF valuation</a></Next>
   </>
+}
+
+/** Returns against the Nifty 50 over 1M to 5Y, the 52-week range on closing prices, and NSE's delivery position today. */
+function PriceSections({ b, dl, nseSym }: { b: Bands | null; dl: Delivery | null; nseSym: string | null }) {
+  const hl = b?.high_low
+  return <section className="blk" aria-labelledby="rk-r-h">
+    <h2 id="rk-r-h">Returns against the Nifty 50</h2>
+    {!b ? <p className="small muted">Reading ten years of prices…</p> : b.error ? <Notice kind="warn">{b.error}</Notice> : <div className="rk-two">
+      <div><TableWrap className="narrow" label="Price returns against the Nifty 50" units={`price returns to ${b.to}`}>
+        <table className="deal-table">
+          <thead><tr><th scope="col">Period</th><th scope="col">Stock</th><th scope="col">Nifty 50</th><th scope="col">Relative</th></tr></thead>
+          <tbody>{b.returns!.map(r => <tr key={r.period}>
+            <th scope="row" title={r.from ? `From the close of ${when(r.from)}` : 'Longer than the price history'}>{r.period}</th>
+            <td>{pc(r.stock)}{r.stock_cagr != null && <span className="small muted"> ({pc(r.stock_cagr)} a yr)</span>}</td>
+            <td>{pc(r.nifty)}{r.nifty_cagr != null && <span className="small muted"> ({pc(r.nifty_cagr)} a yr)</span>}</td>
+            <td>{pp(r.relative)}</td></tr>)}</tbody>
+        </table>
+      </TableWrap></div>
+      <div><TableWrap className="narrow" label="52-week range and delivery" units="closing prices">
+        <table className="deal-table kv"><tbody>
+          {hl && <>
+            <tr><th scope="row">52-week high ({when(hl.high_on)})</th><td>Rs {rs(hl.high)} <span className="small muted">{pc(hl.from_high)} from it</span></td></tr>
+            <tr><th scope="row">52-week low ({when(hl.low_on)})</th><td>Rs {rs(hl.low)} <span className="small muted">+{pc(hl.from_low)} above it</span></td></tr>
+            <tr><th scope="row">Last close ({when(hl.on)})</th><td>Rs {rs(hl.price)}</td></tr>
+          </>}
+          {nseSym && (dl && !dl.error && dl.quantity != null ? <>
+            <tr><th scope="row">Delivery quantity <span className="small muted">{dl.source ?? 'NSE'}, {dl.as_of ?? 'today'}</span></th><td>{money(dl.quantity)}{dl.traded != null && <span className="small muted"> of {money(dl.traded)} traded</span>}</td></tr>
+            <tr><th scope="row">Delivery % of traded quantity</th><td>{pc(dl.pct)}</td></tr>
+          </> : <tr><th scope="row">Delivery (NSE)</th><td className="small muted">{!dl ? 'Asking NSE…' : dl.note
+            ? <>{dl.note} {dl.link && <a href={dl.link} target="_blank" rel="noreferrer">{nseSym} on NSE</a>}</> : dl.error}</td></tr>)}
+        </tbody></table>
+      </TableWrap></div>
+    </div>}
+    {nseSym && <p className="small muted">Delivery: shares marked for delivery against all shares traded, from NSE for {nseSym}: its quote during the day (refreshed at most every 15 minutes),
+      else its published end-of-day bhavcopy. A high share delivered means buyers taking the shares rather than trading within the day.</p>}
+  </section>
+}
+
+/** P/E, P/B and EV/EBITDA against their own history (bands.py): all three summarised, then the chosen one's multiple with
+ * its median and average ± 1 SD, and the share price against constant-multiple lines. */
+function BandsSection({ b, lender }: { b: Bands | null; lender: boolean }) {
+  const [pick, setPick] = useState<Multiple>('pe')
+  const keys = (['pe', 'pb', 'ev_ebitda'] as Multiple[]).filter(k => b?.multiples?.[k])
+  if (!b || b.error || !keys.length) return null
+  const k = keys.includes(pick) ? pick : keys[0], m = b.multiples![k]!
+  const i0 = Math.max(0, m.values.findIndex(x => x != null))
+  const dates = b.dates!.slice(i0)
+  // the per-share figure in force on each chart date: the last year whose results were out by then
+  const steps = dates.map(d => m.steps.reduce<Band['steps'][number] | null>((s, x) => (x.from <= d ? x : s), null))
+  const line = (lv: number) => steps.map(s => { const p = s ? lv * s.a - s.b : null; return p != null && p > 0 ? p : null })
+  const sd = m.mean != null && m.sd != null ? [m.mean - m.sd, m.mean + m.sd] as [number, number] : null
+  return <section className="blk" aria-labelledby="rk-band-h">
+    <h2 id="rk-band-h">Valuation bands</h2>
+    <TableWrap label="Multiples against their own history" units={`on the trailing reported year, daily ${b.from} to ${b.to}`}>
+      <table className="deal-table">
+        <thead><tr><th scope="col">Multiple</th><th scope="col">Today</th><th scope="col">Percentile</th><th scope="col">Median</th>
+          <th scope="col">Average ± 1 SD</th><th scope="col">5th–95th percentile</th><th scope="col">Reported years used</th></tr></thead>
+        <tbody>{keys.map(x => { const r = b.multiples![x]!; return <tr key={x}>
+          <th scope="row"><T k={x} /></th><td><b>{xx(r.current)}</b></td><td>{r.percentile != null ? nth(r.percentile) : '–'}</td><td>{xx(r.median)}</td>
+          <td>{r.mean != null && r.sd != null ? `${xx(r.mean - r.sd)} – ${xx(r.mean + r.sd)}` : '–'}</td><td>{r.p5 != null ? `${xx(r.p5)} – ${xx(r.p95)}` : '–'}</td>
+          <td>{r.years.length ? `${r.years[0]}–${r.years.at(-1)}` : 'None: a loss, or no figure'}</td></tr> })}</tbody>
+      </table>
+    </TableWrap>
+    {lender && <p className="small muted">A bank or NBFC: P/E and P/B only (EBITDA and EV don’t describe a lender).</p>}
+    <div className="pchart-top">
+      <div className="chips" role="group" aria-label="Multiple">
+        {keys.map(x => <button key={x} type="button" className="chip-b" aria-pressed={x === k} onClick={() => setPick(x)}>{b.multiples![x]!.name}</button>)}
+      </div>
+    </div>
+    {m.median == null || !sd ? <p className="small muted">{m.name}: too few days with a positive multiple to set today’s against its history.</p> : <>
+      <h3 className="rk-h3">{m.name} over time: median {xx(m.median)}, average ± 1 SD {xx(sd[0])} to {xx(sd[1])}, today {xx(m.current)}</h3>
+      <LineChart dates={dates} label={`${m.name} with its median and average ± 1 standard deviation`} fmtY={xx} band={sd}
+        lines={[{ key: 'm', cls: 'mx', values: m.values.slice(i0), main: true }, { key: 'med', cls: 'med', values: dates.map(() => m.median), tag: 'Median' }]} />
+      <h3 className="rk-h3">Share price against constant {m.name}{m.levels.length ? `: ${m.levels.map(xx).join(', ')}` : ''}</h3>
+      <LineChart dates={dates} label={`Share price against constant ${m.name} lines`} fmtY={v => `Rs ${rs(v)}`}
+        lines={[{ key: 'px', cls: 'px', values: b.close!.slice(i0), main: true }, ...m.levels.map(lv => ({ key: `l${lv}`, cls: 'lvl', values: line(lv), tag: xx(lv) }))]} />
+    </>}
+    <p className="small muted">{m.per} per share in force{k === 'ev_ebitda' ? ' (and net debt per share)' : ''}, each from {b.lag} days after its year end:{' '}
+      {m.steps.map(s => `${s.year} Rs ${rs(s.a)}${k === 'ev_ebitda' ? ` (net debt Rs ${rs(s.b)})` : ''} from ${when(s.from)}`).join(' · ')}. Prices: {b.source}.</p>
+  </section>
+}
+
+interface Line { key: string; cls: string; values: (number | null)[]; main?: boolean; tag?: string }
+const CH = 240, CL = 8, CR = 52, CT = 14, CB = 22
+
+/** Weekly lines on shared dates, an optional shaded band, a tag at each tagged line's right end, and a hover readout. */
+function LineChart({ dates, lines, band, fmtY, label }: { dates: string[]; lines: Line[]; band?: [number, number]; fmtY: (v: number) => string; label: string }) {
+  const [box, w] = useWidth<HTMLDivElement>(640)
+  const [hover, setHover] = useState<number | null>(null)
+  const n = dates.length
+  const seen = [...lines.flatMap(l => l.values), ...(band ?? [])].filter((v): v is number => v != null && Number.isFinite(v))
+  const ticks = niceTicks(Math.min(...seen), Math.max(...seen)), lo = ticks[0], hi = ticks[ticks.length - 1]
+  const x = (i: number) => CL + (i / Math.max(1, n - 1)) * (w - CL - CR)
+  const y = (v: number) => CT + (1 - (v - lo) / (hi - lo || 1)) * (CH - CT - CB)
+  const path = (vs: (number | null)[]) => vs.map((v, i) => (v == null ? '' : `${i && vs[i - 1] != null ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join('')
+  const years = dates.map((d, i) => (i && d.slice(0, 4) !== dates[i - 1].slice(0, 4) ? [i, d.slice(0, 4)] as const : null)).filter(v => v != null)
+  const every = Math.ceil(years.length / Math.max(1, Math.floor((w - CL - CR) / 44)))
+  const main = lines.find(l => l.main)!
+  const last = (vs: (number | null)[]) => { for (let i = vs.length - 1; i >= 0; i--) if (vs[i] != null) return [i, vs[i]!] as const; return null }
+  const now = last(main.values)
+  return <div className="pchart bchart">
+    <div ref={box} className="pchart-box">
+      <svg width={w} height={CH} role="img" aria-label={`${label}, weekly ${when(dates[0])} to ${when(dates[n - 1])}: now ${now ? fmtY(now[1]) : '–'}`}
+        onPointerMove={e => { const r = e.currentTarget.getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - CL) / (w - CL - CR)) * (n - 1)); setHover(i >= 0 && i < n ? i : null) }}
+        onPointerLeave={() => setHover(null)}>
+        {band && <rect className="sd-band" x={CL} width={w - CL - CR} y={y(band[1])} height={Math.max(0, y(band[0]) - y(band[1]))} />}
+        {ticks.map(t => <g key={t}><line className="grid" x1={CL} x2={w - CR} y1={y(t)} y2={y(t)} /><text className="tx" x={CL} y={y(t) - 3}>{fmtY(t)}</text></g>)}
+        {years.map(([i, s], j) => (j % every ? null : <text key={i} className="tx" x={x(i)} y={CH - 6} textAnchor="middle">{s}</text>))}
+        {lines.map(l => <path key={l.key} className={l.cls} d={path(l.values)} />)}
+        {lines.filter(l => l.tag).map(l => { const e = last(l.values); return e && <text key={l.key} className="lvl-t" x={x(e[0]) + 4} y={y(e[1]) + 4}>{l.tag}</text> })}
+        {hover != null && main.values[hover] != null && <g className="hov">
+          <line x1={x(hover)} x2={x(hover)} y1={CT} y2={CH - CB} /><circle cx={x(hover)} cy={y(main.values[hover]!)} r="3.5" /></g>}
+      </svg>
+    </div>
+    <p className="small muted pchart-read" aria-hidden="true">{hover != null
+      ? <>Week to {when(dates[hover])}: {lines.filter(l => l.values[hover] != null).map((l, j) =>
+          <span key={l.key}>{j ? ' · ' : ''}{l.tag ? `${l.tag} ` : ''}<b className="num">{fmtY(l.values[hover]!)}</b></span>)}</>
+      : <>{when(dates[0])} to {when(dates[n - 1])}, weekly. Hover for a week’s values.</>}</p>
+  </div>
 }
