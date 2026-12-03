@@ -309,9 +309,10 @@ function BandsSection({ b, lender }: { b: Bands | null; lender: boolean }) {
 }
 
 export interface Line { key: string; cls: string; values: (number | null)[]; main?: boolean; tag?: string }
-const CH = 240, CL = 8, CR = 52, CT = 14, CB = 22
+const CH = 240, CR = 52, CT = 14, CB = 22
 
-/** Weekly (month-end, or year-end) lines on shared dates, an optional shaded band, a tag at each tagged line's right end, and a hover readout. */
+/** Weekly (month-end, or year-end) lines on shared dates, an optional shaded band, a tag at each tagged line's right end, and a hover readout.
+ * The y-axis labels sit in a left gutter sized to the longest one, so no line ever runs over them. */
 export function LineChart({ dates, lines, band, fmtY, label, step = 'week' }: { dates: string[]; lines: Line[]; band?: [number, number]; fmtY: (v: number) => string; label: string; step?: 'week' | 'month' | 'year' }) {
   const per = step === 'week' ? { every: 'weekly', one: 'Week to', hover: 'a week’s' } : step === 'year' ? { every: 'yearly', one: 'Year to', hover: 'a year’s' }
     : { every: 'month ends', one: 'Month end', hover: 'a month’s' }
@@ -320,21 +321,23 @@ export function LineChart({ dates, lines, band, fmtY, label, step = 'week' }: { 
   const n = dates.length
   const seen = [...lines.flatMap(l => l.values), ...(band ?? [])].filter((v): v is number => v != null && Number.isFinite(v))
   const ticks = niceTicks(Math.min(...seen), Math.max(...seen)), lo = ticks[0], hi = ticks[ticks.length - 1]
-  const x = (i: number) => CL + (i / Math.max(1, n - 1)) * (w - CL - CR)
+  // ponytail: label width guessed at 6.5px a character (11px tabular figures); measure with getBBox if a font ever runs wider
+  const CL = 10 + Math.ceil(Math.max(...ticks.map(t => fmtY(t).length)) * 6.5), R = lines.some(l => l.tag) ? CR : 12
+  const x = (i: number) => CL + (i / Math.max(1, n - 1)) * (w - CL - R)
   const y = (v: number) => CT + (1 - (v - lo) / (hi - lo || 1)) * (CH - CT - CB)
   const path = (vs: (number | null)[]) => vs.map((v, i) => (v == null ? '' : `${i && vs[i - 1] != null ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join('')
   const years = dates.map((d, i) => (i && d.slice(0, 4) !== dates[i - 1].slice(0, 4) ? [i, d.slice(0, 4)] as const : null)).filter(v => v != null)
-  const every = Math.ceil(years.length / Math.max(1, Math.floor((w - CL - CR) / 44)))
+  const every = Math.ceil(years.length / Math.max(1, Math.floor((w - CL - R) / 44)))
   const main = lines.find(l => l.main)!
   const last = (vs: (number | null)[]) => { for (let i = vs.length - 1; i >= 0; i--) if (vs[i] != null) return [i, vs[i]!] as const; return null }
   const now = last(main.values)
   return <div className="pchart bchart">
     <div ref={box} className="pchart-box">
       <svg width={w} height={CH} role="img" aria-label={`${label}, ${per.every} ${when(dates[0])} to ${when(dates[n - 1])}: now ${now ? fmtY(now[1]) : '–'}`}
-        onPointerMove={e => { const r = e.currentTarget.getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - CL) / (w - CL - CR)) * (n - 1)); setHover(i >= 0 && i < n ? i : null) }}
+        onPointerMove={e => { const r = e.currentTarget.getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - CL) / (w - CL - R)) * (n - 1)); setHover(i >= 0 && i < n ? i : null) }}
         onPointerLeave={() => setHover(null)}>
-        {band && <rect className="sd-band" x={CL} width={w - CL - CR} y={y(band[1])} height={Math.max(0, y(band[0]) - y(band[1]))} />}
-        {ticks.map(t => <g key={t}><line className="grid" x1={CL} x2={w - CR} y1={y(t)} y2={y(t)} /><text className="tx" x={CL} y={y(t) - 3}>{fmtY(t)}</text></g>)}
+        {band && <rect className="sd-band" x={CL} width={w - CL - R} y={y(band[1])} height={Math.max(0, y(band[0]) - y(band[1]))} />}
+        {ticks.map(t => <g key={t}><line className="grid" x1={CL} x2={w - R} y1={y(t)} y2={y(t)} /><text className="tx" x={CL - 6} y={y(t) + 4} textAnchor="end">{fmtY(t)}</text></g>)}
         {years.map(([i, s], j) => (j % every ? null : <text key={i} className="tx" x={x(i)} y={CH - 6} textAnchor="middle">{s}</text>))}
         {lines.map(l => <path key={l.key} className={l.cls} d={path(l.values)} />)}
         {lines.filter(l => l.tag).map(l => { const e = last(l.values); return e && <text key={l.key} className="lvl-t" x={x(e[0]) + 4} y={y(e[1]) + 4}>{l.tag}</text> })}
