@@ -168,7 +168,7 @@ function Charts({ cos, names, chart, setChart }: { cos: ModelSummary[]; names: s
       </div>
       {rev.years.length > 1 && has(rev.values)
         ? <div className="cmp-chart"><LineChart dates={dates(rev.years)} step="year" label={chart === 'abs' ? 'Revenue, Rs crore' : 'Revenue, each company’s first year = 100'}
-            fmtY={v => chart === 'abs' ? rs(v) : v.toFixed(0)} lines={lines(chart === 'abs' ? rev.values : rev.values.map(indexed), cos)} />{key}</div>
+            fmtY={v => v === 0 ? '0' : chart === 'abs' ? rs(v) : v.toFixed(0)} lines={lines(chart === 'abs' ? rev.values : rev.values.map(indexed), cos)} />{key}</div>
         : <p className="small muted">Not enough reported years to draw.</p>}
       <p className="small-note">Reported revenue (a lender’s total income). Sizes can differ a lot; “Growth, first year = 100” puts each company’s first year at 100 so the paths compare.</p>
     </section>

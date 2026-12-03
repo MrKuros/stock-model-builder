@@ -313,6 +313,17 @@ const CH = 240, CR = 52, CT = 14, CB = 22
 
 /** Weekly (month-end, or year-end) lines on shared dates, an optional shaded band, a tag at each tagged line's right end, and a hover readout.
  * The y-axis labels sit in a left gutter sized to the longest one, so no line ever runs over them. */
+/** Nice ticks whose labels all differ: a nearly flat line (margins 20.01%-20.04%) would otherwise print one label on
+ * every gridline, so the range widens around its middle until the formatter tells the ticks apart. */
+function labelled(lo: number, hi: number, fmtY: (v: number) => string) {
+  let ticks = niceTicks(lo, hi)
+  for (let i = 0; i < 12 && new Set(ticks.map(fmtY)).size < ticks.length; i++) {
+    const mid = (lo + hi) / 2, half = Math.max(hi - lo, Math.abs(mid) * 1e-3, 1e-9)
+    lo = mid - half; hi = mid + half; ticks = niceTicks(lo, hi)
+  }
+  return ticks
+}
+
 export function LineChart({ dates, lines, band, fmtY, label, step = 'week' }: { dates: string[]; lines: Line[]; band?: [number, number]; fmtY: (v: number) => string; label: string; step?: 'week' | 'month' | 'year' }) {
   const per = step === 'week' ? { every: 'weekly', one: 'Week to', hover: 'a week’s' } : step === 'year' ? { every: 'yearly', one: 'Year to', hover: 'a year’s' }
     : { every: 'month ends', one: 'Month end', hover: 'a month’s' }
@@ -320,7 +331,7 @@ export function LineChart({ dates, lines, band, fmtY, label, step = 'week' }: { 
   const [hover, setHover] = useState<number | null>(null)
   const n = dates.length
   const seen = [...lines.flatMap(l => l.values), ...(band ?? [])].filter((v): v is number => v != null && Number.isFinite(v))
-  const ticks = niceTicks(Math.min(...seen), Math.max(...seen)), lo = ticks[0], hi = ticks[ticks.length - 1]
+  const ticks = labelled(Math.min(...seen), Math.max(...seen), fmtY), lo = ticks[0], hi = ticks[ticks.length - 1]
   // ponytail: label width guessed at 6.5px a character (11px tabular figures); measure with getBBox if a font ever runs wider
   const CL = 10 + Math.ceil(Math.max(...ticks.map(t => fmtY(t).length)) * 6.5), R = lines.some(l => l.tag) ? CR : 12
   const x = (i: number) => CL + (i / Math.max(1, n - 1)) * (w - CL - R)
