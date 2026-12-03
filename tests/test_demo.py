@@ -282,6 +282,34 @@ class DemoTests(unittest.TestCase):
         export = self.client.post("/api/parse", files={"file": ("export.xlsx", source.getvalue())}).json()
         self.assertIsNone(export["import_map"])
 
+    def test_the_analyst_case_is_valued_and_can_become_a_case(self):
+        """An imported workbook's forecast years are valued beside the three cases; copied into a case as per-year
+        paths they project exactly; a path's years are checked against the limits; a forecast for years now
+        reported isn't valued."""
+        from tests.test_workbook import _book, separate
+        parsed = self.client.post("/api/parse", files={"file": ("Test Co model.xlsx", _book(separate()).getvalue())}).json()
+        self.assertEqual(parsed["company"]["analyst"]["dates"], ["2024-03-31T00:00:00", "2025-03-31T00:00:00"])
+        body = request_for(parsed)
+        body["valuation"] = {**body["valuation"], "price": 500, "shares": 2}
+        out = self.client.post("/api/project", json=body).json()
+        a = out["analyst"]
+        self.assertEqual((a["years"], a["error"]), (["FY2024E", "FY2025E"], None))
+        self.assertEqual([round(r["revenue"]) for r in a["rows"]], [1400, 1550])
+        self.assertGreater(a["per_share"], 0)
+        # "Use as base case": every driver as its per-year path
+        body["n"] = 2
+        body["scenarios"]["base"] = {k: {"start": v[0], "end": v[-1], "path": v} for k, v in a["drivers"].items()}
+        base = self.client.post("/api/project", json=body).json()
+        self.assertEqual([round(r["pat"], 6) for r in base["scenarios"]["base"]], [round(r["pat"], 6) for r in a["rows"]])
+        # the same years; the value moves a little, as the WACC's tax rate and cost of debt now come from this case
+        self.assertAlmostEqual(base["valuation"]["scenarios"]["base"]["per_share"] / a["per_share"], 1, delta=0.01)
+        bad = {**body, "scenarios": {**body["scenarios"], "base": {**body["scenarios"]["base"], "payout": {"start": 0.2, "end": 0.2, "path": [0.2, 1.4]}}}}
+        r = self.client.post("/api/project", json=bad)
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("forecast year 2", r.json()["detail"])
+        stale = {**request_for(parsed), "company": {**parsed["company"], "analyst": {"dates": ["2022-03-31T00:00:00"], "lines": [{"revenue": 1}]}}}
+        self.assertIn("now reported", self.client.post("/api/project", json=stale).json()["analyst"]["error"])
+
     def test_sparse_sheet_dimensions_and_invalid_model_inputs(self):
         source = io.BytesIO()
         fake_export(source)

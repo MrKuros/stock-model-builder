@@ -281,6 +281,26 @@ class Workbooks(unittest.TestCase):
         self.assertAlmostEqual(co["hist"][-1]["inventory"], 190)
         self.assertTrue(any(n.startswith("Inventories: the row chosen for it ('Stock of goods')") for n in model.data_checks(co)), model.data_checks(co))
 
+    def test_the_analysts_forecast_years_become_the_analyst_case(self):
+        """The E columns are kept as the analyst's forecast; as drivers, year by year, they give back the analyst's own
+        revenue, profit and net block; a value outside the limits falls back to the base case, and is said."""
+        co = read(separate())
+        a = co["analyst"]
+        self.assertEqual(model.labels(a["dates"]), ["FY2024", "FY2025"])
+        self.assertEqual((a["lines"][0]["revenue"], a["lines"][1]["pat"], a["lines"][0]["dividend"]), (1400, 281, 45))
+        base = model.expand({k: {"start": v} for k, v in model.default_assumptions(co["hist"]).items()}, 2)
+        case = model.analyst_case(co["hist"], a, base, {"payout": (0.0, 0.18, "a share of net profit")})
+        self.assertAlmostEqual(case["drivers"]["growth"][0], 1400 / 1250 - 1)
+        self.assertEqual((case["source"]["growth"], case["source"]["dpo"], case["source"]["payout"]), ("analyst", "base", "mixed"))
+        self.assertEqual([(k, t) for k, t, _ in case["dropped"]], [("payout", 0)])  # 45 / 246 = 18.3% is over an 18% limit; 50 / 281 = 17.8% is not
+        rows = model.project(co["hist"], case["drivers"], 2)
+        for r, x in zip(rows, a["lines"]):
+            for k in ("revenue", "pat", "net_block"):
+                self.assertAlmostEqual(r[k], x[k], places=6, msg=k)
+        self.assertNotIn("analyst", read(separate(years=["FY 20-21 A", "FY 21-22 A", "FY 22-23 A", "FY 23-24 A", "FY 24-25 A"])))
+        paths = model.expand({"growth": {"start": 0.1, "end": 0.3, "path": [0.1, 0.2, 0.3]}}, 5)["growth"]
+        self.assertEqual(paths, [0.1, 0.2, 0.3, 0.3, 0.3])  # a path wins over start/end; its last year holds
+
     def test_real_companies_in_every_layout(self):
         """Ten companies' real statements (tests/fixtures/statements.json) in each analyst layout of
         tests/workbook_layouts.py: every model line, every year, within 0.5%."""

@@ -1,4 +1,5 @@
 import { ExitCheck, ExitField, xm } from './Deals'
+import { AnalystPanel } from './AnalystCase'
 import type { ReactNode } from 'react'
 import { Field } from './ui/Field'
 import { TableWrap } from './ui/Table'
@@ -134,6 +135,8 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
             {drifted(doc.scenarios) && <p className="small muted">Bear and bull no longer sit at base ∓/±3 pp revenue growth and ∓/±1.5 pp EBITDA
               margin (a scenario was edited). <button type="button" className="link" onClick={() => copyBase(setDoc, doc.scenarios)}>Re-seed from base</button></p>}
           </section>}
+
+          <AnalystPanel parsed={parsed} doc={doc} setDoc={setDoc} projection={proj ? projection : null} />
 
           {valued && <section className="blk" id="sure" aria-labelledby="sure-h">
             <h2 id="sure-h"><T k="sens">Sensitivity</T></h2>

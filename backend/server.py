@@ -141,6 +141,19 @@ class Quarters(BaseModel):
         return self
 
 
+class AnalystForecast(BaseModel):
+    """An imported workbook's own forecast years (workbook._forecast): the Analyst case. Lines in Rs crore, a line the
+    workbook doesn't forecast absent."""
+    dates: list[datetime] = Field(min_length=1, max_length=model.ANALYST_MAX)
+    lines: list[dict[Literal[*workbook.FORECAST], FiniteFloat]]
+
+    @model_validator(mode="after")
+    def _one_per_year(self):
+        if len(self.lines) != len(self.dates) or any("revenue" not in r for r in self.lines):
+            raise ValueError("the analyst's forecast needs one set of lines, with revenue, per year")
+        return self
+
+
 class Company(BaseModel):
     name: str
     dates: list[datetime]
@@ -154,6 +167,7 @@ class Company(BaseModel):
     # "Excel export"}, missing, mismatches, notes, documents}; words and dates only, no number reads it. None = an upload
     source: dict | None = None
     kind: Literal["lender"] | None = None  # 6.1: a bank or NBFC (lender.py's lines and engine); None = everyone else
+    analyst: AnalystForecast | None = None  # an imported workbook's forecast years (the Analyst case); None = none
 
     @model_validator(mode="before")
     @classmethod
@@ -164,7 +178,7 @@ class Company(BaseModel):
     def _no_empty_pl(self, handler):
         """A company without P&L-only years saves exactly as before they were read."""
         d = handler(self)
-        for k in ("pl_only", "kind"):  # saved exactly as before 6.1 unless it is a lender
+        for k in ("pl_only", "kind", "analyst"):  # saved exactly as before unless it has them
             if d.get(k) is None:
                 d.pop(k, None)
         return d
@@ -185,6 +199,16 @@ class Company(BaseModel):
 class DriverPath(BaseModel):
     start: FiniteFloat
     end: FiniteFloat | None = None  # None = flat; else a straight fade from start to end over the projection
+    # one value per projected year (the Analyst case copied into a case); wins over start/end, which then hold its
+    # first and last values for every view that reads them; years beyond it keep its last value
+    path: list[FiniteFloat] | None = Field(None, min_length=1, max_length=model.ANALYST_MAX)
+
+    @model_serializer(mode="wrap")
+    def _no_empty_path(self, handler):
+        d = handler(self)
+        if d.get("path") is None:
+            d.pop("path", None)  # saved exactly as before per-year paths
+        return d
 
 
 Scenario = Literal["base", "bull", "bear"]
@@ -427,10 +451,11 @@ def _limit_error(s, a, lender_):
     labels = {k: label for k, label, _ in (lender.DRIVERS if lender_ else model.DRIVERS)}
     for k, (lo, hi, why) in (LENDER_LIMITS if lender_ else LIMITS).items():
         p = a.get(k)
-        for when, x in (("first forecast year", p and p.start), ("last forecast year", p and p.end)):
+        years = [(f"forecast year {t + 1}", x) for t, x in enumerate(p.path)] if p and p.path else []
+        for when, x in (("first forecast year", p and p.start), ("last forecast year", p and p.end), *years):
             if x is None or (lo is None or x >= lo) and (hi is None or x <= hi):
                 continue
-            where = f" in the {when}" if p.end is not None else ""
+            where = f" in the {when}" if p.end is not None or p.path else ""
             ok = (f"between {lo:.0%} and {hi:.0%}" if lo is not None and hi is not None
                   else f"of {lo:.0%} or more" if lo is not None else f"of {hi:.0%} or less")
             name = labels[k] if labels[k][:2].isupper() else labels[k][0].lower() + labels[k][1:]  # keep "EBITDA"
@@ -549,6 +574,37 @@ class ModelRequest(BaseModel):
                 raise HTTPException(422, f"Those {s} assumptions make the numbers too large to project. "
                                          "Try smaller values.")
         return co, sc, n, out
+
+    def analyst_case(self, co, sc):
+        """The Analyst case: an imported workbook's own forecast years as drivers (model.analyst_case), projected and
+        valued like the three cases (same WACC, discounted from the last reported year). None without one or for a
+        lender; {"error"} when its years are no longer ahead of the reported ones."""
+        a = co.get("analyst")
+        if self.lender or not a:
+            return None
+        last = co["dates"][-1]
+        when = lambda d: datetime.fromisoformat(d) if isinstance(d, str) else d  # noqa: E731
+        keep = [(when(d), r) for d, r in zip(a["dates"], a["lines"]) if when(d) > last]
+        labels = [model.fy(d, True) for d in (when(d) for d in a["dates"])]
+        if not keep or not 330 <= (keep[0][0] - last).days <= 400:
+            return {"error": f"The analyst's forecast ({labels[0]}–{labels[-1]}) is for years now reported, so it isn't valued.",
+                    "years": labels}
+        n = len(keep)
+        base = model.expand(sc["base"], n)
+        case = model.analyst_case(co["hist"], {"lines": [r for _, r in keep]}, base, LIMITS)
+        rows = model.project(co["hist"], case["drivers"], n)
+        if any(v is not None and not math.isfinite(v) for row in rows for v in row.values()):
+            return {"error": "The analyst's forecast makes the numbers too large to project.", "years": labels}
+        v = model.valuation({"analyst": rows}, co["hist"], self.valuation.model_dump(), base, co["market"])
+        x = v["scenarios"]["analyst"]
+        years = [model.fy(d, True) for d, _ in keep]
+        names = {k: label for k, label, _ in model.DRIVERS}
+        return {"years": years, "drivers": case["drivers"], "source": case["source"],
+                "dropped": [{"key": k, "label": names[k], "year": years[t], "value": val} for k, t, val in case["dropped"]],
+                "rows": [{k: r[k] for k in ("revenue", "ebitda", "pat", "fcff", "net_block", "cash")} for r in rows],
+                "theirs": [{k: r.get(k) for k in ("revenue", "pat")} for _, r in keep],
+                "per_share": x["per_share"], "upside": x["upside"], "ev": x["ev"], "equity": x["equity"],
+                "tv_share": x["tv_share"], "error": v["error"] or x["error"], "fix": x["fix"]}
 
     def peer_table(self, co, ntm=None):
         """The company against its saved peers (model.peer_table) at this model's price and share count; None
@@ -671,6 +727,13 @@ def _lender_payload(co, excluded=(), notes=None):
     }
 
 
+def _analyst_json(a):
+    """company["analyst"] with ISO dates (the shape AnalystForecast reads back); None when there's none."""
+    if not a:
+        return None
+    return {"dates": [d if isinstance(d, str) else d.isoformat() for d in a["dates"]], "lines": a["lines"]}
+
+
 def _company_payload(co, excluded=(), filings=(), notes=None):
     """What the dashboard derives from the company. Ratios, defaults and one-offs use the upgraded history (with the
     filings' payables, leases and cash-flow capex); "company" stays as parsed, for the document."""
@@ -684,7 +747,7 @@ def _company_payload(co, excluded=(), filings=(), notes=None):
         "company": {"name": co["name"], "dates": [d.isoformat() for d in co["dates"]], "hist": co["hist"],
                     "market": co.get("market") or Market().model_dump(),
                     "quarters": q and {"dates": [d.isoformat() for d in q["dates"]], "rows": q["rows"]},
-                    "source": co.get("source"), "pl_only": pl or None},
+                    "source": co.get("source"), "pl_only": pl or None, "analyst": _analyst_json(co.get("analyst"))},
         "ttm": model.ttm(q), "ttm_prev": model.ttm(q, 4),  # last four quarters, and the four before them
         "years": labels,
         "hist": up["hist"], "sources": up["sources"],
@@ -1963,10 +2026,12 @@ def _thesis_facts(doc: "ModelDoc"):
         c = cite(f"Behind the approved input {label[k]} ({p.get('reasoning', '')[:200]}):", p.get("source") or {}, p.get("report")) \
             if p.get("kind") == "assumption" and not p.get("from_history") else None
         show_k = (lambda x: f"{x:,.0f} days") if k in ("dso", "dio", "dpo") else model._cr if k == "debt_change" else _pc
-        path = show_k(a["start"]) + (f" fading to {show_k(a['end'])}" if a.get("end") is not None else "")
+        path = (", ".join(show_k(x) for x in a["path"]) + " year by year" if a.get("path") else
+                show_k(a["start"]) + (f" fading to {show_k(a['end'])}" if a.get("end") is not None else ""))
         rule = pid == "history" or p.get("from_history") or pid is None and k in dflt and abs(a["start"] - dflt[k]) < 1e-9 \
             and (a.get("end") is None if k not in fades else a.get("end") is not None and abs(a["end"] - fades[k]) < 1e-9)
-        why = f"drafted from a document and approved, see {c}" if c else "the rule default from history" if rule else "set by you"
+        why = (f"drafted from a document and approved, see {c}" if c else "the analyst's own forecast, from the imported workbook"
+               if pid == "analyst" else "the rule default from history" if rule else "set by you")
         if rule and not c:  # a flagged year inside the default's window: say it, and what leaving it out gives
             for o in oneoffs:
                 if o["metric"] == k and o["year"] in window and k in model.SKIP_ODD:  # the rule already leaves it out
@@ -2152,6 +2217,7 @@ def project(req: ModelRequest):
             "quality": None if req.lender else scores.analyse(co["hist"], model.labels(co["dates"]),
                                                               v["price"] * v["shares"] if v["price"] and v["shares"] else None, v["wacc"]),
             "tracking": tracking(req, co, v),
+            "analyst": req.analyst_case(co, sc),
             "quarter": None if req.lender else model.quarter_track(co, out["base"])}
 
 

@@ -131,6 +131,19 @@ def check_workbook_review(browser, url, temp):
     slug = browser.script("return location.pathname.split('/')[2]")
     doc = wait_for('workbook company saved', lambda: current(browser, slug))
     assert doc['company']['hist'][-1]['cash'] == 60, doc['company']['hist'][-1]['cash']
+    # the workbook's E columns: the Analyst case on Valuation, copied into the base case year by year on request
+    browser.navigate(f'{url}/c/{slug}/valuation')
+    wait_for('analyst case valued', lambda: browser.script("return document.querySelector('#analyst')?.innerText.includes('Use as the base case')"), seconds=60)
+    text = ' '.join(browser.script("return document.querySelector('#analyst').innerText").split())
+    assert 'FY2024E–FY2025E' in text and 'enter the share count' in text, text  # no shares in this workbook: no value per share yet
+    browser.script("document.querySelector('#analyst').scrollIntoView({block: 'start'})")
+    (artifacts / 'analyst-case.png').write_bytes(base64.b64decode(browser.command('GET', '/screenshot')))
+    browser.click_text('Use as the base case')
+    wait_for('analyst case in use', lambda: browser.script("return document.querySelector('#analyst').innerText.includes('In use as the base case')"))
+    saved = wait_for('base case saved year by year', lambda: (lambda d: d if d and d['scenarios']['base']['growth'].get('path') else None)(current(browser, slug)))
+    assert len(saved['scenarios']['base']['growth']['path']) == 2 and saved['assumption_sources']['base']['growth'] == 'analyst', saved['scenarios']['base']['growth']
+    browser.navigate(f'{url}/c/{slug}/forecast')
+    wait_for('forecast says where the driver came from', lambda: 'From the analyst’s forecast, year by year' in browser.script("return document.body.innerText"), seconds=30)
     browser.navigate(url + '/add')
     browser.keys('#upload input[type=file]', str(later))
     wait_for('saved choice applied', lambda: browser.script("return document.querySelector('.wb-review')?.innerText.includes('Your saved choices for this layout were applied')"), seconds=60)

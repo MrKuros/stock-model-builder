@@ -175,6 +175,8 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
   const srcWords = (k: string): ReactNode => {
     const s = srcOf(k), p = propOf(s), kind = kindOf(k)
     if (p) return <Src kind="you">Edited · from {docOf(p)} p. {p.source.page}</Src>
+    const yearly = valueOf(k).path
+    if (s === 'analyst' && yearly) return <Src kind="you">From the analyst’s forecast, year by year: {yearly.map(x => fmt(x, kind)).join(', ')}</Src>
     if (s === 'manual' || (s !== 'history' && isYou(k))) return <Src kind="you">Edited · default {path(seeded[active][k], kind, lender)}</Src>
     return <Src kind="rule">Default: {parsed.default_notes?.[k] ?? windowed(k === 'debt_change' ? 'zero' : k === 'growth' ? '3-yr CAGR' : lender && ['adv_assets', 'rwa_density'].includes(k) ? 'last year'
       : k === 'cet1_min' ? 'regulatory floor + cushion' : k === 'adv_growth' ? '3-yr median' : '3-yr history', parsed.years.length)}</Src>

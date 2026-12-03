@@ -522,7 +522,37 @@ def read(wb, name=None, today=None, overrides=None, saved=None):
               "this workbook, so the usual rules read it." for k in stale]
     imap = _import_map(picked, srcs, scales, dates, today, fp, fixes, overrides is None and bool(fix_lines or fix_scale),
                        stale, none, worked, div_src, series)
-    return _named(wb) or name or "Company", dates, rows, _market(blocks, dates), notes, imap
+    forecast = _forecast(pl_cols, series, dates, today, anywhere["dividend"], chosen)
+    return _named(wb) or name or "Company", dates, rows, _market(blocks, dates), notes, imap, forecast
+
+
+FORECAST = ("revenue", "cogs", "other_income", "dep", "interest", "pbt", "tax", "pat", "dividend", "share_cap", "reserves",
+            "borrowings", "net_block", "cwip", "investments", "receivables", "inventory", "cash", "total_assets", "cfo")
+
+
+def _forecast(pl_cols, series, dates, today, div_elsewhere, chosen):
+    """The analyst's forecast years: the P&L's columns marked as a forecast (or not yet ended) after the last reported
+    year, a year apart, with revenue. Each year's lines as read (in Rs crore), a line the workbook doesn't forecast
+    absent, never nil: {"dates": [...], "lines": [{key: value}]}; None without forecast years."""
+    out, last = [], dates[-1]
+    for d, f in sorted(pl_cols.values()):
+        if d <= last or not (f is True or d > today) or d not in series.get("revenue", {}):
+            continue
+        if not 330 <= (d - (out[-1][0] if out else last)).days <= 400 or len(out) == 15:
+            break  # a gap (a five-year-out terminal column) ends the explicit forecast
+        g = lambda k: series.get(k, {}).get(d)  # noqa: E731
+        r = {k: g(k) for k in FORECAST if g(k) is not None}
+        if "reserves" not in r and g("equity_total") is not None and "share_cap" in r:
+            r["reserves"] = g("equity_total") - r["share_cap"]
+        if "total_assets" not in r and g("total_liab") is not None:
+            r["total_assets"] = g("total_liab")
+        if "cogs" not in r and g("rm") is not None:
+            r["cogs"] = g("rm") - (g("inv_change") or 0.0)
+        div = r.get("dividend", None if chosen else div_elsewhere.get(d, g("dividend_paid")))
+        if div is not None:
+            r["dividend"] = abs(div)
+        out.append((d, r))
+    return {"dates": [d for d, _ in out], "lines": [r for _, r in out]} if out else None
 
 
 # The review's names for the lines (the model's own words elsewhere)

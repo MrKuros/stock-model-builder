@@ -185,11 +185,13 @@ def parse_export(file, name=None, overrides=None, saved=None):
     ws = wb["Data Sheet"] if "Data Sheet" in wb.sheetnames else _export_sheet(wb)
     if ws is None:
         from backend import workbook
-        name, dates, rows, market, notes, imap = workbook.read(wb, name, overrides=overrides, saved=saved)
+        name, dates, rows, market, notes, imap, forecast = workbook.read(wb, name, overrides=overrides, saved=saved)
         co = _company(name, dates, rows, market, None)
         if notes:
             co["import_notes"] = notes  # shown with the data checks when the workbook is imported
         co["import_map"] = imap
+        if forecast:  # the analyst's own forecast years: the Analyst case (analyst_case)
+            co["analyst"] = forecast
         return co
     name = next((r[1] for r in ws.iter_rows(max_row=5, values_only=True)
                  if isinstance(r[0], str) and r[0].strip().upper() == "COMPANY NAME"), None) or name or "Company"
@@ -1816,9 +1818,13 @@ def rule_checks(hist, labels, oneoffs, issues, notes=None, radar=None):
 
 def expand(assumptions, n):
     """{key: {"start", "end"}} -> {key: [n floats]}. end None = flat; otherwise a straight line from start
-    (first projected year) to end (last projected year). A bare float is treated as flat."""
+    (first projected year) to end (last projected year). A bare float is treated as flat. A "path" (one value per
+    year, the Analyst case) is taken as it is, its last value held for any years beyond it."""
     out = {}
     for k, v in assumptions.items():
+        if isinstance(v, dict) and v.get("path"):
+            out[k] = [v["path"][min(t, len(v["path"]) - 1)] for t in range(n)]
+            continue
         s, e = (v, None) if isinstance(v, (int, float)) else (v["start"], v.get("end"))
         # ponytail: with one projected year there is no path to walk, so start wins
         out[k] = [s if e is None or n < 2 else s + (e - s) * t / (n - 1) for t in range(n)]
@@ -2248,6 +2254,67 @@ def cagrs(hist, labels, years):
              "value": (hist[i]["revenue"] / hist[i - years]["revenue"]) ** (1 / years) - 1}
             for i in range(years, len(hist)) if hist[i]["revenue"] > 0 and hist[i - years]["revenue"] > 0
             and yr(labels[i]) - yr(labels[i - years]) == years]
+
+
+# ---------- the analyst's own forecast (an imported workbook's E columns) as a case ----------
+
+ANALYST_MAX = 15  # forecast years kept from a workbook, as many as the model projects
+
+
+def _ratio(a, b):
+    return a / b if a is not None and b not in (None, 0) and abs(b) > 1e-9 else None
+
+
+def analyst_case(hist, analyst, base, limits=None):
+    """The analyst's forecast years (company["analyst"]: {"dates", "lines": [{revenue, pbt, ...} per year]}) as this
+    model's drivers, year by year, defined as project() uses them. hist: the reported years; base: the base case's
+    per-year inputs (expand()) over the same years, for whatever the workbook doesn't forecast (no balance sheet
+    forecast, no payables). limits: {driver: (low, high, why)}; a value outside is replaced by the base case's.
+    -> {"drivers": {key: [per year]}, "source": {key: "analyst" | "base" | "mixed"}, "dropped": [(key, year, value)]}"""
+    rows, prev = analyst["lines"], hist[-1]
+    cogs_base = on_cogs(hist)
+    drivers, source, dropped = {}, {}, []
+    per = {k: [] for k, _, _ in DRIVERS}
+    for t, r in enumerate(rows):
+        p = prev if t == 0 else rows[t - 1]
+        g = lambda k, row=r: row.get(k)  # noqa: E731
+        rev = g("revenue")
+        pbt = g("pbt") if g("pbt") is not None else (None if g("pat") is None or g("tax") is None else g("pat") + g("tax"))
+        tax = g("tax") if g("tax") is not None else (None if pbt is None or g("pat") is None else pbt - g("pat"))
+        parts = (pbt, g("interest"), g("dep"), g("other_income"))
+        ebitda = None if None in parts else pbt + g("interest") + g("dep") - g("other_income")
+        debt_p = None if p.get("borrowings") is None else p["borrowings"] + (p.get("lease") or 0.0)
+        # capex as project() uses it: it moves the net block alone (CWIP is held), so the net block path is the analyst's
+        capex = None if None in (g("net_block"), p.get("net_block"), g("dep")) else g("net_block") - p["net_block"] + g("dep")
+        bs = [g(k) for k in ("total_assets", "net_block", "investments", "receivables", "inventory", "cash", "share_cap", "reserves", "borrowings")]
+        other_ca = (None if None in bs else
+                    g("total_assets") - g("net_block") - (g("cwip") or 0.0) - g("investments") - g("receivables") - g("inventory") - g("cash"))
+        other_liab = None if None in bs else g("total_assets") - g("share_cap") - g("reserves") - g("borrowings")
+        wc = g("cogs") if cogs_base else rev
+        v = {"growth": None if _ratio(rev, p.get("revenue")) is None else rev / p["revenue"] - 1,
+             "ebitda_margin": _ratio(ebitda, rev), "oi_pct": _ratio(g("other_income"), rev),
+             "dep_pct": _ratio(g("dep"), p.get("net_block")), "int_rate": _ratio(g("interest"), debt_p),
+             "tax_rate": _ratio(tax, pbt) if pbt and pbt > 0 else None,
+             "mi_pct": None if _ratio(g("pat"), None if pbt is None or tax is None else pbt - tax) is None else g("pat") / (pbt - tax) - 1,
+             "payout": _ratio(g("dividend"), g("pat")) if (g("pat") or 0) > 0 else None,
+             "capex_pct": _ratio(capex, rev), "dso": None if _ratio(g("receivables"), rev) is None else g("receivables") * 365 / rev,
+             "cogs_pct": _ratio(g("cogs"), rev), "dio": None if _ratio(g("inventory"), wc) is None else g("inventory") * 365 / wc,
+             "dpo": None,  # a workbook's trade payables aren't read: the base case's days
+             # other liabilities hold the payables in a workbook; split them out only while the base has none
+             "oca_pct": None if other_ca is None or other_ca < 0 else _ratio(other_ca, rev),
+             "ol_pct": None if other_liab is None or other_liab < 0 or base["dpo"][t] else _ratio(other_liab, rev),
+             "debt_change": None if None in (g("borrowings"), p.get("borrowings")) else g("borrowings") - p["borrowings"]}
+        for k in per:
+            x, lim = v.get(k), (limits or {}).get(k)
+            if x is not None and lim and ((lim[0] is not None and x < lim[0]) or (lim[1] is not None and x > lim[1])):
+                dropped.append((k, t, x))
+                x = None
+            per[k].append(x)
+    for k, xs in per.items():
+        drivers[k] = [base[k][t] if x is None else x for t, x in enumerate(xs)]
+        got = sum(x is not None for x in xs)
+        source[k] = "analyst" if got == len(xs) else "base" if not got else "mixed"
+    return {"drivers": drivers, "source": source, "dropped": dropped}
 
 
 def projected_dates(co, n):

@@ -7,7 +7,9 @@ export type LineKind = Kind | 'x' // 'x' = multiple, e.g. 2.4x
 export type LayoutLine = [label: string, key: string | null, kind: LineKind | 'chk' | 'head' | null]
 
 /** One assumption over the projection: end null = flat, else a straight line from start (first year) to end (last). */
-export interface Path { start: number; end: number | null }
+/** A driver over the forecast: start, fading to end (null = flat); a per-year path (the Analyst case copied into a
+ * case) wins, start/end holding its first and last values. Any edit gives a plain start/end again. */
+export interface Path { start: number; end: number | null; path?: number[] }
 export type Paths = Record<string, Path>
 export const flat = (start: number): Path => ({ start, end: null })
 export const flatAll = (d: Record<string, number>): Paths =>
@@ -75,7 +77,8 @@ export interface Source {
   restated?: { year: string; line: string; filed: number; restated: number; used: boolean }[]
 }
 export interface Company { name: string; dates: string[]; hist: Row[]; market?: Market; quarters?: Quarters | null; source?: Source | null; pl_only?: PlYear[] | null
-  kind?: 'lender' | null } // 6.1: a bank or NBFC (lender.py's lines); missing for everyone else
+  kind?: 'lender' | null // 6.1: a bank or NBFC (lender.py's lines); missing for everyone else
+  analyst?: { dates: string[]; lines: Record<string, number>[] } | null } // an imported workbook's own forecast years
 /** An older year whose filing has a P&L but no balance sheet (model.pl_only): Statements and the revenue track record only. */
 export type PlYear = Row & { year: string; end: string }
 /** Trailing twelve months (model.ttm): the four quarters ending `end`, each row summed (null if one is missing). */
@@ -435,6 +438,17 @@ export interface Projection {
   deals?: DealsOut | null // deals.analyse: comps, precedents, exit-multiple cross-check, football field; null for a lender
   quality?: QualityOut | null // scores.analyse: credit statistics, Altman Z, Piotroski F, DuPont, ROIC; null for a lender
   risk?: RiskOut | null // risk.stock from the prices stored with the model; null without prices
+  analyst?: AnalystCase | null // the imported workbook's forecast valued (server.analyst_case); null without one
+}
+/** The analyst's own forecast years (an imported workbook's E columns) as drivers, projected and valued like the
+ * cases at the same WACC. source: where each driver's years came from. error: no longer ahead of the reported years. */
+export interface AnalystCase {
+  years: string[]; error: string | null; fix?: string | null
+  drivers?: Record<string, number[]>; source?: Record<string, 'analyst' | 'base' | 'mixed'>
+  dropped?: { key: string; label: string; year: string; value: number }[]
+  rows?: { revenue: number; ebitda: number; pat: number; fcff: number; net_block: number; cash: number }[]
+  theirs?: { revenue: number | null; pat: number | null }[]
+  per_share?: number | null; upside?: number | null; ev?: number | null; equity?: number | null; tv_share?: number | null
 }
 
 /** Deal inputs saved with the model (server.Deals); amounts in Rs crore, stake and premium as fractions. */
