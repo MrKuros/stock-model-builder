@@ -167,7 +167,9 @@ class Endpoint(unittest.TestCase):
         """Where NSE's site data may be read: delivery from the quote, the same cached answer as the price."""
         self.check(server.app)
         quote = json.loads((FIX / "nse_quote_tcs.json").read_text())
-        with TestClient(server.app) as client, patch.object(server.sources.Client, "json", return_value=(quote, 0.0)) as get:
+        # the local app reads NSE's site (the hosted server, once imported, turns that off for this process)
+        with TestClient(server.app) as client, patch.object(server.sources, "SITE_API", True), \
+                patch.object(server.sources.Client, "json", return_value=(quote, 0.0)) as get:
             d = client.post("/api/market/delivery", json={"symbol": "TCS.NS"}).json()
             self.assertEqual((d["symbol"], d["pct"], d["source"], d["error"]), ("TCS", 0.5245, "NSE quote", None))
             self.assertIn("symbol=TCS", get.call_args.args[0])
