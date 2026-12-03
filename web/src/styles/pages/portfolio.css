@@ -78,8 +78,8 @@ td.pf-look a.warn { color: var(--flag); }
 .fund-t { min-width: 0; }
 #fund .table-wrap { width: fit-content; max-width: 100%; }
 .fund-t td { text-align: left; }
-.fund-t .cell-in { width: 14ch; }
-.fund-t .cell-in[type="date"] { width: 16ch; text-align: left; }
+.fund-t.deal-edit .cell-in:not(.wide) { width: 14ch; } /* beats deals.css' narrow .deal-edit cells */
+.fund-t.deal-edit .cell-in[type="date"]:not(.wide) { width: 16ch; text-align: left; }
 .fund-nav-h th { text-align: left; padding-top: 14px; }
 
 /* Fund holdings (Funds.tsx) */
