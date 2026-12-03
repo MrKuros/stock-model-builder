@@ -24,7 +24,12 @@ const FULL = new RegExp(HEADING, 'im')
 // The "Summary Financial Information" chapter near the front repeats them in short: used only when the full ones are missing.
 const SUMMARY = new RegExp(HEADING.replace(String.raw`^\s*`, String.raw`^\s*summary\s+of\s+`), 'im')
 
-const top = (page: string) => page.split('\n').slice(0, 12).join('\n')
+// A statement's heading sits under the company's name in its first lines; a note quoting a statement's name
+// ("Notes to the Restated ... Statements", then "Restated Consolidated Statement of Profit and Loss:") is not one.
+const top = (page: string) => {
+  const lines = page.split('\n').filter(l => l.trim()).slice(0, 6)
+  return lines.some(l => /^\s*(?:annexure\s+[ivxl\d]+\s*[-–:.]?\s*)?notes to\b/i.test(l)) ? '' : lines.join('\n')
+}
 const amount = (s: string) => Number(s.replace(/[,^*]/g, ''))
 
 /** 1-based pages of the restated statements: each headed page and the one after it (a statement running over).
@@ -52,10 +57,10 @@ export function offerFacts(pages: string[]): OfferFacts {
   const cap = pages.find(p => /^\s*CAPITAL STRUCTURE\s*$/m.test(p))?.replace(/[ \t]+/g, ' ') ?? ''
   // "B ISSUED, SUBSCRIBED AND PAID-UP SHARE CAPITAL BEFORE THE OFFER\n 150,116,700 Equity Shares of face value of ₹10 each"
   const shares = (when: string) => {
-    const m = cap.match(new RegExp(String.raw`PAID[- ]UP (?:EQUITY )?(?:SHARE )?CAPITAL ${when} THE (?:OFFER|ISSUE)[^\n]*\n\s*([\d,]+)\^?\*?\s+Equity Shares`, 'i'))
+    const m = cap.match(new RegExp(String.raw`PAID[- ]UP (?:EQUITY )?(?:SHARE )?CAPITAL ${when} THE (?:OFFER|ISSUE)[^\n]*\n(?:[^\n\d]*\n)?\s*([\d,]+)\^?\*?\s+Equity Shares`, 'i')) // "Equity Shares comprising:" may come first
     return m ? amount(m[1]) : null
   }
-  const face = cap.match(/Equity Shares of face value of\s*(?:₹|Rs\.?|INR)\s*(\d+(?:\.\d+)?)/i)
+  const face = cap.match(/Equity Shares of face value (?:of\s*)?(?:₹|Rs\.?|INR)\s*(\d+(?:\.\d+)?)/i)
   const fresh = cap.match(/Fresh Issue of[\s\S]{0,240}?aggregating (?:up )?to\s*(?:₹|Rs\.?|INR)\s*([\d,]+(?:\.\d+)?)\^?\s*(million|crores?|lakhs?|lacs?)/i)
   const scale = (u: string) => /^m/i.test(u) ? 1e6 : /^c/i.test(u) ? 1e7 : 1e5
   const p = price ? amount(price[1]) : null

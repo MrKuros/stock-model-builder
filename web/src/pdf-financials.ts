@@ -99,7 +99,7 @@ function statement(text: string): Section | null {
   // must never become a financial table. A date or unit may share the heading's line.
   const header = text.slice(0, 1400).replace(/[ \t]+/g, ' ')
   // An offer document's restated statements: "Annexure II : Restated Consolidated Statement of Profit and Loss".
-  const prefix = String.raw`^\s*(?:annexure\s+[ivxl\d]+\s*[-–:.]?\s*)?(?:summary of\s+)?(?:(?:consolidated|standalone|combined|separate|audited|unaudited|summari[sz]ed|restated)\s+)*`
+  const prefix = String.raw`^\s*(?:annexure\s+[ivxl\d]+\s*[-–:.]?\s*)?(?:summary of\s+)?(?:(?:consolidated|standalone|combined|separate|audited|unaudited|summari[sz]ed|summary|restated)\s+)*`
   const suffix = String.raw`(?:\s*\((?:continued|cont[’']?d)\.?\))?(?:\s+(?:(?:as (?:at|on|of)|for the|at|ended)\b|inr\b|rs\b|₹|\(|amounts? in\b|in (?:rs|inr|crores?|lakhs?|lacs|millions?|thousands?)\b|in ₹)[^\n]*|\s*\(.*|\s+[^\n]{0,12}\b(?:standalone|cons\w{2,6}dated)\b[^\n]*)?\s*$`
   const qualifiers = String.raw`(?:(?:standalone|consolidated|audited|unaudited)\s+)*`
   if (new RegExp(prefix + String.raw`(?:balance sheets?|statements? of financial position|statements? of ${qualifiers}assets\s*(?:and|&)\s*liabilities)` + suffix, 'im').test(header)) return 'bs'
@@ -487,6 +487,7 @@ export function draftFinancials(pages: string[], filename: string): FinancialDra
   const revenueParts: { p: Candidate; line: string; values: number[] }[] = []
   let cashFlowPBT: { p: Candidate; line: string; values: number[] } | undefined
   const unreadable = new Set<string>() // labels of rows whose amounts could not be placed
+  let convertible: { p: Candidate; line: string; values: number[] } | undefined
   const bareTotals: Partial<Record<'total_assets' | 'total_liab', { p: Candidate; line: string; values: number[] }>> = {}
   const TAX = /^(?:total )?(?:income )?tax(?:es)? expenses?(?: credit| benefit| income)?(?: net)?$|^provision for (?:income )?tax(?:ation)?$/
   for (const p of primary) {
@@ -530,7 +531,7 @@ export function draftFinancials(pages: string[], filename: string): FinancialDra
         else if (/^other income$/.test(l)) add('other_income', p, line, v.values)
         else if (/^depreciation(?: (?:and )?(?:depletion|amorti[sz]ation)(?: and impairment)?)?(?: expenses?)?$/.test(l)) add('dep', p, line, v.values)
         else if (/^(?:finance costs?|financial costs?|interest expenses?|interest and finance charges|interest expended|borrowing costs)$/.test(l)) add('interest', p, line, v.values)
-        else if (/^(?:net )?(?:profit|loss|income)(?: loss| profit)?(?: from (?:ordinary activities|continuing operations))? before (?:tax(?:es| expense)?|income tax)$/.test(l)) offer('pbt', 1, p, line, v.values)
+        else if (/^(?:net )?(?:profit|loss|income)(?: loss| profit)?(?: from (?:ordinary activities|continuing operations))? before (?:tax(?:es| expense)?|income tax)(?: from continuing operations)?$/.test(l)) offer('pbt', 1, p, line, v.values)
         else if (/^(?:profit|loss)(?: loss| profit)? before .*tax$/.test(l) && !/exceptional/.test(l)) offer('pbt', 2, p, line, v.values)
         else if (/^(?:profit|loss)(?: loss| profit)? before exceptional.*tax$/.test(l)) offer('pbt', 3, p, line, v.values)
         else if (TAX.test(l)) offer('tax', /^total/.test(l) ? 1 : 2, p, line, v.values)
@@ -542,6 +543,8 @@ export function draftFinancials(pages: string[], filename: string): FinancialDra
       } else if (p.section === 'bs') {
         if (/^(?:equity share capital|share capital|paid up equity share capital|capital)$/.test(l)) add('share_cap', p, line, v.values)
         else if (/^other equity$|^reserves(?: (?:and )?surplus)?$/.test(l)) add('reserves', p, line, v.values)
+        // Before listing, preference shares that must convert into equity shares sit in equity on their own line.
+        else if (/^instruments entirely equity in nature$/.test(l)) convertible ??= { p, line, values: v.values }
         else if (/^(?:borrowings(?: other than debt securities)?|debt securities|deposits|subordinated (?:liabilities|debts?)|lease liabilit(?:y|ies)|deferred payment liabilities)(?: non current| current)?$/.test(l) && (lender || side !== 'total_assets' || !/^deposits/.test(l))) add('borrowings', p, line, v.values, true)
         else if (/^(?:property plant and equipment|right of use assets?|spectrum|other intangible assets|intangible assets|goodwill|fixed assets)$/.test(l)) add('net_block', p, line, v.values, true)
         else if (/^(?:capital work in progress|spectrum under development|other intangible assets under development|intangible assets under development)$/.test(l)) add('cwip', p, line, v.values, true)
@@ -571,6 +574,10 @@ export function draftFinancials(pages: string[], filename: string): FinancialDra
     if (!draft.evidence[key] || !draft.evidence[key].some(e => unreadable.has(values(e.quote, 1)?.label ?? ''))) continue
     draft.rows.forEach(r => { r[key] = null })
     delete draft.evidence[key]
+  }
+  if (convertible && draft.evidence.reserves) {
+    add('reserves', convertible.p, convertible.line, convertible.values, true)
+    draft.warnings.push('Other equity includes instruments entirely equity in nature (preference shares that convert into equity shares at listing). Review the source rows.')
   }
   // A bare "Total" stands in for a side's grand total only when no labelled one was printed.
   for (const [key, total] of Object.entries(bareTotals)) if (total && !draft.evidence[key]) add(key, total.p, total.line, total.values)

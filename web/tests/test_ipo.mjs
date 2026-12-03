@@ -1,6 +1,6 @@
 // Offer documents (RHP, prospectus): the restated-statement finder, the issue facts and the statement reader on the
-// restated columns (a part-year stub, then three financial years). Fixtures: trimmed pdftotext text of three real
-// offer documents filed with SEBI (tests/fixtures/ipo), three companies, two layouts of column dates.
+// restated columns (a part-year stub, then three financial years). Fixtures: trimmed pdftotext text of four real
+// offer documents filed with SEBI (tests/fixtures/ipo), four companies, two layouts of column dates.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -65,6 +65,20 @@ try {
   assert.deepEqual(b.rows.map(r => r.revenue), [29635.83, 32843.59, 34942.83])
   assert.deepEqual(b.rows.map(r => r.pat), [752.2, 2113.6, 2700.94])
   assert.deepEqual(b.rows.map(r => r.tax), [217.13, 713.45, 897.61])
+
+  // Zetwerk: a prospectus; "Restated Consolidated Summary Statement of ..." under "Annexure I -", two stubs, a loss
+  // "before tax from continuing operations", preference shares that convert at listing in equity, "Equity Shares comprising:"
+  const zet = doc('zetwerk'), zf = offerFacts(zet)
+  assert.equal(zf.kind, 'Prospectus'); assert.equal(zf.price, 151)
+  assert.equal(zf.sharesBefore, 1506772659); assert.equal(zf.sharesAfter, 1694254778)
+  const z = read(zet)
+  assert.deepEqual(z.dates, ['2024-03-31', '2025-03-31', '2026-03-31'])
+  assert.deepEqual(z.rows.map(r => r.revenue), [123643.72, 113318.56, 159133.23])
+  assert.deepEqual(z.rows.map(r => r.pbt), [-7984.05, -2045.51, -9164.43])
+  near(z.rows[2].reserves, 46584.75 - 159.61) // other equity + instruments entirely equity in nature
+  assert.ok(z.warnings.some(w => /discontinued operations/.test(w)), 'the loss for the year includes discontinued operations: flagged')
+  // A notes page quoting a statement's name is not a statement
+  assert.deepEqual(restatedPages(['Zetwerk Limited\nAnnexure VI - Notes to the Restated Consolidated Summary Statements\n46 Taxes\nRestated Consolidated Summary Statement of Profit and Loss:']), [])
 
   // Only the summary chapter: used. No restated statements at all (an annual report): nothing.
   const summary = ['RED HERRING PROSPECTUS', 'SUMMARY OF RESTATED CONSOLIDATED STATEMENT OF PROFIT AND LOSS\n(₹ in million)\nRevenue from operations   10   20   30']
