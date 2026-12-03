@@ -7,6 +7,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
+from tests.office import soffice
 import openpyxl
 from fastapi.testclient import TestClient
 
@@ -34,7 +35,7 @@ class Parity(unittest.TestCase):
             src = Path(t) / "in" / "m.xlsx"
             src.parent.mkdir()
             src.write_bytes(x.content)
-            subprocess.run(["soffice", "--headless", "--convert-to", "xlsx", "--outdir", t, str(src)], check=True, capture_output=True, timeout=180)
+            subprocess.run(soffice("--headless", "--convert-to", "xlsx", "--outdir", t, str(src)), check=True, capture_output=True, timeout=180)
             wb = openpyxl.load_workbook(Path(t) / "m.xlsx", data_only=True)
         by_label = lambda ws: {ws.cell(r, 1).value: r for r in range(1, ws.max_row + 1)}  # noqa: E731
         m, ws = d["deals"]["merger"], wb["Merger"]
@@ -93,7 +94,7 @@ class Parity(unittest.TestCase):
             src = Path(t) / "in" / "m.xlsx"
             src.parent.mkdir()
             src.write_bytes(x.content)
-            subprocess.run(["soffice", "--headless", "--convert-to", "xlsx", "--outdir", t, str(src)], check=True, capture_output=True, timeout=180)
+            subprocess.run(soffice("--headless", "--convert-to", "xlsx", "--outdir", t, str(src)), check=True, capture_output=True, timeout=180)
             wb = openpyxl.load_workbook(Path(t) / "m.xlsx", data_only=True)
         by_label = lambda ws: {ws.cell(r, 1).value: r for r in range(1, ws.max_row + 1)}  # noqa: E731
         ws = wb["Sum of the parts"]

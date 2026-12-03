@@ -3926,9 +3926,18 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")  # the install m
 # ---------- today in your companies: the exchanges' published feeds and files (backend/feeds.py) ----------
 
 class Covered(BaseModel):
-    symbol: Annotated[str, Field(pattern=r"^[A-Z0-9&-]{1,20}$")] | None = None
+    """A company covered: NSE symbol and BSE scrip code when known (an upload has neither: blank or None), and name."""
+    symbol: str | None = Field(None, max_length=40)
     name: str = Field("", max_length=200)
-    code: Annotated[str, Field(pattern=r"^\d{6}$")] | None = None  # BSE scrip code
+    code: str | None = Field(None, max_length=20)  # BSE scrip code
+
+    @model_validator(mode="after")
+    def _clean(self):
+        """Only a real symbol or scrip code is used to match; anything else matches by name."""
+        s = (self.symbol or "").strip().upper()
+        self.symbol = s if re.fullmatch(r"[A-Z0-9&-]{1,20}", s) else None
+        self.code = self.code.strip() if self.code and re.fullmatch(r"\d{6}", self.code.strip()) else None
+        return self
 
 
 class TodayRequest(BaseModel):

@@ -14,7 +14,7 @@ const day = (iso: string | null) => iso ? new Date(iso).toLocaleDateString('en-I
  * cover, and SEBI's and RBI's latest press releases. Read from what the exchanges and regulators publish as feeds
  * and files (backend/feeds.py), each item linked to its original; nothing is kept. */
 export function TodayPanel({ models }: { models: ModelSummary[] }) {
-  const companies = models.map(m => ({ symbol: m.symbol ?? null, name: m.company }))
+  const companies = models.map(m => ({ symbol: m.symbol || null, name: m.company }))
   const key = companies.map(c => c.symbol ?? c.name).sort().join('|')
   const [t, setT] = useState<Today | null>(null)
   const [busy, setBusy] = useState(false)

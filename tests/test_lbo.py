@@ -1,6 +1,7 @@
 """LBO (lbo.py): hand-calculated cases. Run: .venv/bin/python -m tests.test_lbo"""
 import unittest
 
+from tests.office import soffice
 from backend import lbo
 
 FLAT = [{"ebitda": 100.0, "dep": 10.0, "capex": 10.0, "dnwc": 0.0, "tax_rate": 0.25}] * 5
@@ -102,7 +103,7 @@ class ExcelParity(unittest.TestCase):
             src = Path(t) / "in" / "l.xlsx"
             src.parent.mkdir()
             wb.save(src)
-            subprocess.run(["soffice", "--headless", "--convert-to", "xlsx", "--outdir", t, str(src)], check=True, capture_output=True, timeout=120)
+            subprocess.run(soffice("--headless", "--convert-to", "xlsx", "--outdir", t, str(src)), check=True, capture_output=True, timeout=120)
             ws = openpyxl.load_workbook(Path(t) / "l.xlsx", data_only=True)["LBO"]
         got = {ws.cell(i, 1).value: [ws.cell(i, j).value for j in range(2, 7)] for i in range(1, ws.max_row + 1)}
         for label, key in (("Total debt", "debt"), ("Cash", "cash"), ("Revolver: closing", "revolver"), ("Tax", "tax"), ("Cash for debt service", "cfads")):

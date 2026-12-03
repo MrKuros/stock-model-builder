@@ -4,6 +4,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 
+from tests.office import soffice
 from backend import deals
 from backend import demo_server
 from backend import model
@@ -184,7 +185,7 @@ class ExcelParity(unittest.TestCase):
             src = Path(t) / "in" / "m.xlsx"
             src.parent.mkdir()
             src.write_bytes(x.content)
-            subprocess.run(["soffice", "--headless", "--convert-to", "xlsx", "--outdir", t, str(src)], check=True, capture_output=True, timeout=120)
+            subprocess.run(soffice("--headless", "--convert-to", "xlsx", "--outdir", t, str(src)), check=True, capture_output=True, timeout=120)
             wb = openpyxl.load_workbook(Path(t) / "m.xlsx", data_only=True)
         self.assertIn("Football field", wb.sheetnames)
         ps = wb["Precedents"]

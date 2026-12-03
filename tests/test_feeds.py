@@ -75,8 +75,14 @@ class Feeds(unittest.TestCase):
                 r = TestClient(app).post("/api/feeds/today", json=body)
                 self.assertEqual(r.status_code, 200, r.text)
                 self.assertTrue(r.json()["deals"] and r.json()["announcements"], app)
-        bad = TestClient(server.app).post("/api/feeds/today", json={"companies": [{"symbol": "../etc"}]})
-        self.assertEqual(bad.status_code, 422)
+        # an uploaded company has no symbol ("" or None) and a stray one is ignored: matched by name, never a 422
+        odd = {"companies": [{"symbol": "", "name": "Redtape Ltd"}, {"symbol": "../etc", "name": "x"}, {"symbol": None, "name": "y"}]}
+        with patch.object(server, "nse", return_value=Saved()), patch.object(server, "bse", return_value=Saved()), \
+                patch.object(server, "regulators", return_value=Saved()):
+            r = TestClient(server.app).post("/api/feeds/today", json=odd)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(any(a["company"] == "Redtape Limited" for a in r.json()["announcements"]))
+        self.assertEqual(TestClient(server.app).post("/api/feeds/today", json={"companies": [{"name": "x" * 500}]}).status_code, 422)
 
     def test_only_published_files_are_read(self):
         """Every source here is a published file or feed: the hosted site's rule allows all of them."""

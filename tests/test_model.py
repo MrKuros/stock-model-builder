@@ -17,6 +17,7 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from tests.office import soffice
 import openpyxl
 from pydantic import ValidationError
 
@@ -26,7 +27,7 @@ from backend.sample import _quarter_rows, fake_export  # noqa: F401  (other test
 
 def recalc(xlsx, outdir):
     """LibreOffice headless round-trip so formula cells get computed values."""
-    subprocess.run(["soffice", "--headless", "--convert-to", "xlsx", "--outdir", str(outdir), str(xlsx)],
+    subprocess.run(soffice("--headless", "--convert-to", "xlsx", "--outdir", str(outdir), str(xlsx)),
                    check=True, capture_output=True, timeout=120)
     wb = openpyxl.load_workbook(Path(outdir) / Path(xlsx).name, data_only=True)
     return wb["Assumptions"] if "Assumptions" in wb.sheetnames else wb["Model"]  # a lender's export keeps one Model sheet
