@@ -4308,6 +4308,24 @@ app.post("/api/company/segments")(company_segments)
 app.post("/api/company/segments/files")(company_segments_files)
 # ---- end Segments ----
 
+# ---- Credit ratings (Events & disclosures · Credit ratings; Risks): rating filings read by rules (ratings.py) ----
+from backend import ratings  # noqa: E402  kept with its endpoint
+
+
+class RatingsRequest(BaseModel):
+    symbol: str = Field(max_length=40)
+    name: str | None = Field(None, max_length=200)  # the company's name: the published feeds are matched by it
+
+
+def company_ratings(req: RatingsRequest):
+    """The company's credit-rating filings, each letter read by rules: the latest rating per agency and instrument, the
+    history, and the signals the Risks page shows. Sync, so FastAPI runs it in a thread (letters download and read)."""
+    return ratings.fetch(nse(), _sym(req.symbol), bse=bse(), name=req.name)
+
+
+app.post("/api/company/ratings")(company_ratings)
+# ---- end Credit ratings ----
+
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the install manifest
 

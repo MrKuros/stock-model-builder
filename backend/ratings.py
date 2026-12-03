@@ -312,6 +312,8 @@ def read_letter(pages, subject="", name=None):
         elif (g := generic.get((r["agency"], r["scale"], r["grade"]))):
             r = {**r, **{k: g[k] for k in ("previous", "outlook", "watch") if not r[k] and g[k]}}
             r["action"] = compare(r["grade"], r["previous"]) or r["action"] or g["action"]
+        if r["watch"] and r["action"] in (None, "revised"):
+            r = {**r, "action": "placed on watch"}
         out.append({**r, "rating": f"{'IND' if r['agency'] == 'India Ratings' else r['agency']} {r['grade']}"
                                    + (f"/{r['outlook']}" if r["outlook"] else "")})
     return sorted(out, key=lambda r: (r["agency"], r["scale"], r["instrument"]))

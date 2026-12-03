@@ -11,7 +11,7 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime
 
-from backend import sources
+from backend import ratings, sources
 
 NSE_ARCHIVE = "https://nsearchives.nseindia.in"
 NSE_RSS = NSE_ARCHIVE + "/content/RSS/Online_announcements.xml"
@@ -143,7 +143,10 @@ def today(nse, bse, reg, companies):
         if why:
             problems.append(why)
         news += got[:8]
+    for a in ann:  # a credit-rating filing is tagged and listed first: an upgrade or downgrade moves the debt's price
+        a["rating"] = ratings.is_rating(a["subject"], a["text"])
     ann.sort(key=lambda a: a["published"] or "", reverse=True)
+    ann.sort(key=lambda a: not a["rating"])
     news.sort(key=lambda a: a["published"] or "", reverse=True)
     return {"announcements": ann, "deals": sorted(big, key=lambda d: -d["value_cr"]), "regulators": news,
             "problems": list(dict.fromkeys(problems)),

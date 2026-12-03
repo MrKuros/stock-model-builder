@@ -678,6 +678,15 @@ def company_segments(req: server.SegmentsRequest, request: Request):
 
 app.post("/api/company/segments/files")(server.company_segments_files)  # the visitor's own files, never kept
 
+@app.post("/api/company/ratings")
+def company_ratings(req: server.RatingsRequest, request: Request):
+    """Credit ratings, a few loads per visitor. Here only the exchanges' published feeds are read (today's filings),
+    each linked; a letter is a published file on the exchange's archive, read when asked, never stored in bulk."""
+    server._sym(req.symbol)  # a bad symbol is refused before it counts against the limit
+    if not pdf_ai.allow("ratings:" + _client(request), limit=int(os.environ.get("RATINGS_LIMIT", "20"))):
+        raise HTTPException(429, "Too many rating lookups from this connection. Wait a few minutes and try again.")
+    return server.company_ratings(req)
+
 
 app.post("/api/peers/yahoo")(server.peers_yahoo)
 app.post("/api/merger/target/yahoo")(server.merger_target_yahoo)
