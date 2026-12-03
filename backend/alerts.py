@@ -261,7 +261,8 @@ def key_of(row):
 
 def from_rows(rows):
     """Library rows (server.list_models or the browser's own) -> facts: CMP, fair values, NSE's daily move, RSI, the
-    latest moving-average cross, how far results run, the red-flag count."""
+    latest moving-average cross, how far results run, the red-flag count, and the shareholding kept with the model
+    (promoter stake and pledge in the latest filing and the one before), so those alerts work from Coverage too."""
     out = {}
     for r in rows or []:
         k = key_of(r) if isinstance(r, dict) else None
@@ -274,6 +275,10 @@ def from_rows(rows):
             f.update(rsi=t.get("rsi"), cross=t.get("cross"))
         if e.get("date"):
             f["move"] = {"date": e["date"], "change": e.get("change_pct"), "close": e.get("close")}
+        h = r.get("holding") if isinstance(r.get("holding"), dict) else {}
+        if isinstance(h.get("latest"), dict):  # the shareholding kept with the model: the latest filing and the one before
+            f["holding"] = [{"date": q.get("date"), "promoter": q.get("promoter"), "pledge": {"pledged_pct_promoter": q.get("pledge")}}
+                            for q in (h["latest"], h.get("previous")) if isinstance(q, dict)]
         out[k] = {x: v for x, v in f.items() if v is not None}
     return out
 

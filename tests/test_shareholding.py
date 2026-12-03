@@ -284,5 +284,107 @@ class Hosted(unittest.TestCase):
         self.assertEqual(list(Path(self.temp.name).rglob("*")), [], "uploads are read in memory, never kept")
 
 
+class Library(unittest.TestCase):
+    """The snapshot the library keeps (shareholding.snapshot): kept in the company's model in place when the page reads
+    it, carried into later saves, refreshed by the scheduled checks at most once a quarter, and read by the alerts."""
+    def setUp(self):
+        local_mode(self)
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.patches = [patch.object(server, "MODELS", self.root), patch.object(sources.Client, "fetch", side_effect=REFUSED)]
+        for p in self.patches:
+            p.start()
+        self.client = TestClient(server.app)
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        server._clients.clear()
+        self.temp.cleanup()
+
+    def save(self, symbol="TCS"):
+        import copy  # noqa: PLC0415
+        from backend import model  # noqa: PLC0415
+        parsed = self.client.get("/api/sample").json()
+        base = {k: {"start": v, "end": None} for k, v in parsed["defaults"].items()}
+        company = {**copy.deepcopy(parsed["company"]), "name": f"Company {symbol}", "source": {"symbol": symbol, "exchange": "NSE", "basis": "consolidated"}}
+        doc = server.ModelDoc.model_validate({"version": 6, "company": company, "n": 5, "scenarios": {s: copy.deepcopy(base) for s in model.SCENARIOS}})
+        return doc, *server.save_model(doc, self.root)
+
+    def test_snapshot_on_three_companies(self):
+        files = lambda *ks: [(f"{k}.xml", (FIX / f"{k}.xml").read_bytes()) for k in ks]  # noqa: E731
+        s = sh.uploaded(files("tcs_2025_09", "tcs_2026_06", "tcs_2026_09"))["snapshot"]
+        self.assertEqual(s["latest"], {"date": "2026-09-30", "promoter": 71.77, "fpi": 9.01, "dii": 13.58, "mf": 5.65, "retail": 4.89, "pledge": 0.0},
+                         "DII = mutual funds + insurance + banks + other DIIs, as the page adds them")
+        self.assertEqual((s["previous"]["date"], s["year_ago"]["date"]), ("2026-06-30", "2025-09-30"))
+        self.assertEqual(s["change"], {"promoter": 0.0, "fpi": -1.32, "dii": 0.88, "mf": 0.06, "retail": 0.33, "pledge": 0.0})
+        g = sh.uploaded(files("gmr_2026_09"))["snapshot"]
+        self.assertEqual((g["latest"]["promoter"], g["latest"]["pledge"], g["change"]), (67.48, 16.47, None), "GMR pledged; no year-earlier file: no change")
+        v = sh.uploaded(files("vedl_2026_09"))["snapshot"]
+        self.assertEqual((v["latest"]["promoter"], v["latest"]["pledge"]), (54.72, 0.0), "Vedanta: encumbered, but none pledged")
+        self.assertIsNone(sh.snapshot("TCS", []))
+        with tempfile.TemporaryDirectory() as t:
+            d = sh.history(kept(Path(t)), "TCS")
+        self.assertEqual((d["snapshot"]["latest"]["fpi"], d["snapshot"]["source"]), (9.01, XBRL + FILES["tcs_2026_09"]), "links the filing it was read from")
+        nolist = sh.snapshot("X", [{"date": "2017-03-31", "promoter": 70.0, "read": False, "xbrl": None}])
+        self.assertEqual(nolist["latest"], {"date": "2017-03-31", "promoter": 70.0, "fpi": None, "dii": None, "mf": None, "retail": None, "pledge": None},
+                         "a quarter without XBRL: NSE's promoter % only, the rest unknown, never 0")
+
+    def test_kept_in_place_and_carried_into_saves(self):
+        doc, mid, at = self.save()
+        s = mid.split("/")[0]
+        with tempfile.TemporaryDirectory() as t:
+            snap = sh.history(kept(Path(t)), "TCS")["snapshot"]
+        r = self.client.post("/api/models/holding", json={"slug": s, "holding": snap})
+        self.assertEqual(r.json(), {"kept": True}, r.text)
+        saved = json.loads((self.root / f"{mid}.json").read_text())
+        self.assertEqual((saved["saved_at"], saved["holding"]["latest"]["promoter"]), (at, 71.77), "no new version, saved_at unchanged")
+        self.assertEqual(saved["holding"]["change"]["fpi"], -1.32, "the change is worked out again on the server")
+        older = {**snap, "latest": {**snap["latest"], "date": "2026-06-30"}, "read_at": "2030-01-01T00:00:00"}
+        self.assertEqual(self.client.post("/api/models/holding", json={"slug": s, "holding": older}).json(), {"kept": False}, "an older quarter never replaces it")
+        # the page's open doc never had it: a later save keeps it all the same, and so does the next day's version
+        from datetime import datetime  # noqa: PLC0415
+        mid2, _ = server.save_model(doc, self.root, now=datetime(2030, 1, 2, 9, 0))
+        self.assertEqual(json.loads((self.root / f"{mid2}.json").read_text())["holding"]["latest"]["date"], "2026-09-30")
+        self.assertEqual(self.client.post("/api/models/holding", json={"slug": "nobody", "holding": snap}).status_code, 404)
+        bad = {**snap, "latest": {**snap["latest"], "promoter": 120}}
+        self.assertEqual(self.client.post("/api/models/holding", json={"slug": s, "holding": bad}).status_code, 422)
+        self.assertEqual(self.client.post("/api/models/holding", json={"slug": s, "holding": {**snap, "source": "javascript:x"}}).status_code, 422)
+
+    def test_due_at_most_once_a_quarter(self):
+        from datetime import date  # noqa: PLC0415
+        snap = {"latest": {"date": "2026-09-30"}, "read_at": "2026-10-26T10:00:00"}
+        self.assertTrue(sh.due(None, date(2026, 12, 3)), "never read")
+        self.assertFalse(sh.due(snap, date(2026, 12, 3)), "the newest filed quarter is kept")
+        self.assertFalse(sh.due(snap, date(2027, 1, 10)), "December's filing isn't due yet (25 days after the quarter)")
+        self.assertTrue(sh.due(snap, date(2027, 1, 26)), "December's filing should be out")
+        self.assertFalse(sh.due({**snap, "read_at": "2027-01-26T10:00:00"}, date(2027, 3, 20)), "read since, still not filed: wait a quarter")
+        self.assertTrue(sh.due({"latest": {}}, date(2027, 1, 1)), "a damaged snapshot is read again")
+
+    def test_scheduled_checks(self):
+        from datetime import datetime  # noqa: PLC0415
+        _, mid, at = self.save()
+        self.save("500325")  # a BSE code: no NSE shareholding list for it
+        kept(self.root / server.CACHE / "nse")
+        now = datetime(2026, 12, 3, 9, 0)
+        self.assertEqual(server.holding_scheduled(self.root, now), 1, "read from what is kept; NSE refusing stops the run")
+        saved = json.loads((self.root / f"{mid}.json").read_text())
+        self.assertEqual((saved["holding"]["latest"]["date"], saved["saved_at"]), ("2026-09-30", at))
+        with patch.object(sh, "history", side_effect=AssertionError("not due: NSE is not asked")):
+            self.assertEqual(server.holding_scheduled(self.root, now), 0)
+
+    def test_alerts_from_the_library(self):
+        """Promoter stake and pledge alerts on the library rows (Coverage and the scheduled checks), not only on the page."""
+        from backend import alerts  # noqa: PLC0415
+        q = lambda d, p, pl: {"date": d, "promoter": p, "pledge": pl}  # noqa: E731
+        row = lambda now, prev: {"symbol": "TCS", "holding": {"latest": now, "previous": prev}}  # noqa: E731
+        lst = [alerts.new({"key": "TCS", "name": "TCS", "kind": k}, "2026-12-01T00:00:00Z") for k in ("promoter_down", "pledge_up")]
+        self.assertEqual(alerts.check(lst, alerts.from_rows([row(q("2026-09-30", 70.0, 0.0), q("2026-06-30", 70.0, 0.0))]), "t"), [], "the first look notes the quarter")
+        fired = alerts.check(lst, alerts.from_rows([row(q("2026-12-31", 68.0, 4.0), q("2026-09-30", 70.0, 0.0))]), "t")
+        self.assertEqual([a["kind"] for a in fired], ["promoter_down", "pledge_up"])
+        self.assertIn("fell from 70.00% to 68.00% in the Dec 2026", fired[0]["reason"])
+        self.assertNotIn("holding", alerts.from_rows([{"symbol": "TCS", "holding": None}])["TCS"], "not read: nothing to check")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

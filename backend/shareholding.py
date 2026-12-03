@@ -11,7 +11,7 @@ import re
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from backend import sources
 from backend.model import _local
@@ -283,8 +283,60 @@ def report(sym, rows, error=None, cut=False, quarters=QUARTERS):
            "read": sum(1 for r in rows if r["read"]), "with_xbrl": sum(1 for r in rows if r["xbrl"]),
            "missing": missing, "older": older, "error": error,
            "cut": "Stopped downloading to answer in time; load again to continue (what was fetched is kept)." if cut else None,
-           "links": links(sym), "published": True, "notice": None}
+           "links": links(sym), "published": True, "notice": None, "snapshot": snapshot(sym, rows)}
     return out
+
+
+HELD = ("promoter", "fpi", "dii", "mf", "retail", "pledge")  # what the library keeps per quarter (snapshot)
+DII = ("mf", "insurance", "banks", "other_dii")  # domestic institutions, as the Ownership page adds them up
+
+
+def _brief(r):
+    """One quarter in brief: promoter, FPI, DII, MF and retail % of all shares, and pledge as % of the promoter
+    holding. A quarter whose XBRL wasn't read has only NSE's promoter % from the list; None without even that."""
+    s, p = r.get("shares") if r.get("read") else None, r.get("pledge")
+    promoter = s["promoter"] if s else r.get("promoter")
+    if promoter is None:
+        return None
+    return {"date": r["date"], "promoter": promoter, "fpi": s and s["fpi"], "dii": s and round(sum(s[k] for k in DII), 2),
+            "mf": s and s["mf"], "retail": s and s["retail"], "pledge": p.get("pledged_pct_promoter") if p else None}
+
+
+def snapshot(sym, rows, now=None):
+    """What the library keeps of a read (the company's model doc, server.keep_holding): the latest quarter, the one
+    before it (for the alerts) and the same quarter a year earlier, each in brief, the change over that year in
+    percentage points, where it was read from and when. None without a latest promoter %."""
+    latest = _brief(rows[0]) if rows else None
+    if not latest:
+        return None
+    ago = _year_ago(rows)
+    ago = ago and _brief(ago)
+    src = rows[0].get("xbrl") or (links(sym)[0]["url"] if sym else None)
+    return {"latest": latest, "previous": _brief(rows[1]) if len(rows) > 1 else None, "year_ago": ago,
+            "change": change(latest, ago), "source": src, "read_at": (now or datetime.now()).isoformat(timespec="seconds")}
+
+
+def change(latest, ago):
+    """Each figure's change over the year, in percentage points; None without the year-earlier quarter."""
+    return ago and {k: None if latest.get(k) is None or ago.get(k) is None else round(latest[k] - ago[k], 2) for k in HELD}
+
+
+FILED_BY = 25  # days after a quarter end by which its shareholding filing is in (SEBI asks for it within 21)
+
+
+def due(snap, today):
+    """Whether the scheduled checks should read a company's shareholding again: never read, or a newer quarter's
+    filing should be out (FILED_BY days after its end) and it wasn't read since then. So at most once a quarter."""
+    if not snap:
+        return True
+    end = date(today.year, (today.month - 1) // 3 * 3 + 1, 1) - timedelta(days=1)  # the last quarter end
+    if (today - end).days < FILED_BY:
+        end = date(end.year, (end.month - 1) // 3 * 3 + 1, 1) - timedelta(days=1)  # the one before is the newest filed
+    try:
+        have, read = snap["latest"]["date"], snap["read_at"][:10]
+    except (KeyError, TypeError):
+        return True
+    return have < end.isoformat() and read < (end + timedelta(days=FILED_BY)).isoformat()
 
 
 def _year_ago(rows):

@@ -652,6 +652,9 @@ class ModelDoc(ModelRequest):
     # ponytail: `note` is an untyped dict (ThesisNote on the client); a pydantic model if anything but our client writes it
     note: dict | None = None  # the thesis and verdict text (4.4): AI-written words with citations
     reviewed_at: str | None = None  # "Mark as reviewed" in the review bar; cleared when you change the model
+    # the latest shareholding read, in brief (shareholding.snapshot), for Screens, Compare and the alerts. A fact about
+    # the company, not the model: written in place when it is read (keep_holding) and carried into every later save
+    holding: dict | None = None
 
     @model_validator(mode="after")
     def _migrate(self):
@@ -3073,7 +3076,7 @@ def auto_run(root=None, now=None):
         return None
     try:
         started = (now or datetime.now()).isoformat(timespec="seconds")
-        prices, new, failed, fired = {}, [], 0, 0
+        prices, new, failed, fired, held = {}, [], 0, 0, 0
         try:
             prices = next((e for e in refresh_prices(root, now) if "done" in e), {})
             for e in check_all(now):
@@ -3081,12 +3084,13 @@ def auto_run(root=None, now=None):
                 if r.get("status") == "new":
                     new.append({k: r.get(k) for k in ("id", "company", "saved_at", "text")})
                 failed += r.get("status") == "failed"
-            fired = alerts_scheduled(root)  # your alerts, on the fresh prices and results
+            held = holding_scheduled(root, now)  # shareholding, at most once a quarter per company
+            fired = alerts_scheduled(root)  # your alerts, on the fresh prices, results and shareholding
         except Exception:  # noqa: BLE001  a run that died is still a run: it waits a day like a finished one
             failed = -1
         last = {"started_at": started, "done_at": datetime.now().isoformat(timespec="seconds"),
                 "prices": {k: prices.get(k) for k in ("checked", "missed", "stopped")}, "new": new, "failed": failed,
-                "alerts": fired}
+                "alerts": fired, "holding": held}
         _write(root / AUTO, json.dumps({**auto_state(root), "last": last}).encode())
         return last
     finally:
@@ -3937,13 +3941,17 @@ def save_model(doc: ModelDoc, root=None, now=None, keep=False):
     doc.args()  # all three scenarios, every driver, a sane horizon
     now = now or datetime.now()
     data = doc.model_dump(mode="json") | {"saved_at": now.isoformat(timespec="seconds")}
+    name, folder = doc.company.name, slug(doc.company.name)
+    if any(_saved_name(f) not in (None, name) for f in (root / folder).glob("*.json")):
+        folder += "-" + hashlib.sha1(name.encode()).hexdigest()[:6]  # another company slugs the same ("Tata Motors"/"TATA MOTORS!")
+    if _holding_key(h := kept_holding(root / folder)) > _holding_key(data.get("holding")):
+        data["holding"] = h  # read on the Shareholding page after this doc was opened
+    if data.get("holding") is None:
+        data.pop("holding")  # saved exactly as before shareholding was read
     try:
         text = json.dumps(data, allow_nan=False)
     except ValueError:
         raise HTTPException(422, "The model has numbers that aren't finite, so it can't be saved.")
-    name, folder = doc.company.name, slug(doc.company.name)
-    if any(_saved_name(f) not in (None, name) for f in (root / folder).glob("*.json")):
-        folder += "-" + hashlib.sha1(name.encode()).hexdigest()[:6]  # another company slugs the same ("Tata Motors"/"TATA MOTORS!")
     model_id = f"{folder}/{now.date().isoformat()}"
     p = model_file(model_id, root)
     if keep and p.exists():
@@ -4031,7 +4039,7 @@ def list_models(root=None):
                         x["key"]: x["gap"] for x in qt["lines"]},
                     # Screens and the sector scorecard: NSE industry and the reported lines they read
                     "industry": (doc.company.source or {}).get("industry"), "history": screen_history(co["hist"], labels),
-                    "technicals": screen_technicals(doc),
+                    "technicals": screen_technicals(doc), "holding": doc.holding,  # Screens, Compare, alerts: None = not read yet
                     **cover})
     # ponytail: parses and projects every file per listing; fine for hundreds, add an index file past that
     return sorted(out, key=lambda m: m["saved_at"] or "", reverse=True)
@@ -4324,8 +4332,103 @@ async def company_shareholding_files(files: list[UploadFile], symbol: str | None
         raise HTTPException(422, str(e))
 
 
+class HoldingQuarter(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    promoter: FiniteFloat = Field(ge=0, le=100)  # % of all shares, as fpi, dii, mf and retail
+    fpi: FiniteFloat | None = Field(None, ge=0, le=100)
+    dii: FiniteFloat | None = Field(None, ge=0, le=100)
+    mf: FiniteFloat | None = Field(None, ge=0, le=100)
+    retail: FiniteFloat | None = Field(None, ge=0, le=100)
+    pledge: FiniteFloat | None = Field(None, ge=0, le=100)  # % of the promoter holding
+
+
+class HoldingSnapshot(BaseModel):
+    """shareholding.snapshot, as the page sends it back to be kept (the change is worked out again here)."""
+    latest: HoldingQuarter
+    previous: HoldingQuarter | None = None
+    year_ago: HoldingQuarter | None = None
+    source: str | None = Field(None, max_length=500, pattern=r"^https://")
+    read_at: str = Field(max_length=40)
+
+
+class HoldingSave(BaseModel):
+    slug: str = Field(max_length=80)
+    holding: HoldingSnapshot
+
+
+HOLDING_LOCK = threading.Lock()
+
+
+def _holding_key(h):
+    """Snapshots compare by their latest quarter, then by when they were read; ("", "") for none."""
+    try:
+        return str(h["latest"]["date"]), str(h["read_at"])
+    except (KeyError, TypeError):
+        return "", ""
+
+
+def kept_holding(folder):
+    """The newest shareholding snapshot in any saved version of one company, or None."""
+    best = None
+    for p in folder.glob("*.json"):
+        try:
+            h = json.loads(p.read_bytes()).get("holding")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if _holding_key(h) > _holding_key(best):
+            best = h
+    return best
+
+
+def keep_holding(s, snap, root=None):
+    """The snapshot written into the company's newest saved version in place: no new version, saved_at unchanged.
+    One no newer than the kept one (an older quarter's file) is not written. Returns whether it was written."""
+    root = root or MODELS
+    if not SLUG.fullmatch(s or ""):
+        raise HTTPException(422, "That isn't a valid company name in the address.")
+    days = [p.stem for p in (root / s).glob("*.json")]
+    if not days:
+        raise HTTPException(404, "No saved model for that company.")
+    p = model_file(f"{s}/{max(days, key=lambda v: (v[:10], len(v) == 10, v))}", root)  # as latest_doc picks it
+    with HOLDING_LOCK:
+        data = json.loads(p.read_bytes())
+        if _holding_key(snap) <= _holding_key(data.get("holding")):
+            return False
+        # ponytail: a model save landing between this read and write keeps the older snapshot; the next read fixes it
+        _write(p, json.dumps({**data, "holding": snap}, allow_nan=False).encode())
+    return True
+
+
+def holding_save(req: HoldingSave):
+    """Keep what the Shareholding page just read in the company's model, for Screens, Compare and the alerts."""
+    snap = req.holding.model_dump()
+    snap["change"] = shareholding.change(snap["latest"], snap["year_ago"])
+    return {"kept": keep_holding(req.slug, snap)}
+
+
+def holding_scheduled(root=None, now=None):
+    """The scheduled checks: every company added by NSE symbol whose shareholding is due (shareholding.due: never
+    read, or a newer quarter's filing is out; so at most once a quarter) is read and kept, through the same polite
+    client and cache as the page. NSE refusing stops it until the next run. Returns how many were kept."""
+    root, today, n = root or MODELS, (now or datetime.now()).date(), 0
+    for m in latest_models(root):
+        sym = m.get("symbol")
+        if not sym or sources.is_code(sym) or not shareholding.due(m.get("holding"), today):
+            continue
+        try:
+            d = shareholding.history(nse(root), sources.symbol(sym), quarters=5)  # the latest back to a year before
+        except (sources.Offline, ValueError):
+            break
+        if d.get("snapshot") and keep_holding(slug_of(m["id"]), d["snapshot"], root):
+            n += 1
+        if d.get("error"):
+            break
+    return n
+
+
 app.post("/api/company/shareholding")(company_shareholding)
 app.post("/api/company/shareholding/files")(company_shareholding_files)
+app.post("/api/models/holding")(holding_save)
 # ---- end Shareholding ----
 
 # ---- Indices (top page, and a company against its index): NSE's published daily indices file (indices.py) ----

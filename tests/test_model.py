@@ -1523,7 +1523,7 @@ def library_check(root, co, scenarios):
           "valuation": model.VALUATION}
     up = server.ModelDoc.model_validate(v4).model_dump(mode="json")
     assert up == {**v4, "version": 6, "company": {**v4["company"], "quarters": None, "source": None}, "filings": [], "proposals": [],
-                  "notes": {}, "reports": [], "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": [], "deals": None}, up
+                  "notes": {}, "reports": [], "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": [], "deals": None, "holding": None}, up
     # saved before 3.4: no COGS line in the company, no cogs_pct / dpo in the scenarios. They come back as 0 (days stay
     # on revenue, payables stay in other liabilities) and the model projects exactly as it did
     pre = {k: {"start": x, "end": None} for k, x in PINS["synthetic"]["defaults"].items()}
@@ -1556,8 +1556,8 @@ def library_check(root, co, scenarios):
     v5 = {"version": 5, "company": company, "n": 7, "active": "bear", "scenarios": scenarios,
           "excluded_years": ["FY2020"], "saved_at": None, "valuation": val, "filings": [], "proposals": [],
           "notes": {}, "reports": []}
-    assert server.ModelDoc.model_validate(v5).model_dump(mode="json") == {**v5, "version": 6, "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": [], "deals": None}
-    data = {**v5, "version": 6, "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": [], "deals": None}
+    assert server.ModelDoc.model_validate(v5).model_dump(mode="json") == {**v5, "version": 6, "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": [], "deals": None, "holding": None}
+    data = {**v5, "version": 6, "note": None, "assumption_sources": {}, "flag_notes": [], "reviewed_at": None, "peers": None, "track": [], "deals": None, "holding": None}
     # saved before the import was named plainly: the old name (server.OLD) in app-written words opens as today's
     o = server.OLD
     worded = server.ModelDoc.model_validate({**data, "company": {**company, "source": {

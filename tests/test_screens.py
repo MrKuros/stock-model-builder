@@ -64,6 +64,28 @@ class Screens(unittest.TestCase):
         self.assertEqual(lrow["history"]["lines"]["revenue"], [x["total_income"] for x in b["hist"]])
         self.assertIsNone(lrow["industry"])
 
+    def test_library_shareholding(self):
+        """Screens and Compare: a row carries the shareholding kept with its model (`holding`, with the change over a
+        year), or None when it was never read: never zeros. Keeping it writes no new version and moves no saved_at."""
+        parsed = self.client.get("/api/sample").json()
+        base = {k: {"start": v, "end": None} for k, v in parsed["defaults"].items()}
+        doc = server.ModelDoc.model_validate({"version": 6, "company": copy.deepcopy(parsed["company"]), "n": 5,
+                                              "scenarios": {s: copy.deepcopy(base) for s in model.SCENARIOS}})
+        mid, at = server.save_model(doc, self.root)
+        self.assertNotIn("holding", (self.root / f"{mid}.json").read_text(), "saved as before until it is read")
+        row = self.client.get("/api/models").json()[0]
+        self.assertIsNone(row["holding"], "not read yet")
+        q = lambda d, p, f, pl: {"date": d, "promoter": p, "fpi": f, "dii": 12.0, "mf": 5.0, "retail": 6.0, "pledge": pl}  # noqa: E731
+        snap = {"latest": q("2026-09-30", 60.0, 20.0, 5.0), "previous": q("2026-06-30", 61.0, 19.0, 5.0),
+                "year_ago": q("2025-09-30", 62.5, 18.0, 9.0), "source": "https://nsearchives.nseindia.in/x.xml", "read_at": "2026-11-01T10:00:00"}
+        r = self.client.post("/api/models/holding", json={"slug": mid.split("/")[0], "holding": snap})
+        self.assertEqual(r.json(), {"kept": True})
+        rows = self.client.get("/api/models").json()
+        self.assertEqual((len(rows), rows[0]["saved_at"]), (1, at), "in place: no new version, saved_at unchanged")
+        h = rows[0]["holding"]
+        self.assertEqual(h["change"], {"promoter": -2.5, "fpi": 2.0, "dii": 0.0, "mf": 0.0, "retail": 0.0, "pledge": -4.0}, "worked out here, in pp")
+        self.assertEqual(h["latest"]["promoter"], 60.0)
+
     def test_compare_fields(self):
         """Compare companies: the rows carry the lines for interest cover, working-capital days, dividend yield and a
         lender's NIM, RoA, GNPA % and capital ratio; market cap; and the Credit & scores page's Piotroski F and Altman Z."""
