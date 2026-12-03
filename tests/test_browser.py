@@ -417,10 +417,10 @@ def main():
                 browser.click(export)
                 workbook = wait_for("completed Excel download", lambda: next(downloads.glob("*.xlsx"), None))
                 wb = openpyxl.load_workbook(io.BytesIO(workbook.read_bytes()), data_only=False)
-                assert {"Model", "Scenarios", "Valuation"} <= set(wb.sheetnames), wb.sheetnames
-                formulas = [c.value for row in wb["Model"] for c in row if c.data_type == "f"]
+                assert {"Assumptions", "Scenario Analysis", "Valuation", "Income Statement", "Balance Sheet", "Cash Flow Statement"} <= set(wb.sheetnames), wb.sheetnames
+                formulas = [c.value for name in ("Assumptions", "Income Statement", "Balance Sheet") for row in wb[name] for c in row if c.data_type == "f"]
                 assert any("CHOOSE(" in f for f in formulas), "Model has no live scenario-selector formulas"
-                growth_rows = [row for row in wb["Scenarios"] if row[0].value == "Revenue growth"]
+                growth_rows = [row for row in wb["Scenario Analysis"] if row[0].value == "Revenue growth"]
                 assert growth_rows and math.isclose(growth_rows[0][1].value, expected, abs_tol=1e-9), \
                     "Export lost the base scenario's edited first-year growth input"
                 # Seed approved evidence only in the throwaway library, then open it afresh via the UI.

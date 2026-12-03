@@ -114,7 +114,7 @@ class Parity(unittest.TestCase):
         rows = by_label(vs)
         self.assertEqual(vs.cell(rows["P/E"] - 1, 5).value, f"Price, {last} ex moved-out business")
         for i, b in enumerate(("price_last", "price_next", "value_last", "value_next")):
-            want = v["scenarios"][model.SCENARIOS[wb["Model"]["B3"].value - 1]]["multiples"][b]["ev_ebitda"]
+            want = v["scenarios"][model.SCENARIOS[wb["Assumptions"]["B3"].value - 1]]["multiples"][b]["ev_ebitda"]
             self.assertAlmostEqual(vs.cell(rows["EV/EBITDA"], 5 + i).value, want, places=9, msg=b)
         # TTM at today's price stays as reported (the quarters still hold the business moved out), so it says so
         t = v["ttm"]

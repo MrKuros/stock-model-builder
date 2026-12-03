@@ -107,6 +107,86 @@ LAYOUT = [  # (label, key, kind); kind "head" = section title, None key = blank 
 ]
 
 
+# ---------- the export's sheets: an analyst's layout (one sheet per statement, comments, schedules) ----------
+
+# LAYOUT's sections, each on its own sheet as an analyst lays a model out; the checks sit under the balance sheet
+SECTION_SHEET = {"ASSUMPTIONS": "Assumptions", "PROFIT & LOSS": "Income Statement", "BALANCE SHEET": "Balance Sheet",
+                 "CASH FLOW": "Cash Flow Statement", "RATIOS": "Ratio Analysis", "CHECKS (should be 0)": "Balance Sheet"}
+XL_TOP, XL_COL0 = 4, 3  # header row ("Particulars/Year | Comment | FY2016A ..."); column of the first reported year
+SELECTOR = "Assumptions!$B$3"  # 1 = base, 2 = bull, 3 = bear
+XL_ORDER = ["Assumptions", "Scenario Analysis", "Valuation", "Income Statement", "Balance Sheet", "Cash Flow Statement",
+            "Ratio Analysis", "Working Capital Schedule", "Capex Schedule", "Debt Schedule", "Dividend Schedule",
+            "Vertical Analysis", "Horizontal Analysis", "Analyst Case"]
+
+# What each line is, in words, for the Comment column: how the forecast is built (and the history, where it differs)
+COMMENTS = {
+    "growth": "Revenue / last year's - 1", "ebitda_margin": "EBITDA / revenue", "oi_pct": "Other income / revenue",
+    "dep_pct": "Depreciation / opening net block", "int_rate": "Interest / opening borrowings and leases",
+    "tax_rate": "Tax / profit before tax", "mi_pct": "Net profit / (PBT - tax) - 1: minorities and associates",
+    "payout": "Dividend / net profit", "capex_pct": "Capex / revenue", "dso": "Receivables x 365 / revenue",
+    "cogs_pct": "COGS / revenue", "dio": "Inventory x 365 / {base}", "dpo": "Trade payables x 365 / {base}",
+    "oca_pct": "Other current assets / revenue", "ol_pct": "Other liabilities / revenue",
+    "debt_change": "Change in borrowings and leases",
+    "revenue": "Forecast: last year x (1 + growth)", "cogs": "Forecast: revenue x COGS %; sets the base for inventory and payable days",
+    "ebitda": "Forecast: revenue x EBITDA margin. Reported: PBT + interest + depreciation - other income",
+    "other_income": "Forecast: revenue x other income %", "dep": "Forecast: opening net block x depreciation %",
+    "interest": "Forecast: opening borrowings and leases x interest rate", "pbt": "EBITDA + other income - depreciation - interest",
+    "tax": "Forecast: PBT x tax rate, never below zero", "pat": "Forecast: (PBT - tax) x (1 + minorities %)",
+    "dividend": "Forecast: net profit x payout", "share_cap": "Forecast: held", "reserves": "Forecast: last year + net profit - dividend",
+    "borrowings": "Forecast: last year + planned change, plus any borrowing for a cash shortfall",
+    "lease": "Forecast: held at the last reported level", "payables": "Forecast: {base} x creditor days / 365",
+    "other_liab": "Forecast: revenue x other liabilities %", "total_liab": "Sum of the lines above",
+    "net_block": "Forecast: last year + capex - depreciation", "cwip": "Forecast: held", "investments": "Forecast: held",
+    "receivables": "Forecast: revenue x debtor days / 365", "inventory": "Forecast: {base} x inventory days / 365",
+    "other_ca": "Forecast: revenue x other current assets %", "cash": "Forecast: the balancing item",
+    "total_assets": "Sum of the lines above", "cfo": "Net profit + depreciation - increase in working capital",
+    "cfi": "- capex - increase in CWIP and investments", "cff": "Change in borrowings and share capital - dividend",
+    "net_cf": "Operations + investing + financing", "capex": "Forecast: revenue x capex %. Reported: change in net block and CWIP + depreciation",
+    "fcf": "Cash from operations - capex", "revolver": "Borrowed so that cash never goes below zero",
+    "ebit": "EBITDA - depreciation: other income left out", "nopat": "EBIT x (1 - tax rate)",
+    "nwc": "Receivables + inventory + other current assets - other liabilities - payables",
+    "fcff": "NOPAT + depreciation - capex - increase in working capital: what the DCF discounts",
+    "roe": "Net profit / average equity", "roce": "(PBT + interest) / average equity and debt",
+    "asset_turnover": "Revenue / average total assets", "nd_ebitda": "(Borrowings + leases - cash - investments) / EBITDA",
+    "int_cover": "(PBT + interest) / interest", "chk_bs": "Total assets - total liabilities",
+    "chk_cash": "Opening cash + net cash flow - closing cash",
+}
+
+
+def excel_cells():
+    """Where each line sits in the export: ({key: (sheet, row)}, {sheet: [(label, key, kind)]} in order). The first
+    reported year is column XL_COL0; projected years follow the reported ones."""
+    sheets, at, cur = {}, {}, None
+    for label, key, kind in LAYOUT:
+        if kind == "head":
+            cur = SECTION_SHEET[label]
+            if cur in sheets:  # a section joining an earlier sheet (the checks): a blank row, then its heading
+                sheets[cur] += [("", None, None), (label, None, "head")]
+            else:
+                sheets[cur] = []
+            continue
+        if key is None:
+            continue  # the blank rows between LAYOUT's sections: each section now has its own sheet
+        sheets[cur].append((label, key, kind))
+    for title, rows in sheets.items():
+        for i, (_, key, _) in enumerate(rows):
+            if key:
+                at[key] = (title, XL_TOP + 1 + i)
+    return at, sheets
+
+
+def _q(title):
+    """A sheet name as a formula reference: quoted when it has a space."""
+    return f"'{title}'" if re.search(r"[^A-Za-z0-9_]", title) else title
+
+
+_RANGE = re.compile(r"('[^']+'|[A-Za-z0-9_]+)!(\$?[A-Z]+\$?\d+):\1!")
+
+
+def _ranges(formula):
+    """'Balance Sheet'!C17:'Balance Sheet'!C22 -> 'Balance Sheet'!C17:C22: a range read from another sheet."""
+    return _RANGE.sub(r"\1!\2:", formula) if isinstance(formula, str) else formula
+
 # ---------- parsing ----------
 
 def _export_sheet(wb):
@@ -2259,6 +2339,11 @@ def cagrs(hist, labels, years):
 # ---------- the analyst's own forecast (an imported workbook's E columns) as a case ----------
 
 ANALYST_MAX = 15  # forecast years kept from a workbook, as many as the model projects
+# what a driver can't be (server checks every case against them; the Analyst case falls back to the base case outside)
+LIMITS = {"growth": (-1.0, None, "revenue would turn negative"),
+          "ebitda_margin": (None, 1.0, "EBITDA can't be more than revenue"),
+          "tax_rate": (0.0, 1.0, "tax is a share of profit before tax"),
+          "payout": (0.0, 1.0, "the dividend is a share of net profit")}
 
 
 def _ratio(a, b):
@@ -2587,10 +2672,10 @@ def _proj_formula(key, x, cogs=False):
     }[key]
 
 
-def _scenario_sheet(wb, scenarios, n, years, formats, head_fill, drivers=None):
-    """'Scenarios' sheet: one block of blue per-year input cells per scenario. Returns src(scenario, key, j) -> ref."""
-    sc = wb.create_sheet("Scenarios")
-    sc["A1"] = "Per-year inputs for each scenario. The Model sheet uses the one picked in its cell B3."
+def _scenario_sheet(wb, scenarios, n, years, formats, head_fill, drivers=None, title="Scenarios", picked="Model"):
+    """The scenarios sheet: one block of blue per-year input cells per scenario. Returns src(scenario, key, j) -> ref."""
+    sc = wb.create_sheet(title)
+    sc["A1"] = f"Per-year inputs for each scenario. The {picked} sheet uses the one picked in its cell B3."
     sc["A1"].font = Font(italic=True, color="808080")
     sc.cell(3, 1, "Assumption").font = Font(bold=True)
     for j, y in enumerate(years):
@@ -2613,24 +2698,24 @@ def _scenario_sheet(wb, scenarios, n, years, formats, head_fill, drivers=None):
     for j in range(n):
         sc.column_dimensions[get_column_letter(2 + j)].width = 11
     sc.freeze_panes = "B4"
-    return lambda s, key, j: f"Scenarios!{get_column_letter(2 + j)}{rows[s, key]}"
+    return lambda s, key, j: f"{_q(title)}!{get_column_letter(2 + j)}{rows[s, key]}"
 
 
 def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=None):
-    """'Valuation' sheet: the DCF of whichever scenario Model!B3 picks. Mirrors valuation(); val is its result
+    """'Valuation' sheet: the DCF of whichever scenario Assumptions!B3 picks. Mirrors valuation(); val is its result
     (inputs, price and shares as resolved there, and the grid_gm / implied_growth values per scenario).
-    at(key, j) -> Model sheet ref for column j (0 = first reported year)."""
+    at(key, j) -> the line's cell for column j (0 = first reported year), from any sheet."""
     v, m, nh = val["inputs"], co.get("market") or {}, len(co["hist"])
     price, shares, sv = val["price"], val["shares"], val["scenarios"]
     vs = wb.create_sheet("Valuation")
-    vs["A1"] = "DCF of free cash flow to firm, for the scenario picked in Model!B3"
+    vs["A1"] = "DCF of free cash flow to firm, for the scenario picked in Assumptions!B3"
     vs["A1"].font = Font(bold=True, size=14)
     vs["A2"] = (f"Discounted from the {labels(co['dates'])[-1]} year end. Rs crore; value per share in Rs. "
                 "Blue = typed input or reported figure, black = formula, green = link to another sheet.")
     vs["A2"].font = Font(italic=True, color="808080")
     blue, green = Font(color="0000FF"), Font(color="008000")
     less = less or {}  # a moved-out business's assets and debt leave the base year (base_row()); its EBITDA ("ebitda") the last-year multiples
-    hist = lambda k: f"(Model!{at(k, nh - 1)}-{less[k]})" if k in less else f"Model!{at(k, nh - 1)}"  # noqa: E731
+    hist = lambda k: f"({at(k, nh - 1)}-{less[k]})" if k in less else f"{at(k, nh - 1)}"  # noqa: E731
     r, ref = 3, {}
 
     def put(key, label, value, fmt, font=None):
@@ -2701,7 +2786,7 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
         vs.cell(r, 2 + j, y).font = Font(bold=True)
     rows = {}
     for key, label, fmt, f in (
-        ("fcff", "Free cash flow to firm", num, lambda j: f"=Model!{at('fcff', nh + j)}"),
+        ("fcff", "Free cash flow to firm", num, lambda j: f"={at('fcff', nh + j)}"),
         ("period", "Discount period (years)", "0.0", lambda j: f"={j + 1}-IF({ref['mid']}=1,0.5,0)"),
         ("df", "Discount factor", "0.0000", lambda j: f'=IF({ok},1/(1+{ref["wacc"]})^{col(j)}{rows["period"]},"")'),
         ("pv", "Present value", num, lambda j: f'=IF({ok},{col(j)}{rows["fcff"]}*{col(j)}{rows["df"]},"")'),
@@ -2734,7 +2819,7 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
     put("tv_share", "Terminal value share of EV", f'=IFERROR(IF({ref["ev"]}>0,{ref["pv_tv"]}/{ref["ev"]},""),"")', pct)
     # ponytail: the reverse DCF is a search over whole projections, so like the second grid it ships as values
     x = ['""' if sv[s]["implied_growth"] is None else repr(sv[s]["implied_growth"]) for s in SCENARIOS]
-    put("implied", "Revenue growth implied by share price at export", f"=CHOOSE(Model!$B$3,{','.join(x)})", pct)
+    put("implied", "Revenue growth implied by share price at export", f"=CHOOSE({SELECTOR},{','.join(x)})", pct)
     vs.cell(r, 3, "Flat every projected year, other inputs as set; value at export (re-run in the app)").font = Font(
         italic=True, color="808080")
 
@@ -2769,7 +2854,7 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
         vs.cell(r, 1, f"{dgr * 100:+g} pp").font = Font(bold=True)
         for i in range(len(GRID_MARGIN)):
             x = ['""' if sv[s]["grid_gm"][k][i] is None else repr(sv[s]["grid_gm"][k][i]) for s in SCENARIOS]
-            vs.cell(r, 2 + i, f"=CHOOSE(Model!$B$3,{','.join(x)})").number_format = rs
+            vs.cell(r, 2 + i, f"=CHOOSE({SELECTOR},{','.join(x)})").number_format = rs
 
     # multiples: every reported year at its year-end price, then today's price and the DCF value against the last
     # reported year and the first projected one (the selector's scenario). Mirrors _hist_multiples() / _multiples().
@@ -2778,7 +2863,7 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
     for j, y in enumerate(hl):
         vs.cell(r, 2 + j, y).font = Font(bold=True)
     hr, ph, sh, xf = {}, m.get("price_hist") or [], m.get("shares_hist") or [], '0.0"x";(0.0"x")'
-    model_at = lambda k, j: f"Model!{at(k, j)}"  # noqa: E731
+    model_at = lambda k, j: f"{at(k, j)}"  # noqa: E731
 
     def mult(cap, net, k, j, base=False):
         """P/E, EV/EBITDA, P/B formulas of market cap ref `cap` against Model column j; net = borrowings - cash
@@ -2813,7 +2898,7 @@ def _valuation_sheet(wb, co, n, val, src, at, years, formats, head_fill, less=No
                 c.font = blue
 
     nxt, last_y = years[0], hl[-1]
-    head("MULTIPLES CROSS-CHECK: HISTORY vs TODAY'S PRICE vs DCF VALUE (scenario in Model!B3)")
+    head("MULTIPLES CROSS-CHECK: HISTORY vs TODAY'S PRICE vs DCF VALUE (scenario in Assumptions!B3)")
     ex_out = " ex moved-out business" if "ebitda" in less else ""
     t = val.get("ttm")  # valuation()'s TTM multiples: today's price on the Quarters sheet's TTM column, as reported
     heads = ("History median", "History low", "History high", f"Price, {last_y}{ex_out}", f"Price, {nxt}",
@@ -3026,6 +3111,158 @@ def _text_width(s, bold=False):
     return w * 1.1 if bold else w
 
 
+
+def _schedules(wb, name, headers, where, formats, cogs, head_fill):
+    """The schedules and analysis an analyst's model carries beside its statements: working capital, capex, debt and
+    dividend schedules, vertical (common-size) and horizontal (growth) analysis. Live formulas reading the statement
+    sheets; views only: nothing in the model reads them."""
+    word = "COGS" if cogs else "revenue"
+
+    def sheet(title, note, lines):
+        ws = wb.create_sheet(title)
+        ws["A1"], ws["A2"] = f"{name}: {title}", note
+        ws["A1"].data_type = "s"
+        ws["A1"].font, ws["A2"].font = Font(bold=True, size=14), Font(italic=True, color="808080")
+        ws.cell(XL_TOP, 1, "Particulars/Year").font = Font(bold=True)
+        for j, h in enumerate(headers):
+            ws.cell(XL_TOP, XL_COL0 + j, h).font = Font(bold=True)
+        local, r = {}, XL_TOP
+        for label, kind, f in lines:
+            r += 1
+            ws.cell(r, 1, label)
+            if f is None:  # a heading
+                ws.cell(r, 1).font = Font(bold=True)
+                for c in range(1, XL_COL0 + len(headers)):
+                    ws.cell(r, c).fill = head_fill
+                continue
+            local[label] = r
+            for j in range(len(headers)):
+                col = lambda p=0, j=j: get_column_letter(XL_COL0 + j - p)  # noqa: E731
+                x = lambda k, p=0, col=col: f"{_q(where[k][0])}!{col(p)}{where[k][1]}"  # noqa: E731
+                v = lambda k, p=0, x=x: f'IF(ISNUMBER({x(k, p)}),{x(k, p)},"")'  # noqa: E731  blank where not reported
+                me = lambda lbl, p=0, col=col: f"{col(p)}{local[lbl]}"  # noqa: E731
+                got = f(j, v, me, x)
+                if got is not None:
+                    ws.cell(r, XL_COL0 + j, _ranges(got)).number_format = formats[kind]
+        ws.column_dimensions["A"].width = 40
+        ws.freeze_panes = ws.cell(XL_TOP + 1, XL_COL0)
+        return ws
+
+    ratio = lambda a, b: f'=IFERROR(({a})/({b}),"")'  # noqa: E731
+    line = lambda k: lambda j, v, me, x: f"={v(k)}"  # noqa: E731
+    prev = lambda f: lambda j, v, me, x: None if j == 0 else f(j, v, me, x)  # noqa: E731  needs the year before
+    n0 = lambda k, p=0: lambda x: f"N({x(k, p)})"  # noqa: E731
+    sheet("Working Capital Schedule", "Rs crore. The working capital lines from the balance sheet, their days and the cash "
+          "conversion cycle; forecast years follow the case in Assumptions!B3.", [
+        ("Receivables", "num", line("receivables")), ("Inventory", "num", line("inventory")),
+        ("Other current assets", "num", line("other_ca")), ("Trade payables", "num", line("payables")),
+        ("Other liabilities", "num", line("other_liab")),
+        ("Net working capital", "num", lambda j, v, me, x: f"={n0('receivables')(x)}+{n0('inventory')(x)}+{n0('other_ca')(x)}"
+                                                           f"-{n0('payables')(x)}-{n0('other_liab')(x)}"),
+        ("Increase in working capital", "num", prev(lambda j, v, me, x: f"={me('Net working capital')}-{me('Net working capital', 1)}")),
+        ("Net working capital % revenue", "pct", lambda j, v, me, x: ratio(me("Net working capital"), v("revenue"))),
+        ("DAYS", None, None),
+        ("Debtor days (on revenue)", "days", lambda j, v, me, x: ratio(f"{v('receivables')}*365", v("revenue"))),
+        (f"Inventory days (on {word})", "days", lambda j, v, me, x: ratio(f"{v('inventory')}*365", v("cogs" if cogs else "revenue"))),
+        (f"Creditor days (on {word})", "days", lambda j, v, me, x: ratio(f"{v('payables')}*365", v("cogs" if cogs else "revenue"))),
+        ("Cash conversion cycle", "days", lambda j, v, me, x: f'=IFERROR({me("Debtor days (on revenue)")}+{me(f"Inventory days (on {word})")}'
+                                                              f'-N({me(f"Creditor days (on {word})")}),"")'),
+    ])
+    sheet("Capex Schedule", "Rs crore. The net block rolled forward: opening, capex, depreciation, closing. A reported "
+          "year's capex is the change in net block and CWIP plus depreciation.", [
+        ("Opening net block", "num", prev(lambda j, v, me, x: f"={v('net_block', 1)}")),
+        ("Capex", "num", line("capex")), ("Depreciation", "num", line("dep")),
+        ("Closing net block", "num", line("net_block")), ("Capital work in progress", "num", line("cwip")),
+        ("Depreciation % opening net block", "pct", prev(lambda j, v, me, x: ratio(me("Depreciation"), me("Opening net block")))),
+        ("Capex % revenue", "pct", lambda j, v, me, x: ratio(me("Capex"), v("revenue"))),
+        ("Capex / depreciation", "x", lambda j, v, me, x: ratio(me("Capex"), me("Depreciation"))),
+    ])
+    sheet("Debt Schedule", "Rs crore. Borrowings and leases, net debt, interest and its cover. A forecast year borrows "
+          "whatever keeps cash from going below zero.", [
+        ("Opening borrowings", "num", prev(lambda j, v, me, x: f"={v('borrowings', 1)}")),
+        ("Change in borrowings", "num", prev(lambda j, v, me, x: f"={n0('borrowings')(x)}-{n0('borrowings', 1)(x)}")),
+        ("of which borrowed for a cash shortfall", "num", line("revolver")),
+        ("Closing borrowings", "num", line("borrowings")), ("Lease liabilities", "num", line("lease")),
+        ("Total debt", "num", lambda j, v, me, x: f"={n0('borrowings')(x)}+{n0('lease')(x)}"),
+        ("Cash and bank", "num", line("cash")), ("Investments", "num", line("investments")),
+        ("Net debt", "num", lambda j, v, me, x: f"={me('Total debt')}-{n0('cash')(x)}-{n0('investments')(x)}"),
+        ("Interest", "num", line("interest")),
+        ("Interest % opening debt", "pct", prev(lambda j, v, me, x: ratio(me("Interest"), f"{n0('borrowings', 1)(x)}+{n0('lease', 1)(x)}"))),
+        ("Net debt / EBITDA", "x", lambda j, v, me, x: ratio(me("Net debt"), v("ebitda"))),
+        ("Interest cover (PBT + interest) / interest", "x", lambda j, v, me, x: ratio(f"{v('pbt')}+{v('interest')}", v("interest"))),
+    ])
+    sheet("Dividend Schedule", "Rs crore. Net profit, the dividend and what is kept in reserves.", [
+        ("Net profit", "num", line("pat")), ("Dividend", "num", line("dividend")),
+        ("Payout", "pct", lambda j, v, me, x: ratio(me("Dividend"), me("Net profit"))),
+        ("Retained in reserves", "num", lambda j, v, me, x: f'=IFERROR({me("Net profit")}-{me("Dividend")},"")'),
+        ("Retention", "pct", lambda j, v, me, x: ratio(me("Retained in reserves"), me("Net profit"))),
+    ])
+    pl = (("revenue", "Revenue"), ("cogs", "Cost of goods sold"), ("ebitda", "EBITDA"), ("other_income", "Other income"),
+          ("dep", "Depreciation"), ("interest", "Interest"), ("pbt", "Profit before tax"), ("tax", "Tax"),
+          ("pat", "Net profit"), ("dividend", "Dividend"))
+    bs = [(key, label) for label, key, _ in LAYOUT if key and where.get(key, ("",))[0] == "Balance Sheet" and not key.startswith("chk")]
+    sheet("Vertical Analysis", "Each line as a share of revenue (profit and loss) or of total assets (balance sheet).", [
+        ("PROFIT AND LOSS, % OF REVENUE", None, None),
+        *[(label, "pct", lambda j, v, me, x, k=k: ratio(v(k), v("revenue"))) for k, label in pl],
+        ("BALANCE SHEET, % OF TOTAL ASSETS", None, None),
+        *[(label, "pct", lambda j, v, me, x, k=k: ratio(v(k), v("total_assets"))) for k, label in bs],
+    ])
+    sheet("Horizontal Analysis", "Each line's growth on the year before.", [
+        ("PROFIT AND LOSS", None, None),
+        *[(label, "pct", prev(lambda j, v, me, x, k=k: f'=IFERROR({v(k)}/{v(k, 1)}-1,"")')) for k, label in pl],
+        ("BALANCE SHEET", None, None),
+        *[(label, "pct", prev(lambda j, v, me, x, k=k: f'=IFERROR({v(k)}/{v(k, 1)}-1,"")')) for k, label in bs],
+    ])
+
+
+def _analyst_sheet(wb, co, base_paths, val, formats):
+    """'Analyst Case': the imported workbook's own forecast years as this model's drivers (analyst_case), projected and
+    valued at this model's WACC, beside the analyst's own revenue and net profit. Values at export: in the app, "Use as
+    the ... case" makes it one of the three live cases."""
+    a, last = co["analyst"], co["dates"][-1]
+    when = lambda d: datetime.fromisoformat(d) if isinstance(d, str) else d  # noqa: E731
+    keep = [(when(d), r) for d, r in zip(a["dates"], a["lines"]) if when(d) > last]
+    if not keep or not 330 <= (keep[0][0] - last).days <= 400:
+        return  # its years are reported now
+    n = len(keep)
+    base = expand(base_paths, n)  # the base case over the analyst's years, as server.analyst_case takes it
+    case = analyst_case(co["hist"], {"lines": [r for _, r in keep]}, base, LIMITS)
+    rows = project(co["hist"], case["drivers"], n)
+    x = valuation({"analyst": rows}, co["hist"], val, base, co.get("market"))["scenarios"]["analyst"]
+    ws = wb.create_sheet("Analyst Case")
+    ws["A1"] = (f"The imported workbook's own forecast ({fy(keep[0][0], True)}-{fy(keep[-1][0], True)}) as this model's drivers, "
+                "projected and valued at the same WACC and terminal growth as the three cases. Values at export; in the app, "
+                "\"Use as the ... case\" makes it a live case.")
+    ws["A1"].font = Font(italic=True, color="808080")
+    ws.cell(3, 1, "Particulars/Year").font = Font(bold=True)
+    ws.cell(3, 2, "From").font = Font(bold=True)
+    for t, (d, _) in enumerate(keep):
+        ws.cell(3, 3 + t, fy(d, True)).font = Font(bold=True)
+    r = 4
+    what = {"analyst": "the analyst", "base": "base case", "mixed": "the analyst; base case where missing"}
+    for k, label, kind in DRIVERS:
+        ws.cell(r, 1, label)
+        ws.cell(r, 2, what[case["source"][k]]).font = Font(italic=True, color="808080")
+        for t in range(n):
+            ws.cell(r, 3 + t, case["drivers"][k][t]).number_format = formats[kind]
+        r += 1
+    r += 1
+    for label, f in (("Revenue, the analyst's", lambda t: keep[t][1].get("revenue")), ("Revenue, projected", lambda t: rows[t]["revenue"]),
+                     ("Net profit, the analyst's", lambda t: keep[t][1].get("pat")), ("Net profit, projected", lambda t: rows[t]["pat"]),
+                     ("EBITDA, projected", lambda t: rows[t]["ebitda"]), ("Free cash flow to firm", lambda t: rows[t]["fcff"])):
+        ws.cell(r, 1, label)
+        for t in range(n):
+            ws.cell(r, 3 + t, f(t)).number_format = formats["num"]
+        r += 1
+    r += 1
+    ws.cell(r, 1, "Value per share (Rs)").font = Font(bold=True)
+    ws.cell(r, 3, x["per_share"]).number_format = formats["num"]
+    ws.cell(r + 1, 1, "Upside to CMP")
+    ws.cell(r + 1, 3, x["upside"]).number_format = formats["pct"]
+    ws.column_dimensions["A"].width = 46
+    ws.column_dimensions["B"].width = 30
+
+
 def polish(wb):
     """One finish for every sheet of an export, after all the writers. Formatting only: no value or formula changes.
     - A title row: a sheet that opens with its italic note and a blank row gets '<company>: <sheet>' in A1, the note
@@ -3034,12 +3271,13 @@ def polish(wb):
       blue (hard-coded), a black formula reading another sheet turns green (link); black stays for formulas.
     - A text header over a column of numbers is right-aligned like them (a long one wraps), with a rule under the
       header row; other text right of column A is indented one character so it never runs into a number.
-    - A lone bold label in column A is a section heading and gets the shaded band the Model sheet uses.
+    - A lone bold label in column A is a section heading and gets the shaded band the statement sheets use.
     - Column widths fit labels and figures (italic notes overflow on purpose and don't count); a label still cut
       off by the next cell wraps.
     - Printing: landscape, one page wide, narrow margins, the company and sheet in the page header, page numbers,
       the frozen header rows repeated on every page; a long sheet without frozen panes freezes its title rows."""
-    name = wb["Model"]["A1"].value if "Model" in wb.sheetnames else None
+    home = next((t for t in ("Model", "Assumptions") if t in wb.sheetnames), None)
+    name = wb[home]["A1"].value if home else None
     blue, green = "FF0000FF", "FF008000"
     band = PatternFill("solid", fgColor="DDE4EE")
     rule = Border(bottom=Side(style="thin", color="808080"))
@@ -3050,7 +3288,7 @@ def polish(wb):
     for ws in wb.worksheets:
         top, last = ws.max_row, ws.max_column
         a1 = ws["A1"]
-        if (name and ws.title != "Model" and isinstance(a1.value, str) and a1.font.i
+        if (name and ws.title != home and isinstance(a1.value, str) and a1.font.i
                 and all(ws.cell(2, j).value is None for j in range(1, last + 1))):
             ws["A2"] = a1.value
             ws["A2"].font = Font(italic=True, color=a1.font.color)
@@ -3179,14 +3417,20 @@ def polish(wb):
 def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None, deals_in=None):
     """Workbook bytes: historicals as values, projections as live formulas, inputs in blue.
     scenarios: {"base"|"bull"|"bear": {key: {"start", "end"}}}. Each scenario's per-year inputs (from expand())
-    sit on the Scenarios sheet; the Model sheet's driver cells pick one with CHOOSE on the selector in B3.
+    sit on the Scenario Analysis sheet; the Assumptions sheet's driver cells pick one with CHOOSE on its selector in B3.
+    Laid out as an analyst builds a model (excel_cells): one sheet per statement, a Comment column, then schedules.
     val: VALUATION-shaped inputs for the Valuation sheet (None = defaults). co may carry upgrade()'s filings data.
     peers: peer_table()'s result, written as values on a Peers sheet (at = the export time). deals_in: the deal inputs
     (server.Deals); with them or with peers, the Comps, Precedents and Football field sheets (deals.excel)."""
     wb = openpyxl.Workbook()
     cogs, used = on_cogs(co["hist"]), (co.get("sources") or {}).get("used") or {}
-    ws = wb.active
-    ws.title = "Model"
+    where, sheets = excel_cells()
+    word = "COGS" if cogs else "revenue"
+    wss = {}
+    for t in sheets:
+        wss[t] = wb.active if not wss else wb.create_sheet(t)
+        wss[t].title = t
+    ws = wss["Assumptions"]
     ws["A1"] = co["name"]
     ws["A1"].data_type = "s"  # a name starting with '=' must not become a live formula
     ws["A1"].font = Font(bold=True, size=14)
@@ -3197,8 +3441,10 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None, d
                 + (f", plus cash-flow capex read from the annual report and approved ({ar})" if ar else "")
                 + (f"; the forecast's base leaves out a business moved out of {used['moved_out'][0]} (inputs under the table)"
                    if used.get("moved_out") else "")
-                + ". Blue = typed input or reported figure, black = formula, green = link to another sheet (the drivers, from the Scenarios sheet as B3 picks). "
-                + f"Inventory and payable days are on {'COGS' if cogs else 'revenue'}.")
+                + ". Reported years (A) are figures, forecast years (E) formulas. Blue = typed input or reported figure, "
+                + "black = formula, green = link to another sheet (the drivers, from Scenario Analysis as B3 picks). "
+                + f"Inventory and payable days are on {word}. Each statement has its own sheet; the Comment column says "
+                + "how each line is worked out.")
     ws["A2"].font = Font(italic=True, color="808080")
     ws["A3"] = "Scenario (1 = base, 2 = bull, 3 = bear)"
     ws["B3"] = SCENARIOS.index(active) + 1
@@ -3209,99 +3455,113 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None, d
     ws.add_data_validation(pick)
     pick.add("B3")
 
-    top = 4  # header row
-    rows = {key: top + 1 + i for i, (_, key, _) in enumerate(LAYOUT) if key}
     nh = len(co["hist"])
-    headers = labels(co["dates"]) + [fy(d, True) for d in projected_dates(co, n)]
+    headers = [f"{y}A" for y in labels(co["dates"])] + [fy(d, True) for d in projected_dates(co, n)]
     bold, totals = Font(bold=True), {"total_liab", "total_assets", "pat", "fcf", "fcff"}
     head_fill = PatternFill("solid", fgColor="DDE4EE")
     formats = {"pct": "0.0%;(0.0%)", "days": "0", "num": "#,##0.0;(#,##0.0);-", "chk": "#,##0.00;(#,##0.00);-",
                "x": '0.0"x";(0.0"x")'}
     drivers = {k for k, _, _ in DRIVERS}
-    src = _scenario_sheet(wb, scenarios, n, headers[nh:], formats, head_fill)
-    # a business moved out of the base year (move_out): two inputs under the table, in the base year's column
+    src = _scenario_sheet(wb, scenarios, n, headers[nh:], formats, head_fill, title="Scenario Analysis", picked="Assumptions")
+    # a business moved out of the base year (move_out): two inputs under the drivers, in the base year's column
     last, moved = co["hist"][-1], co["hist"][-1].get("revenue_out") is not None
-    out_row, base_col = top + len(LAYOUT) + 2, get_column_letter(1 + nh)
-    out_ref = f"${base_col}${out_row}"
+    out_row, base_col = XL_TOP + len(sheets["Assumptions"]) + 2, get_column_letter(XL_COL0 + nh - 1)
+    out_ref = f"Assumptions!${base_col}${out_row}"
     # its assets and debt (base_row()): two more inputs below the margin line; the first projected column reads the
     # base year less them, and so does the Valuation sheet's bridge
     bs_out = [(k, label) for k, label in (("assets_out", "Assets (net block) moved out"), ("debt_out", "Borrowings moved out"))
               if last.get(k)]
-    bs_ref = {k: f"${base_col}${out_row + 3 + i}" for i, (k, _) in enumerate(bs_out)}
+    bs_ref = {k: f"Assumptions!${base_col}${out_row + 3 + i}" for i, (k, _) in enumerate(bs_out)}
 
-    def adj(sheet=""):
-        a, d = (f"{sheet}{bs_ref[k]}" if k in bs_ref else None for k in ("assets_out", "debt_out"))
+    def adj():
+        a, d = (bs_ref.get(k) for k in ("assets_out", "debt_out"))
         net = f"({a}-{d})" if a and d else a or (f"(-{d})" if d else None)
         return {k: v for k, v in (("net_block", a), ("total_assets", a), ("total_liab", a), ("borrowings", d),
                                   ("reserves", net)) if v}
     less = adj()
+    cell_at = lambda k, j: f"{_q(where[k][0])}!{get_column_letter(XL_COL0 + j)}{where[k][1]}"  # noqa: E731  from any sheet
 
-    ws.cell(top, 1, "Rs crore").font = bold
-    for j, h in enumerate(headers):
-        cell = ws.cell(top, 2 + j, h)
-        cell.font = bold
-        if j >= nh:
-            cell.fill = PatternFill("solid", fgColor="FFF2CC")
+    for t, rows in sheets.items():
+        ws = wss[t]
+        if t != "Assumptions":
+            ws["A1"] = f"{co['name']}: {t}"
+            ws["A1"].data_type = "s"
+            ws["A1"].font = Font(bold=True, size=14)
+            ws["A2"] = (f"Rs crore. Reported years (A) are figures, forecast years (E) formulas, for the case picked in "
+                        f"Assumptions!B3. The Comment column says how each line is worked out.")
+            ws["A2"].font = Font(italic=True, color="808080")
+        ws.cell(XL_TOP, 1, "Particulars/Year").font = bold
+        ws.cell(XL_TOP, 2, "Comment").font = bold
+        for j, h in enumerate(headers):
+            cell = ws.cell(XL_TOP, XL_COL0 + j, h)
+            cell.font = bold
+            if j >= nh:
+                cell.fill = PatternFill("solid", fgColor="FFF2CC")
+        for i, (label, key, kind) in enumerate(rows):
+            r = XL_TOP + 1 + i
+            ws.cell(r, 1, f"{label} (on {word})" if key in ("dio", "dpo") else label)
+            if kind == "head":
+                for j in range(len(headers) + XL_COL0 - 1):
+                    ws.cell(r, 1 + j).fill = head_fill
+                ws.cell(r, 1).font = bold
+            if not key:
+                continue
+            ws.cell(r, 2, COMMENTS.get(key, "").format(base=word)).font = Font(italic=True, color="808080")
+            for j in range(len(headers)):
+                first = j == nh
 
-    for i, (label, key, kind) in enumerate(LAYOUT):
-        r = top + 1 + i
-        ws.cell(r, 1, f"{label} (on {'COGS' if cogs else 'revenue'})" if key in ("dio", "dpo") else label)
-        if kind == "head":
-            for j in range(len(headers) + 1):
-                ws.cell(r, 1 + j).fill = head_fill
-            ws.cell(r, 1).font = bold
-        if not key:
-            continue
+                def x(k, p=0, j=j, first=first, here=t):
+                    sheet, row = where[k]
+                    ref = f"{get_column_letter(XL_COL0 + j - p)}{row}"
+                    ref = ref if sheet == here else f"{_q(sheet)}!{ref}"
+                    return f"({ref}-{less[k]})" if p and first and k in less else ref
+                cell = ws.cell(r, XL_COL0 + j)
+                if j < nh:
+                    h = co["hist"][j]  # missing cash-flow lines stay blank instead of 0-based formulas
+                    # cash-flow capex from a filing is a reported number, not the net block formula
+                    cell.value = _ranges(h.get(key) if key in RAW or h.get(key, 0) is None
+                                         or (key == "capex" and h.get("capex_cf") is not None)
+                                         # =cfo-capex needs no earlier column when the year's capex is a cash-flow value
+                                         else _hist_formula(key, x, j > 0 or (key == "fcf" and h.get("capex_cf") is not None), cogs))
+                elif key == "revenue" and j == nh and moved:
+                    cell.value = f'=({x("revenue", 1)}-{out_ref})*(1+{x("growth")})'
+                else:
+                    cell.value = _ranges(f"=CHOOSE({SELECTOR},{','.join(src(s, key, j - nh) for s in SCENARIOS)})"
+                                         if key in drivers else _proj_formula(key, x, cogs))
+                cell.number_format = formats[kind]
+                cell.font = Font(bold=key in totals, color="008000" if j >= nh and key in drivers else None)
+            ws.cell(r, 1).font = Font(bold=key in totals)
+        ws.column_dimensions["A"].width = 34
+        ws.column_dimensions["B"].width = 46
         for j in range(len(headers)):
-            col, prev = get_column_letter(2 + j), get_column_letter(1 + j)
-            first = j == nh
+            ws.column_dimensions[get_column_letter(XL_COL0 + j)].width = 11
+        ws.freeze_panes = ws.cell(XL_TOP + 1, XL_COL0)
 
-            def x(k, p=0, col=col, prev=prev, first=first):
-                ref = f"{prev if p else col}{rows[k]}"
-                return f"({ref}-{less[k]})" if p and first and k in less else ref
-            cell = ws.cell(r, 2 + j)
-            if j < nh:
-                h = co["hist"][j]  # missing cash-flow lines stay blank instead of 0-based formulas
-                # cash-flow capex from a filing is a reported number, not the net block formula
-                cell.value = (h.get(key) if key in RAW or h.get(key, 0) is None
-                              or (key == "capex" and h.get("capex_cf") is not None)
-                              # =cfo-capex needs no earlier column when the year's capex is a cash-flow value
-                              else _hist_formula(key, x, j > 0 or (key == "fcf" and h.get("capex_cf") is not None), cogs))
-            elif key == "revenue" and j == nh and moved:
-                cell.value = f'=({x("revenue", 1)}-{out_ref})*(1+{x("growth")})'
-            else:
-                cell.value = (f"=CHOOSE($B$3,{','.join(src(s, key, j - nh) for s in SCENARIOS)})"
-                              if key in drivers else _proj_formula(key, x, cogs))
-            cell.number_format = formats[kind]
-            cell.font = Font(bold=key in totals, color="008000" if j >= nh and key in drivers else None)
-        ws.cell(r, 1).font = Font(bold=key in totals)
-
+    ws = wss["Assumptions"]
     if moved:
-        y = headers[nh - 1]
+        y = labels(co["dates"])[-1]
         reason = (co.get("sources") or {}).get("moved_out", {}).get("reason") or "a business that left the group"
         for k, (label, v) in enumerate(((f"Revenue moved out of the {y} base ({reason})", last["revenue_out"]),
                                         (f"EBITDA moved out of the {y} base", last["ebitda_out"]))):
             ws.cell(out_row + k, 1, label).data_type = "s"
-            c = ws.cell(out_row + k, 1 + nh, v)
+            c = ws.cell(out_row + k, XL_COL0 + nh - 1, v)
             c.font, c.number_format = Font(color="0000FF"), formats["num"]
-        rev, ebitda = f"{base_col}{rows['revenue']}", f"{base_col}{rows['ebitda']}"
         ws.cell(out_row + 2, 1, f"{y} EBITDA margin without it (the default margin uses this year)")
-        c = ws.cell(out_row + 2, 1 + nh, f"=IFERROR(({ebitda}-{base_col}{out_row + 1})/({rev}-{out_ref}),\"\")")
+        c = ws.cell(out_row + 2, XL_COL0 + nh - 1, f"=IFERROR(({cell_at('ebitda', nh - 1)}-{base_col}{out_row + 1})/({cell_at('revenue', nh - 1)}-{base_col}{out_row}),\"\")")
         c.number_format = formats["pct"]
         for i, (k, label) in enumerate(bs_out):
             ws.cell(out_row + 3 + i, 1, f"{label} of the {y} base; its net assets leave reserves")
-            c = ws.cell(out_row + 3 + i, 1 + nh, last[k])
+            c = ws.cell(out_row + 3 + i, XL_COL0 + nh - 1, last[k])
             c.font, c.number_format = Font(color="0000FF"), formats["num"]
-    ws.column_dimensions["A"].width = 34
-    for j in range(len(headers)):
-        ws.column_dimensions[get_column_letter(2 + j)].width = 11
-    ws.freeze_panes = ws.cell(top + 1, 2)
     ex = {s: expand(scenarios[s], n) for s in SCENARIOS}
     projs = {s: project(co["hist"], ex[s], n) for s in SCENARIOS}
     v = valuation(projs, co["hist"], val, ex["base"], co.get("market"), inputs=ex, ttm_now=ttm_after(co))
     # the bridge's base year: less the moved-out business's assets and debt, and its EBITDA for the last-year multiples
-    _valuation_sheet(wb, co, n, v, src, lambda k, j: f"{get_column_letter(2 + j)}{rows[k]}", headers[nh:],
-                     formats, head_fill, {**adj("Model!"), **({"ebitda": f"Model!${base_col}${out_row + 1}"} if moved else {})})
+    _valuation_sheet(wb, co, n, v, src, cell_at, headers[nh:], formats, head_fill,
+                     {**adj(), **({"ebitda": f"Assumptions!${base_col}${out_row + 1}"} if moved else {})})
+    _schedules(wb, co["name"], headers, where, formats, cogs, head_fill)
+    if co.get("analyst"):
+        _analyst_sheet(wb, co, scenarios["base"], val, formats)
     if co.get("quarters"):
         _quarters_sheet(wb, co["quarters"], formats)
     if peers:
@@ -3323,11 +3583,14 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None, d
             deal_sheets.sotp_sheet(wb, {**s_in, "parts": filled}, out["sotp"], out["bridge"], formats)
         deal_sheets.qoe_sheet(wb, (deals_in or {}).get("qoe") or {}, out["qoe"], co["hist"], hl, formats)
         deal_sheets.credit_sheet(wb, co["hist"], hl, formats)
-    cash_proj = f"{get_column_letter(2 + nh)}{rows['cash']}:{get_column_letter(1 + len(headers))}{rows['cash']}"
-    ws.conditional_formatting.add(cash_proj, CellIsRule(operator="lessThan", formula=["0"],
+    cash_proj = f"{get_column_letter(XL_COL0 + nh)}{where['cash'][1]}:{get_column_letter(XL_COL0 + len(headers) - 1)}{where['cash'][1]}"
+    wb["Balance Sheet"].conditional_formatting.add(cash_proj, CellIsRule(operator="lessThan", formula=["0"],
                                                         font=Font(color="C00000", bold=True),
                                                         fill=PatternFill("solid", fgColor="FDE2E1")))
 
+    # an analyst's order: inputs and the answer first, then the statements, then the schedules and the rest
+    wb._sheets.sort(key=lambda w: XL_ORDER.index(w.title) if w.title in XL_ORDER else len(XL_ORDER))
+    wb.active = 0
     polish(wb)
     buf = io.BytesIO()
     wb.save(buf)

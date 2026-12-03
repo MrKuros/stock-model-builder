@@ -28,7 +28,8 @@ def recalc(xlsx, outdir):
     """LibreOffice headless round-trip so formula cells get computed values."""
     subprocess.run(["soffice", "--headless", "--convert-to", "xlsx", "--outdir", str(outdir), str(xlsx)],
                    check=True, capture_output=True, timeout=120)
-    return openpyxl.load_workbook(Path(outdir) / Path(xlsx).name, data_only=True)["Model"]
+    wb = openpyxl.load_workbook(Path(outdir) / Path(xlsx).name, data_only=True)
+    return wb["Assumptions"] if "Assumptions" in wb.sheetnames else wb["Model"]  # a lender's export keeps one Model sheet
 
 
 def stage(name):
@@ -235,6 +236,7 @@ def main():
     if excel:
         stage("three-statement Excel parity")
         excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a)
+        schedules_check(tmp, co, seeded, projs, ex)
     elif suite != "fast":
         print("SKIP Excel formula check: soffice not found", flush=True)
     print("OK: offline rules and API checks" + (", Excel formulas match Python" if excel else ""), flush=True)
@@ -245,16 +247,54 @@ def main():
         print("SKIP live exchanges: use --suite live or LIVE_NET=1", flush=True)
 
 
+def schedules_check(tmp, co, seeded, projs, ex):
+    """The analyst's layout: each statement on its own sheet, a Comment on every line; the schedules and analysis
+    sheets agree with the engine; and our own workbook reader, reading the recalculated export as an analyst's model,
+    gets back the reported years and the active case as the analyst's forecast."""
+    (tmp / "sched").mkdir()
+    (tmp / "sched" / "model.xlsx").write_bytes(model.to_excel(co, seeded, n=5, active="bull"))
+    wb = recalc(tmp / "sched" / "model.xlsx", tmp / "sched" / "calc").parent
+    assert wb.sheetnames[:7] == ["Assumptions", "Scenario Analysis", "Valuation", "Income Statement", "Balance Sheet",
+                                 "Cash Flow Statement", "Ratio Analysis"], wb.sheetnames
+    nh, c0 = len(co["hist"]), model.XL_COL0
+    head = [wb["Income Statement"].cell(model.XL_TOP, c0 + j).value for j in range(nh + 5)]
+    assert head[0] == model.labels(co["dates"])[0] + "A" and head[-1].endswith("E"), head
+    cells, sheets = model.excel_cells()
+    for key, (sheet, row) in cells.items():  # every line says how it's worked out
+        assert wb[sheet].cell(row, 2).value, (key, sheet)
+    at = lambda sheet, label: next(c.row for c in wb[sheet]["A"] if c.value == label)  # noqa: E731
+    val = lambda sheet, label, j: wb[sheet].cell(at(sheet, label), c0 + j).value  # noqa: E731
+    p, e = projs["bull"], ex["bull"]
+    for t in range(5):
+        j = nh + t
+        near = lambda a, b, w: abs(a - b) <= 1e-6 * max(1, abs(b)) or (_ for _ in ()).throw(AssertionError((w, t, a, b)))  # noqa: E731
+        near(val("Working Capital Schedule", "Debtor days (on revenue)", j), e["dso"][t], "debtor days")
+        near(val("Capex Schedule", "Closing net block", j), val("Capex Schedule", "Opening net block", j)
+             + val("Capex Schedule", "Capex", j) - val("Capex Schedule", "Depreciation", j), "net block roll-forward")
+        near(val("Debt Schedule", "Closing borrowings", j), p[t]["borrowings"], "borrowings")
+        near(val("Dividend Schedule", "Payout", j), e["payout"][t], "payout")
+        near(val("Vertical Analysis", "Revenue", j), 1.0, "revenue is all of revenue")
+        near(val("Horizontal Analysis", "Revenue", j), e["growth"][t], "revenue growth")
+    # the round trip: the export read back by the analyst-workbook reader
+    back = model.parse_export(tmp / "sched" / "calc" / "model.xlsx", "Round trip")
+    for h, g in zip(back["hist"], co["hist"]):
+        for k in ("revenue", "pat", "total_assets", "borrowings", "cash", "net_block"):
+            assert abs(h[k] - g[k]) <= 0.01 * max(1, abs(g[k])), (k, h[k], g[k])
+    a = back["analyst"]
+    assert [round(r["revenue"], 4) for r in a["lines"]] == [round(r["revenue"], 4) for r in p], (a["lines"], p)
+    print("OK: an analyst's layout (statements, comments, schedules, analysis) that our own reader reads back", flush=True)
+
+
 def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
     """Recalculate the three-statement exports and compare with the same Python fixtures."""
-    rows = {key: 5 + i for i, (_, key, _) in enumerate(model.LAYOUT) if key}
+    rows = model.excel_cells()[0]  # {key: (sheet, row)}
     for i, s in enumerate(model.SCENARIOS):  # export opens on the active scenario: selector = 1, 2, 3
         (tmp / s).mkdir()
         (tmp / s / "model.xlsx").write_bytes(model.to_excel(co, seeded, n=5, active=s))
         ws = recalc(tmp / s / "model.xlsx", tmp / s / "calc")
         assert ws["B3"].value == i + 1 and ws["C3"].value == s.title(), (ws["B3"].value, ws["C3"].value)
         for j, c in enumerate(projs[s]):  # incl. the per-year driver cells picked by CHOOSE
-            _same(ws, rows, 2 + len(co["hist"]) + j, {**c, **{k: v[j] for k, v in ex[s].items()}}, (s, j))
+            _same(ws, rows, model.XL_COL0 + len(co["hist"]) + j, {**c, **{k: v[j] for k, v in ex[s].items()}}, (s, j))
         vt = model.valuation(projs, co["hist"], None, ex["base"], co["market"], ex, ttm_now=model.ttm_after(co))
         assert vt["ttm"] and vt["ttm"]["pe"], vt["ttm"]  # the TTM column is checked below
         _same_valuation(ws.parent["Valuation"], vt, s)
@@ -267,9 +307,9 @@ def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
         wsf = recalc(tmp / f"filed-{s}" / "model.xlsx", tmp / f"filed-{s}" / "calc")
         pf = model.project(filed["hist"], ex[s], 5)
         for j, c in enumerate(pf):
-            _same(wsf, rows, 2 + len(filed["hist"]) + j, c, ("filed", s, j))
+            _same(wsf, rows, model.XL_COL0 + len(filed["hist"]) + j, c, ("filed", s, j))
         for j, h in enumerate(filed["hist"]):
-            _same(wsf, rows, 2 + j, {k: h[k] for k in ("ebitda", "total_assets", "total_liab", *RETURNS)}, ("filed hist", j))
+            _same(wsf, rows, model.XL_COL0 + j, {k: h[k] for k in ("ebitda", "total_assets", "total_liab", *RETURNS)}, ("filed hist", j))
         _same_quarters(wsf.parent["Quarters"], filed["quarters"])
         _same_peers(wsf.parent["Peers"], peer_t)
     edge = {s: dict(p) for s, p in seeded.items()}
@@ -288,7 +328,7 @@ def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
     dv = wse.parent["Valuation"].data_validations.dataValidation
     assert any("B" in str(d.sqref) and d.formula2 == "1" for d in dv), dv  # the mid-year cell takes 0 or 1 only
     for j, h in enumerate(co["hist"]):  # historical ratio formulas, incl. first year on closing balances
-        _same(ws, rows, 2 + j, {k: h[k] for k in ("ebitda", *RETURNS)}, ("hist", j))
+        _same(ws, rows, model.XL_COL0 + j, {k: h[k] for k in ("ebitda", *RETURNS)}, ("hist", j))
     # zero interest and negative EBITDA must come out blank in both
     zero = dict(a, int_rate=0.0, ebitda_margin=-0.05)
     proj0 = model.project(co["hist"], zero, n=2)
@@ -301,7 +341,7 @@ def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
     (tmp / "zero" / "model.xlsx").write_bytes(model.to_excel(bare, dict.fromkeys(model.SCENARIOS, zero), n=2, val=v0))
     ws0 = recalc(tmp / "zero" / "model.xlsx", tmp / "calc0")
     for j, c in enumerate(proj0):
-        _same(ws0, rows, 2 + len(co["hist"]) + j, c, ("zero", j))
+        _same(ws0, rows, model.XL_COL0 + len(co["hist"]) + j, c, ("zero", j))
     flat0 = model.expand({k: {"start": v, "end": None} for k, v in zero.items()}, 2)
     val0 = model.valuation(dict.fromkeys(model.SCENARIOS, proj0), co["hist"], v0, flat0, None,
                            dict.fromkeys(model.SCENARIOS, flat0))
@@ -331,9 +371,9 @@ def excel_check(tmp, co, seeded, projs, ex, filed, peer_t, a):
         model.to_excel(gap, dict.fromkeys(model.SCENARIOS, payoff), n=10, val=v10))
     ws10 = recalc(tmp / "payoff" / "model.xlsx", tmp / "calc10")
     for j, c in enumerate(proj10):
-        _same(ws10, rows, 2 + len(co["hist"]) + j, {**c, **{k: v[j] for k, v in ep.items()}}, ("payoff", j))
+        _same(ws10, rows, model.XL_COL0 + len(co["hist"]) + j, {**c, **{k: v[j] for k, v in ep.items()}}, ("payoff", j))
     for j, h in enumerate(gh):
-        _same(ws10, rows, 2 + j, {**{k: h[k] for k in ("total_assets", "total_liab", *RETURNS)},
+        _same(ws10, rows, model.XL_COL0 + j, {**{k: h[k] for k in ("total_assets", "total_liab", *RETURNS)},
                                   "chk_bs": round(h["total_assets"] - h["total_liab"], 2)}, ("gap hist", j))
     val10 = model.valuation(dict.fromkeys(model.SCENARIOS, proj10), gh, v10, ep, co["market"],
                             dict.fromkeys(model.SCENARIOS, ep))
@@ -1012,7 +1052,7 @@ def upgrade_check(tmp, co, excel):
         assert "revenue_out" not in b["hist"][-1] and "isn't used" in b["sources"]["notes"][-1], (bad, b["sources"]["notes"])
     if not excel:
         return
-    rows = {key: 5 + i for i, (_, key, _) in enumerate(model.LAYOUT) if key}
+    rows = model.excel_cells()[0]  # {key: (sheet, row)}
     first = model.labels(co["dates"])[0]  # cash-flow capex in the first reported year: FCF has no earlier column
     for name, comp in (("cogs", up), ("rev", up_rev), ("ar", model.upgrade(co, [], {"FY2023": 70.0})),
                        ("ar0", model.upgrade(co, [], {first: 70.0})), ("moved", mo), ("moved_bs", mob)):
@@ -1032,10 +1072,10 @@ def upgrade_check(tmp, co, excel):
             assert ws["B3"].value == i + 1
             for j, c in enumerate(projs[s]):
                 assert abs(c["chk_bs"]) < 1e-6 and abs(c["chk_cash"]) < 1e-6, (name, s, j)
-                _same(ws, rows, 2 + len(comp["hist"]) + j, {**c, **{k: x[j] for k, x in ex[s].items()}}, (name, s, j))
+                _same(ws, rows, model.XL_COL0 + len(comp["hist"]) + j, {**c, **{k: x[j] for k, x in ex[s].items()}}, (name, s, j))
             _same_valuation(ws.parent["Valuation"], v, s)
         for j, h in enumerate(comp["hist"]):  # reported columns: values, ratio formulas, cash-flow capex as a value
-            _same(ws, rows, 2 + j, {**{k: h.get(k) for k in ("cogs", "payables", "lease", "other_liab", "borrowings",
+            _same(ws, rows, model.XL_COL0 + j, {**{k: h.get(k) for k in ("cogs", "payables", "lease", "other_liab", "borrowings",
                                                             "capex", "fcf", "total_liab", *RETURNS)},
                                     **{k: rh[j][k] for k in ("cogs_pct", "dio", "dpo", "int_rate", "capex_pct", "ol_pct",
                                                              "debt_change")}}, (name, "hist", j))
@@ -1048,7 +1088,7 @@ def upgrade_check(tmp, co, excel):
         assert any(k.startswith("Assets (net block) moved out") for k in at) == (name == "moved_bs")
         if moved:  # two inputs in the base year's column, the pro-forma margin a live formula equal to the default's year
             assert moved[0] == "Revenue moved out of the FY2025 base (=HYPERLINK(1) unit sold)", moved
-            col = 1 + len(comp["hist"])
+            col = model.XL_COL0 + len(comp["hist"]) - 1  # the base year's column on the Assumptions sheet
             assert ws.cell(at[moved[0]], col).value == mov["revenue"] and ws.cell(at[moved[0]] + 1, col).value == mov["ebitda"]
             pf = ws.cell(at[moved[0]] + 2, col).value
             assert abs(pf - (h25["ebitda"] - mov["ebitda"]) / (h25["revenue"] - mov["revenue"])) < 1e-9, pf
@@ -2741,7 +2781,7 @@ def xbrl_api_check(server, root, co, data):
         without = client.post("/api/project", json=req).json()["scenarios"]["base"][0]
         assert with_f["lease"] == 30.0 and without["lease"] == 0.0 and abs(with_f["chk_bs"]) < 1e-6, (with_f, without)
         x = client.post("/api/export", json={**req, "filings": [g]})
-        assert x.status_code == 200 and "XBRL filings" in openpyxl.load_workbook(io.BytesIO(x.content))["Model"]["A2"].value
+        assert x.status_code == 200 and "XBRL filings" in openpyxl.load_workbook(io.BytesIO(x.content))["Assumptions"]["A2"].value
     finally:
         server.MODELS = models
         (root / server.MAPPINGS).unlink()
@@ -2903,9 +2943,11 @@ def _same_valuation(vs, v, s):
 
 
 def _same(ws, rows, col, values, where):
-    """Recalculated Excel column equals Python; Python None = blank cell."""
+    """Recalculated Excel column equals Python; Python None = blank cell. rows: {key: row} on ws, or {key: (sheet,
+    row)} (model.excel_cells) on any sheet of ws's workbook."""
     for key, v in values.items():
-        got = ws.cell(rows[key], col).value
+        sheet, row = rows[key] if isinstance(rows[key], tuple) else (ws.title, rows[key])
+        got = ws.parent[sheet].cell(row, col).value
         if v is None:
             assert got in (None, ""), (key, where, got)
         else:

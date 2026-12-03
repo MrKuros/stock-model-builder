@@ -438,10 +438,7 @@ class Deals(BaseModel):
 # Driver values that make the statements impossible, refused with a 422 naming the scenario and driver:
 # key -> (low, high, why). A path is checked at its start and end (the years between lie on the line). Wider than
 # ai.BOUNDS (what a document may plausibly say) and than every rule default.
-LIMITS = {"growth": (-1.0, None, "revenue would turn negative"),
-          "ebitda_margin": (None, 1.0, "EBITDA can't be more than revenue"),
-          "tax_rate": (0.0, 1.0, "tax is a share of profit before tax"),
-          "payout": (0.0, 1.0, "the dividend is a share of net profit")}
+LIMITS = model.LIMITS
 LENDER_LIMITS = {"adv_growth": (-1.0, None, "advances would turn negative"), "tax_rate": LIMITS["tax_rate"], "payout": LIMITS["payout"],
                  "adv_assets": (None, 1.0, "advances are part of total assets, so other assets would turn negative")}
 
