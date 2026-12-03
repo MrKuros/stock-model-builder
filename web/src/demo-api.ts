@@ -2,6 +2,7 @@
  * No saved library/portfolio state is sent to another visitor or written to the API filesystem. */
 import type { Holding, HoldingRow, Ledger, LenderValuation, Txn, ModelDoc, ModelSummary, Multiples, Parsed, PortfolioView, Projection, ScreenHistory, WatchList } from './lib'
 import { handleDemoDocumentRequest, removeDemoReports } from './demo-documents'
+import { cleanBook, type TagBook } from './library'
 
 const KEY = 'stock-model-builder:browser-library:v1'
 const MODEL_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*\/\d{4}-\d{2}-\d{2}(?:-\d{4})?$/
@@ -11,7 +12,7 @@ const SCENARIOS = ['base', 'bear', 'bull'] as const
 const OFFLINE = 'Live exchange access is not configured on this shared site. Upload an Excel financials export instead. Your uploaded models and calculations still work.'
 type Live = { price: number; at: string }
 // prices: the last Yahoo quote per ticker from Refresh prices on Coverage; it reprices the list, never a saved model
-type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[]; transactions?: Txn[]; prices?: Record<string, Live>; screens?: unknown[]; alerts?: unknown[] }
+type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[]; transactions?: Txn[]; prices?: Record<string, Live>; screens?: unknown[]; alerts?: unknown[]; tags?: TagBook }
 type Detail = { parsed: Parsed; projection: Projection; summary: Summary }
 type Summary = ModelSummary & { lender: boolean; multiples: Multiples }
 const cache = new Map<string, { raw: string; result: Promise<Detail> }>()
@@ -396,6 +397,15 @@ export function installDemoApi() {
         const data = read()
         if (method === 'POST') { data.screens = normalizeScreens((await body()).screens); write(data) }
         return response({ screens: data.screens ?? [], damaged: false })
+      }
+      if (path === '/api/tags' && ['GET', 'POST'].includes(method)) { // your tags and lists (library.ts), kept with the library
+        const data = read()
+        if (method === 'POST') {
+          const b = cleanBook(await body())
+          if (!b) throw new ApiError('Nothing saved: a tag or list name needs 1 to 40 characters, up to 20 tags a company and 100 lists.')
+          data.tags = b; write(data)
+        }
+        return response({ ...(data.tags ?? { tags: {}, lists: {} }), damaged: false })
       }
       if (path === '/api/portfolio/paste' && method === 'POST') {
         // read by the server's rules (holdings lines or a broker's tradebook); nothing is kept there

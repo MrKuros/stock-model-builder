@@ -4,6 +4,7 @@
  * Piotroski F and Altman Z, and the technicals. Pure functions only (tests/test_compare.mjs). */
 import type { ModelSummary } from './lib'
 import { cagr, latestRows, valueOf } from './screens'
+import { csv } from './csv'
 
 /** rs: rupees a share; pct: a fraction shown as %; pp: a change in percentage points (0.012 = +1.2 pp); x: times; d: days;
  * n: a count; num: a plain number. */
@@ -147,9 +148,8 @@ export const indexed = (v: (number | null)[]) => { const b = v.find(fin); return
  * unit), others as they read. */
 export function toCsv(cos: ModelSummary[], names: string[]): string {
   const { rows } = rowsFor(cos)
-  const q = (x: string) => /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x
   const unit = (u: Unit) => ({ rs: 'Rs', pct: '%', pp: 'pp', x: 'times', d: 'days', n: 'count', num: '' })[u]
   const num = (v: number | null, u: Unit) => v == null ? '' : String(+(u === 'pct' || u === 'pp' ? v * 100 : v).toFixed(u === 'd' || u === 'n' ? 0 : 2))
   const lines = [['Group', 'Measure', 'Unit', 'Better', ...names], ...rows.map(r => [r.group, r.label, unit(r.unit), r.better ?? '', ...cos.map(c => num(r.of(c), r.unit))])]
-  return lines.map(l => l.map(q).join(',')).join('\r\n') + '\r\n'
+  return csv(lines)
 }

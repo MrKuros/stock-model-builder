@@ -10,6 +10,8 @@ const out = mkdtempSync(join(tmpdir(), 'stock-browser-api-'))
 try {
   const source = readFileSync(new URL('src/demo-api.ts', root), 'utf8')
   writeFileSync(join(out, 'demo-api.js'), ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)
+  for (const f of ['library', 'csv']) // the tags and lists rules the browser library keeps them by
+    writeFileSync(join(out, `${f}.js`), ts.transpileModule(readFileSync(new URL(`src/${f}.ts`, root), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)
   writeFileSync(join(out, 'demo-documents.js'), 'exports.handleDemoDocumentRequest = async () => null; exports.removeDemoReports = async () => {}\n')
   const records = new Map(), calls = [], ledgerBodies = []
   let quota = false, quoteDown = false
@@ -141,6 +143,13 @@ try {
   assert.deepEqual(JSON.parse([...records.values()][0]).screens, [mine])
   assert.equal((await fetch('/api/screens', json({ screens: [{ ...mine, groups: [{ conditions: [{ metric: 'roce', op: '!=', value: 1 }] }] }] }))).status, 422)
   assert.deepEqual((await (await fetch('/api/screens')).json()).screens, [mine], 'A refused save keeps the saved screens')
+  // Tags and lists: kept in the browser library, cleaned as the server would; a refused save keeps what was there
+  assert.deepEqual(await (await fetch('/api/tags')).json(), { tags: {}, lists: {}, damaged: false })
+  const book = await (await fetch('/api/tags', json({ tags: { tcs: [' Core', 'Core', 'IT'], infy: [] }, lists: { 'Q3 review': ['tcs', 'tcs'] } }))).json()
+  assert.deepEqual(book, { tags: { tcs: ['Core', 'IT'] }, lists: { 'Q3 review': ['tcs'] }, damaged: false })
+  assert.equal((await fetch('/api/tags', json({ tags: { 'Bad Slug': ['x'] } }))).status, 422)
+  assert.equal((await fetch('/api/tags', json({ tags: { tcs: ['x'.repeat(41)] } }))).status, 422)
+  assert.deepEqual((await (await fetch('/api/tags')).json()).tags, { tcs: ['Core', 'IT'] }, 'A refused save keeps the tags')
   assert.equal((await fetch('/api/nse/sector', json({ sector: 'Banks' }))).status, 503, 'No NSE list on the shared site')
   assert.equal((await (await fetch('https://other.example/api/models')).json()).fallback, true, 'Do not intercept other origins')
   const ctl = new AbortController(); ctl.abort()
