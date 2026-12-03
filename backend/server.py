@@ -35,6 +35,7 @@ from backend import merger
 from backend import montecarlo
 from backend import qoe
 from backend import risk
+from backend import feeds
 from backend import workbook
 from backend import yahoo
 from backend import scores
@@ -2508,6 +2509,17 @@ def bse(root=None):
         return _clients[key]
 
 
+def regulators(root=None):
+    """SEBI's and RBI's press-release feeds: a polite client of their own, no home page first."""
+    root = root or MODELS
+    with _clients_lock:
+        key = (root, "regulators")
+        if key not in _clients:
+            _clients[key] = sources.Client(root / CACHE / "regulators", feeds.REG_HOSTS, None, name="SEBI and RBI",
+                                           api={"Accept": "application/rss+xml, application/xml, text/xml, */*"})
+        return _clients[key]
+
+
 def quote_of(sym, root=None, **kw):
     """sources.quote from NSE, or from BSE for a scrip code (a company listed only there)."""
     return sources.bse_quote(bse(root), sym, **kw) if sources.is_code(sym) else sources.quote(nse(root), sym, **kw)
@@ -3909,6 +3921,25 @@ def remove_model(model_id: str):
 
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")  # the install manifest
+
+
+# ---------- today in your companies: the exchanges' published feeds and files (backend/feeds.py) ----------
+
+class Covered(BaseModel):
+    symbol: Annotated[str, Field(pattern=r"^[A-Z0-9&-]{1,20}$")] | None = None
+    name: str = Field("", max_length=200)
+    code: Annotated[str, Field(pattern=r"^\d{6}$")] | None = None  # BSE scrip code
+
+
+class TodayRequest(BaseModel):
+    companies: list[Covered] = Field(default_factory=list, max_length=500)
+
+
+@app.post("/api/feeds/today")
+def feeds_today(req: TodayRequest):
+    """Today's exchange filings and large deals in the companies covered, and SEBI's and RBI's latest press
+    releases: published feeds and files only, each item linked to its original."""
+    return feeds.today(nse(), bse(), regulators(), [c.model_dump() for c in req.companies])
 
 
 class AppPages(StaticFiles):

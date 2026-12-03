@@ -116,3 +116,17 @@
   .cov-tools, .cov-row { padding-left: 14px; padding-right: 14px; }
 }
 .watching .empty-state { margin-top: 12px; }
+
+/* Today in your companies (Today.tsx): the exchanges' latest filings and deals, regulators' releases */
+.today { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; display: grid; gap: 10px; margin-top: 22px; min-width: 0; }
+.today-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; }
+.today-head h2 { margin: 0; font-size: var(--fs-16); }
+.today-block { display: grid; gap: 6px; min-width: 0; }
+.today-block h3 { margin: 0; font-size: var(--fs-14); }
+.today-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.today-list li { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--rule); font-size: var(--fs-14); }
+.today-meta { color: var(--ink-3); font-size: var(--fs-12); white-space: nowrap; }
+.today-text { display: block; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .today-list li { grid-template-columns: minmax(0, 1fr); } }
+.today .pos { color: var(--pos); font-weight: 600; }
+.today .neg { color: var(--neg); font-weight: 600; }

@@ -586,6 +586,13 @@ def market_quotes(req: server.QuotesRequest, request: Request):
     return server.market_quotes(req)
 
 
+@app.post("/api/feeds/today")
+def feeds_today(req: server.TodayRequest, request: Request):
+    if not pdf_ai.allow("feeds:" + _client(request), limit=int(os.environ.get("FEEDS_LIMIT", "20"))):
+        raise HTTPException(429, "Too many refreshes from this connection. Wait a few minutes and try again.")
+    return server.feeds_today(req)
+
+
 app.post("/api/peers/yahoo")(server.peers_yahoo)
 app.post("/api/merger/target/yahoo")(server.merger_target_yahoo)
 app.post("/api/peers/similar")(server.peers_similar)
