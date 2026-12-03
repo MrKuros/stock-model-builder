@@ -5366,6 +5366,56 @@ app.post("/api/alerts/apply")(alerts_apply)
 # ---- end Alerts ----
 
 
+# ---- Tags and lists: your own labels on library companies, and named lists of them (Coverage, Screens, Compare) ----
+from pydantic import StringConstraints  # noqa: E402  kept with its endpoints
+
+TAGS = "tags.json"  # library root, beside portfolio.json: {"tags": {slug: [tag]}, "lists": {name: [slug]}}
+LibSlug = Annotated[str, Field(pattern=r"^[a-z0-9-]{1,80}$")]  # a company's folder in the library
+TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+def _unique(xs):
+    """Each name once, in the order first given (" core" and "core " are the same tag once trimmed)."""
+    return list(dict.fromkeys(xs))
+
+
+class TagBook(BaseModel):
+    tags: dict[LibSlug, Annotated[list[TagName], AfterValidator(_unique), Field(max_length=20)]] = Field(default_factory=dict, max_length=3000)
+    lists: dict[TagName, Annotated[list[LibSlug], AfterValidator(_unique), Field(max_length=500)]] = Field(default_factory=dict, max_length=100)
+
+    @model_validator(mode="after")
+    def _drop_empty(self):  # a company with no tags left is no longer listed
+        self.tags = {k: v for k, v in self.tags.items() if v}
+        return self
+
+
+def _tags(strict=False):
+    """(book, damaged), as _screens: a damaged file reads as empty; strict makes it a 409, so a save never replaces it."""
+    try:
+        return TagBook.model_validate_json((MODELS / TAGS).read_bytes()).model_dump(), False
+    except FileNotFoundError:
+        return TagBook().model_dump(), False
+    except (OSError, ValidationError):
+        if strict:
+            raise HTTPException(409, f"{TAGS} in the models folder is damaged; move it away and try again.")
+        return TagBook().model_dump(), True
+
+
+@app.get("/api/tags")
+def tags_get():
+    book, damaged = _tags()
+    return {**book, "damaged": damaged}
+
+
+@app.post("/api/tags")
+def tags_post(req: TagBook):
+    """The whole book of tags and lists (a change on any page sends it all back, like saved screens)."""
+    _tags(strict=True)
+    _write(MODELS / TAGS, req.model_dump_json().encode())
+    return {**req.model_dump(), "damaged": False}
+# ---- end Tags and lists ----
+
+
 class AppPages(StaticFiles):
     """web/dist, plus the app's own page addresses (/c/tcs/valuation...): any other path without a file extension gets
     index.html, so a page opened from its URL, a reload or a new tab works. /api never falls back: a wrong API path is a
