@@ -135,8 +135,8 @@ function AlertForm({ target, targets, onDone }: { target?: Target; targets: Targ
   const [category, setCategory] = useState('any')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => { // a first number that makes sense: today's price, or the usual RSI and move levels
-    setText(unit === 'Rs' && t?.price ? String(Math.round(t.price)) : LEVEL[kind] != null ? String(LEVEL[kind]) : '')
+  useEffect(() => { // a first number that makes sense: 10% above or below today's price (today's own would fire at once), or the usual RSI and move levels
+    setText(unit === 'Rs' && t?.price ? String(Math.round(t.price * (kind === 'price_below' ? 0.9 : 1.1))) : LEVEL[kind] != null ? String(LEVEL[kind]) : '')
   }, [kind, t?.key]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!t) return <p className="small">Add a company or watch a ticker first.</p>
   const level = Number(text.replace(/,/g, ''))
