@@ -211,18 +211,19 @@ def returns(b, prices, today=None, nifty=None):
                      "put_in": put_in, "taken_out": taken,
                      "absolute": (value + taken - put_in) / put_in if value is not None and put_in > 0 else None,
                      "xirr": x, "why": why, "bench_value": bv, "bench_xirr": bx})
-    known = [r for r in rows if r["value"] is not None]
-    value = sum(r["value"] for r in known)
-    put_in, taken = sum(r["put_in"] for r in known), sum(r["taken_out"] for r in known)
+    priced = all(r["value"] is not None for r in rows)  # a total value only when every holding has a price
+    value = sum(r["value"] for r in rows) if priced else None
+    put_in, taken = sum(r["put_in"] for r in rows), sum(r["taken_out"] for r in rows)
     tv, tx = bench(all_flows, nifty, today) if all_ok and nifty else (None, None)
-    held_cost = sum(r["invested"] for r in known if r["qty"] > 1e-9)
+    held_cost = sum(r["invested"] for r in rows if r["qty"] > 1e-9)
     div12 = sum(r["dividends_12m"] for r in rows)
-    total = {"value": value if known else None, "invested": held_cost,
-             "unrealised": sum(r["unrealised"] or 0 for r in known), "realised": sum(r["realised"] for r in rows),
+    total = {"value": value, "invested": held_cost,
+             "unrealised": sum(r["unrealised"] or 0 for r in rows) if priced else None,
+             "realised": sum(r["realised"] for r in rows),
              "dividends": sum(r["dividends"] for r in rows), "dividends_12m": div12,
              "yield_on_cost": div12 / held_cost if held_cost > 0 and div12 else None,
              "put_in": put_in, "taken_out": taken,
-             "absolute": (value + taken - put_in) / put_in if known and put_in > 0 else None,
+             "absolute": (value + taken - put_in) / put_in if priced and put_in > 0 else None,
              "xirr": xirr(all_flows + [(today, value)]) if all_ok and all_flows else None,
              "why": None if all_ok else ", ".join(f"{r['symbol']} ({r['why']})" for r in rows if r["why"]),
              "bench_value": tv, "bench_xirr": tx}

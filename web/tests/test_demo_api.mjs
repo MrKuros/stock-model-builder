@@ -11,7 +11,7 @@ try {
   const source = readFileSync(new URL('src/demo-api.ts', root), 'utf8')
   writeFileSync(join(out, 'demo-api.js'), ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)
   writeFileSync(join(out, 'demo-documents.js'), 'exports.handleDemoDocumentRequest = async () => null; exports.removeDemoReports = async () => {}\n')
-  const records = new Map(), calls = []
+  const records = new Map(), calls = [], ledgerBodies = []
   let quota = false, quoteDown = false
   globalThis.localStorage = { getItem: k => records.get(k) ?? null, setItem: (k, v) => { if (quota) throw new DOMException('Full', 'QuotaExceededError'); records.set(k, v) } }
   globalThis.location = { origin: 'https://analysis.example', href: 'https://analysis.example/' }
@@ -41,6 +41,16 @@ try {
       if (body.add) return Response.json({ alerts: [...body.alerts, { id: `a${body.alerts.length}`, ...body.add }], fired: [] })
       if (body.check) return Response.json({ alerts: body.alerts.map(a => ({ ...a, fired_at: 'now' })), fired: body.alerts })
       return Response.json({ detail: 'No alert with that id' }, { status: 404 })
+    }
+    if (path === '/api/portfolio/parse') {
+      const body = input instanceof Request ? await input.clone().json() : JSON.parse(init.body)
+      if (body.text.includes('BAD')) return Response.json({ detail: 'Nothing saved. Line 3: quantity and average cost must be numbers.' }, { status: 422 })
+      return Response.json({ holdings: [], transactions: [{ date: '2026-01-02', symbol: 'TEST-INDUSTRIES-LTD', type: 'buy', qty: 1, price: 8, charges: 0, ratio: null }], skipped: 1, kind: 'transactions' })
+    }
+    if (path === '/api/portfolio/ledger') {
+      const body = input instanceof Request ? await input.clone().json() : JSON.parse(init.body)
+      ledgerBodies.push(body)
+      return Response.json({ holdings: [{ symbol: 'TEST-INDUSTRIES-LTD', qty: 4, cost: 5.75 }], rows: [], total: { xirr: null }, realised: [], dividends: [], tax: [], problems: [], undated: ['TEST-INDUSTRIES-LTD'], actions: [] })
     }
     if (path === '/api/portfolio/export') return new Response('workbook', { headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' } })
     return Response.json({ fallback: true, method: init?.method ?? 'GET' })
@@ -96,6 +106,14 @@ try {
   const beforePaste = [...records.values()][0]
   assert.equal((await fetch('/api/portfolio/paste', json({ text: 'symbol,qty,cost\nTEST,2,10\nBAD,no,10', replace: true }))).status, 422)
   assert.equal([...records.values()][0], beforePaste, 'Invalid pasted batch cannot save partial holdings')
+  // a tradebook: its transactions kept in the browser; the holdings come from the server's ledger, with the prices sent
+  const traded = await (await fetch('/api/portfolio/paste', json({ text: 'date,symbol,type,qty,price\n2026-01-02,TEST-INDUSTRIES-LTD,buy,1,8' }))).json()
+  assert.deepEqual(traded.pasted, { holdings: 0, transactions: 1, skipped: 1 })
+  assert.equal(traded.transactions.length, 1)
+  assert.equal(traded.holdings[0].qty, 4)
+  assert.equal(traded.ledger.undated[0], 'TEST-INDUSTRIES-LTD')
+  assert.equal(ledgerBodies.at(-1).prices['TEST-INDUSTRIES-LTD'], 10)
+  assert.equal((await (await fetch('/api/portfolio', json({ holdings: traded.opening, transactions: [] }))).json()).ledger, null)
   assert.equal((await fetch('/api/portfolio.xlsx')).status, 200)
   assert.equal(calls.at(-1), '/api/portfolio/export')
   const request = new Request('https://analysis.example/api/models', json(doc))

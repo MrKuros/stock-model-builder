@@ -1,6 +1,6 @@
 /** Browser-owned persistence for the hosted workstation. Installed only by the hosted entry point.
  * No saved library/portfolio state is sent to another visitor or written to the API filesystem. */
-import type { Holding, HoldingRow, LenderValuation, ModelDoc, ModelSummary, Multiples, Parsed, PortfolioView, Projection, ScreenHistory, WatchList } from './lib'
+import type { Holding, HoldingRow, Ledger, LenderValuation, Txn, ModelDoc, ModelSummary, Multiples, Parsed, PortfolioView, Projection, ScreenHistory, WatchList } from './lib'
 import { handleDemoDocumentRequest, removeDemoReports } from './demo-documents'
 
 const KEY = 'stock-model-builder:browser-library:v1'
@@ -11,7 +11,7 @@ const SCENARIOS = ['base', 'bear', 'bull'] as const
 const OFFLINE = 'Live exchange access is not configured on this shared site. Upload an Excel financials export instead. Your uploaded models and calculations still work.'
 type Live = { price: number; at: string }
 // prices: the last Yahoo quote per ticker from Refresh prices on Coverage; it reprices the list, never a saved model
-type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[]; prices?: Record<string, Live>; screens?: unknown[]; alerts?: unknown[] }
+type Store = { version: 1; models: Record<string, ModelDoc>; watch: WatchList['watch']; holdings: Holding[]; transactions?: Txn[]; prices?: Record<string, Live>; screens?: unknown[]; alerts?: unknown[] }
 type Detail = { parsed: Parsed; projection: Projection; summary: Summary }
 type Summary = ModelSummary & { lender: boolean; multiples: Multiples }
 const cache = new Map<string, { raw: string; result: Promise<Detail> }>()
@@ -187,42 +187,16 @@ function normalizeHoldings(input: unknown): Holding[] {
   }
   return [...found.values()]
 }
-function csvRows(text: string) {
-  const lines = text.split(/\r?\n/).filter(l => l.trim())
-  const parse = (line: string) => {
-    if (line.includes('\t')) return line.split('\t').map(v => v.trim())
-    const cells: string[] = []; let value = '', quoted = false
-    for (let i = 0; i < line.length; i++) {
-      const c = line[i]
-      if (c === '"' && line[i + 1] === '"' && quoted) { value += '"'; i++ }
-      else if (c === '"') quoted = !quoted
-      else if (c === ',' && !quoted) { cells.push(value.trim()); value = '' }
-      else value += c
-    }
-    if (quoted) throw new ApiError('Nothing saved: a CSV line has an unclosed quote.')
-    cells.push(value.trim()); return cells
-  }
-  if (!lines.length) throw new ApiError('No holdings in the pasted text.')
-  let columns = [0, 1, 2]
-  const first = parse(lines[0]), names = first.map(v => v.toLowerCase().replace(/[^a-z]/g, ''))
-  if (!first.some(v => /^\s*(?:rs\.?|inr|₹)?\s*[\d.,]+\s*$/i.test(v))) {
-    const roles = [names.findIndex(v => /^(instrument|symbol|tradingsymbol|scrip|stock)/.test(v)), names.findIndex(v => ['qty', 'quantity', 'quantityavailable', 'availableqty'].includes(v)), names.findIndex(v => /^(avg|average).*?(cost|price)|^buyav/.test(v))]
-    if (roles.some(i => i < 0) && first.length !== 3) throw new ApiError('Nothing saved: the CSV header needs symbol, quantity and average cost columns.')
-    if (roles.every(i => i >= 0)) columns = roles
-    lines.shift()
-  }
-  const number = (v: string) => Number(v.replace(/^(?:rs\.?|inr|₹)/i, '').replace(/[,\s]/g, '') || 'invalid')
-  return normalizeHoldings(lines.map((line, i) => {
-    const cells = parse(line)
-    if (cells.length <= Math.max(...columns)) throw new ApiError(`Nothing saved: line ${i + 1} needs symbol, quantity and average cost.`)
-    return { symbol: cells[columns[0]], qty: number(cells[columns[1]]), cost: number(cells[columns[2]]) }
-  }))
-}
 async function portfolio(fetcher: typeof fetch): Promise<PortfolioView> {
   const store = read(), all = new Map((await summaries(fetcher)).map(m => [m.id, m]))
   const catalog = latest(store).map(([id, doc]) => ({ id, doc, symbol: localSymbol(id, doc) }))
-  const rows: HoldingRow[] = store.holdings.map(h => {
-    const entry = catalog.find(c => c.symbol === h.symbol), m = entry && all.get(entry.id)
+  const model = (symbol: string) => { const entry = catalog.find(c => c.symbol === symbol); return entry && all.get(entry.id) }
+  // transactions: the server's ledger (backend/ledger.py) works out the holdings and returns; nothing is kept there
+  const transactions = store.transactions ?? []
+  const ledger = transactions.length ? await checked<Ledger>(fetcher, '/api/portfolio/ledger', { holdings: store.holdings, transactions,
+    prices: Object.fromEntries([...new Set([...store.holdings, ...transactions].map(t => t.symbol))].map(s => [s, model(s)?.price ?? null])) }) : null
+  const rows: HoldingRow[] = (ledger?.holdings ?? store.holdings).map(h => {
+    const m = model(h.symbol)
     const price = m?.price ?? null, value = price && price > 0 ? price * h.qty : null
     const fv = m?.values?.base ?? null
     return { ...h, name: m?.company ?? null, id: m?.id ?? null, price, price_at: m?.price_at ?? null, value,
@@ -242,7 +216,7 @@ async function portfolio(fetcher: typeof fetch): Promise<PortfolioView> {
     const cover = positive.reduce((sum, r) => sum + r.weight!, 0)
     multiples[key] = { value: cover ? cover / positive.reduce((sum, r) => sum + r.weight! / r.multiples![key]!, 0) : null, cover }
   }
-  return { holdings: rows, damaged: false,
+  return { holdings: rows, damaged: false, opening: store.holdings, transactions, ledger,
     total: { value: priced.length ? total : null, invested, pnl: priced.length ? total - invested : null,
       unpriced: rows.filter(r => r.value == null).map(r => r.symbol), fv: valued.length ? fair : null,
       fv_cover: valued.reduce((sum, r) => sum + r.weight!, 0), upside: valued.length ? fair / valued.reduce((sum, r) => sum + r.value!, 0) - 1 : null },
@@ -388,7 +362,15 @@ export function installDemoApi() {
         return response(await run)
       }
       if (path === '/api/portfolio' && ['GET', 'POST'].includes(method)) {
-        if (method === 'POST') { const data = read(); data.holdings = normalizeHoldings((await body()).holdings); write(data) }
+        if (method === 'POST') {
+          const value = await body(), data = read()
+          data.holdings = normalizeHoldings(value.holdings)
+          if (value.transactions !== undefined) {  // the server checks them (a 422 names what is wrong) before they are kept
+            await checked(original, '/api/portfolio/ledger', { holdings: data.holdings, transactions: value.transactions })
+            data.transactions = value.transactions as Txn[]
+          }
+          write(data)
+        }
         return response(await portfolio(original))
       }
       if (path === '/api/screens' && ['GET', 'POST'].includes(method)) {
@@ -397,9 +379,15 @@ export function installDemoApi() {
         return response({ screens: data.screens ?? [], damaged: false })
       }
       if (path === '/api/portfolio/paste' && method === 'POST') {
-        const value = await body(), rows = csvRows(String(value.text ?? '')), data = read()
-        data.holdings = normalizeHoldings(value.replace ? rows : [...data.holdings, ...rows]); write(data)
-        return response(await portfolio(original))
+        // read by the server's rules (holdings lines or a broker's tradebook); nothing is kept there
+        const value = await body(), got = await checked<{ holdings: Holding[]; transactions: Txn[]; skipped: number }>(original, '/api/portfolio/parse', { text: String(value.text ?? '') })
+        if (!Array.isArray(got.holdings) || !Array.isArray(got.transactions)) throw new ApiError('The pasted text could not be read.')
+        const data = read()
+        data.holdings = normalizeHoldings(value.replace ? got.holdings : [...data.holdings, ...got.holdings])
+        data.transactions = value.replace ? got.transactions : [...data.transactions ?? [], ...got.transactions]
+        if (data.transactions.length > 3000) throw new ApiError('A portfolio holds up to 3,000 transactions.')
+        write(data)
+        return response({ ...await portfolio(original), pasted: { holdings: got.holdings.length, transactions: got.transactions.length, skipped: got.skipped } })
       }
       if (path === '/api/portfolio.xlsx' && method === 'GET') return original('/api/portfolio/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ portfolio: await portfolio(original) }), signal: req.signal })
       if (path === '/api/peers/candidates' && method === 'POST') {
@@ -424,7 +412,7 @@ export function installDemoApi() {
         const q = String((await body()).q ?? '').toLowerCase()
         return response({ results: browserCompanies().filter(c => c.name.toLowerCase().includes(q) || c.symbol.toLowerCase().includes(q)).map(({ symbol, name }) => ({ symbol, name })), error: 'Search covers uploaded browser companies. Use Excel upload to add a new company; live exchange discovery is not configured.' })
       }
-      const pure = new Set(['/api/feeds/today', '/api/funds/holders', '/api/import/financials', '/api/import/ai', '/api/import/extract', '/api/ask/answer', '/api/health', '/api/sample', '/api/parse', '/api/project', '/api/export', '/api/company', '/api/defaults', '/api/restated', '/api/track/apply', '/api/guidance/check', '/api/guidance/evaluate', '/api/xbrl', '/api/portfolio/export', '/api/peers/metrics', '/api/merger/target', '/api/montecarlo', '/api/risk/parse', '/api/market/fetch', '/api/market/search', '/api/peers/yahoo', '/api/merger/target/yahoo', '/api/peers/similar', '/api/risk/portfolio', '/api/fund', '/api/assumptions/draft', '/api/assumptions/check', '/api/notes/plan', '/api/notes/approve', '/api/market/bands', '/api/market/delivery', '/api/company/events', '/api/company/shareholding', '/api/company/shareholding/files', '/api/indices', '/api/indices/history', '/api/company/governance', '/api/company/governance/files', '/api/company/segments', '/api/company/segments/files', '/api/company/ratings', '/api/company/ratings/pdf', '/api/company/ratings/read', '/api/ipos', '/api/economy', '/api/market/today', '/api/market/eod'])
+      const pure = new Set(['/api/feeds/today', '/api/funds/holders', '/api/import/financials', '/api/import/ai', '/api/import/extract', '/api/ask/answer', '/api/health', '/api/sample', '/api/parse', '/api/project', '/api/export', '/api/company', '/api/defaults', '/api/restated', '/api/track/apply', '/api/guidance/check', '/api/guidance/evaluate', '/api/xbrl', '/api/portfolio/export', '/api/peers/metrics', '/api/merger/target', '/api/montecarlo', '/api/risk/parse', '/api/market/fetch', '/api/market/search', '/api/peers/yahoo', '/api/merger/target/yahoo', '/api/peers/similar', '/api/risk/portfolio', '/api/fund', '/api/assumptions/draft', '/api/assumptions/check', '/api/notes/plan', '/api/notes/approve', '/api/market/bands', '/api/market/delivery', '/api/company/events', '/api/company/shareholding', '/api/company/shareholding/files', '/api/indices', '/api/indices/history', '/api/company/governance', '/api/company/governance/files', '/api/company/segments', '/api/company/segments/files', '/api/company/ratings', '/api/company/ratings/pdf', '/api/company/ratings/read', '/api/ipos', '/api/economy', '/api/market/today', '/api/market/eod', '/api/portfolio/history', '/api/portfolio/parse', '/api/portfolio/ledger'])
       if (pure.has(path)) return original(req)
       if (path.startsWith('/api/nse/') || path === '/api/watch/prices' || path === '/api/track/check') throw new ApiError(OFFLINE, 503)
       if (path.startsWith('/api/notes/') || path.startsWith('/api/assumptions/') || path.startsWith('/api/flags/') || path.startsWith('/api/oneoffs/') || path.startsWith('/api/note/') || path === '/api/peers/pick' || path.startsWith('/api/mappings/')) throw new ApiError('This action needs an AI provider or persistent source service that is not configured on the shared site. You can edit assumptions manually and inspect uploaded evidence.', 503)

@@ -1,8 +1,9 @@
 import { FundReturnsSection, PortfolioRiskSection } from './PortfolioRisk'
+import { ReturnsSection, TransactionsSection } from './PortfolioLedger'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { DL, Menu, PageHead, Verdict, slugOf } from './Shell'
 import { pathOf, placed } from './route'
-import { api, dec2, fmt, money, pc, postJson, properName, qfy, rs, signed, type Holding, type HoldingRow, type ModelSummary, type PortfolioView } from './lib'
+import { api, dec2, fmt, money, pc, postJson, properName, qfy, rs, signed, type Holding, type HoldingRow, type ModelSummary, type PortfolioView, type Txn } from './lib'
 import { Prices } from './Watch'
 import { Q_WORD } from './Tracking'
 import { T } from './Term'
@@ -41,7 +42,12 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
     try { setP(await api<PortfolioView>('/api/portfolio', postJson({ holdings }))); setMsg(done); return true }
     catch (e) { setMsg(<span className="bad">Not saved: {(e as Error).message}</span>); return false }
   }
-  const list = (): Holding[] => (p?.holdings ?? []).map(({ symbol, qty, cost }) => ({ symbol, qty, cost }))
+  const saveAll = async (opening: Holding[], transactions: Txn[], done: ReactNode) => {
+    try { setP(await api<PortfolioView>('/api/portfolio', postJson({ holdings: opening, transactions }))); setMsg(done); return true }
+    catch (e) { setMsg(<span className="bad">Not saved: {(e as Error).message}</span>); return false }
+  }
+  // the holdings typed without a date (the rest come from transactions)
+  const list = (): Holding[] => (p?.opening ?? p?.holdings ?? []).map(({ symbol, qty, cost }) => ({ symbol, qty, cost }))
   const remove = (r: HoldingRow) => {
     const before = list()
     save(before.filter(h => h.symbol !== r.symbol), <>Removed {r.symbol}. <button type="button" className="link" onClick={() => save(before, `Restored ${r.symbol}.`)}>Undo</button></>)
@@ -64,7 +70,7 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
   const unmodelled = p.holdings.filter(r => !r.id && r.name)
   const fresh = p.holdings.filter(r => r.new_results?.length)
   const withFv = p.holdings.filter(r => r.fv != null && r.value != null).length
-  const answer = !p.holdings.length ? 'No holdings yet: add one under Add a holding, or paste them as CSV.'
+  const answer = !p.holdings.length ? 'No holdings yet: add one under Add a holding, add a transaction, or paste your holdings or tradebook as CSV.'
     : t.value == null ? `${p.holdings.length} holding${p.holdings.length > 1 ? 's' : ''}, none with a CMP yet: ${import.meta.env.VITE_DEMO === '1' ? 'enter one on each company’s Valuation page' : 'refresh prices'}.`
     : <>Market value <b className="num mkt">Rs {money(t.value)}</b> across {p.holdings.length} holding{p.holdings.length > 1 ? 's' : ''}{t.unpriced.length ? ` (${t.unpriced.length} without a CMP)` : ''}; unrealised P&L{' '}
       <b className="num">{sgn(t.pnl, 'rs')}</b> ({sgn(t.pnl != null && t.invested ? t.pnl / t.invested : null, 'pct')}).
@@ -80,7 +86,7 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
     <main id="main" className="page portfolio" tabIndex={-1}>
       <PageHead label="Library" title="Portfolio"
         purpose={<>Your holdings at <T k="cmp" /> against each company’s base-case <T k="fv" />, with look-through multiples, sector exposure
-          and concentration. {import.meta.env.VITE_DEMO === '1' ? 'Saved in this browser. Match holdings to the uploaded-company identifiers listed below.' : <>Stored on this computer in <code>models/portfolio.json</code>.</>} Analysis, not a recommendation.</>}
+          and concentration; from your transactions, your returns (XIRR) against the Nifty 50, dividends and gains by tax year. {import.meta.env.VITE_DEMO === '1' ? 'Saved in this browser. Match holdings to the uploaded-company identifiers listed below.' : <>Stored on this computer in <code>models/portfolio.json</code>.</>} Analysis, not a recommendation.</>}
         answer={answer} next={next} />
       {import.meta.env.VITE_DEMO === '1' && <BrowserHoldingNames />}
       {p.damaged && <p className="notice-bar inline bad" role="alert"><code>portfolio.json</code> in the models folder is damaged, so no holdings
@@ -90,7 +96,7 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
       <div className="pf-main">
       {!p.holdings.length && <EmptyState title="No holdings yet"
         example={<pre className="pf-ex">{'symbol,qty,cost\nTCS,100,3200\nHDFCBANK,250,1610.50'}</pre>}>
-        Add each holding as symbol, quantity and average cost, or paste them as CSV. Each one is valued at CMP against its company’s
+        Add each holding as symbol, quantity and average cost, add dated transactions, or paste your holdings or a broker’s tradebook as CSV. Each one is valued at CMP against its company’s
         base-case fair value, with look-through multiples and concentration.</EmptyState>}
       {p.holdings.length > 0 && <>
         <dl className="pf-kpis">
@@ -121,7 +127,9 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
                 <th scope="col">Qty</th><th scope="col">Avg cost</th><th scope="col"><T k="mv">Mkt value</T></th><th scope="col"><T k="pe" /></th>
                 <th scope="col"><T k="ev_ebitda" /> · <T k="pb" /></th><th scope="col">Flags · results</th><th scope="col"><span className="sr">Actions</span></th>
               </tr></thead>
-              <tbody>{rows.map(r => <Row key={r.symbol} r={r} onEdit={() => { setEdit({ symbol: r.symbol, qty: r.qty, cost: r.cost }); formRef.current?.scrollIntoView({ block: 'center' }) }} onRemove={() => remove(r)} />)}</tbody>
+              <tbody>{rows.map(r => { const o = list().find(h => h.symbol === r.symbol)
+                return <Row key={r.symbol} r={r} onRemove={o ? () => remove(r) : undefined}
+                  onEdit={() => { if (!o) return document.getElementById('txn-h')?.scrollIntoView({ block: 'start' }); setEdit(o); formRef.current?.scrollIntoView({ block: 'center' }) }} /> })}</tbody>
               <tfoot><tr className="total">
                 <th scope="row">Total</th><td /><td className="ours">{fmt(t.upside, 'pct')}</td><td>{t.fv != null ? money(t.fv) : '–'}</td>
                 <td>{money(t.pnl)}</td><td>{t.value != null ? '100.0%' : '–'}</td><td /><td /><td>{money(t.value)}</td>
@@ -164,6 +172,8 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
           </ul>
         </section>}
       </>}
+      {(p.ledger || p.transactions?.length) ? <ReturnsSection p={p} /> : null}
+      <TransactionsSection p={p} onSave={saveAll} symbols={[...new Set([...p.holdings.map(r => r.symbol), ...(models ?? []).map(m => m.symbol).filter((s): s is string => !!s)])]} />
       </div>
       <aside className="pf-panel" aria-labelledby="add-h">
         <h2 id="add-h">{edit && p.holdings.some(h => h.symbol === edit.symbol) ? `Edit ${edit.symbol}` : 'Add a holding'}</h2>
@@ -177,7 +187,7 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
             if (ok) setEdit(null)
             return ok
           }} />
-        <Paste onDone={x => { setP(x); setMsg('Holdings saved from the pasted lines.') }} />
+        <Paste onDone={x => { setP(x); setMsg(x.pasted?.transactions ? `Added ${x.pasted.transactions} transaction${x.pasted.transactions > 1 ? 's' : ''}${x.pasted.skipped ? ` (${x.pasted.skipped} rows skipped: orders not executed, or futures and options)` : ''}.` : 'Holdings saved from the pasted lines.') }} />
         {msg && <p className="small" role="status">{msg}</p>}
       </aside>
       </div>
@@ -197,7 +207,7 @@ function Kpi({ k, v, sub, tone: t = '' }: { k: ReactNode; v: string; sub?: strin
 }
 
 /** One holding: the company (or "no model yet"), position, value against base FV, multiples, flags, results. */
-function Row({ r, onEdit, onRemove }: { r: HoldingRow; onEdit: () => void; onRemove: () => void }) {
+function Row({ r, onEdit, onRemove }: { r: HoldingRow; onEdit: () => void; onRemove?: () => void }) {
   const slug = r.id ? slugOf(r.id) : null
   const m = r.multiples
   return (
@@ -221,7 +231,8 @@ function Row({ r, onEdit, onRemove }: { r: HoldingRow; onEdit: () => void; onRem
         {r.new_results?.length ? <a href={pathOf(slug, 'tracking')}><b>new results</b></a>
           : r.quarter?.status ? <a href={pathOf(slug, 'tracking', '', null, 'quarter')} className={r.quarter.status === 'behind' ? 'warn' : undefined}>{r.quarter.period}: {Q_WORD[r.quarter.status].toLowerCase()}</a> : null}
       </> : '–'}</td>
-      <td><Menu label={`More for ${r.symbol}`} items={[{ label: 'Edit quantity or cost', onClick: onEdit }, { label: `Remove ${r.symbol}`, onClick: onRemove, danger: true }]} /></td>
+      <td><Menu label={`More for ${r.symbol}`} items={onRemove ? [{ label: 'Edit quantity or cost', onClick: onEdit }, { label: `Remove ${r.symbol}`, onClick: onRemove, danger: true }]
+        : [{ label: 'From transactions: see them', onClick: onEdit }]} /></td>
     </tr>
   )
 }
@@ -279,17 +290,24 @@ function Paste({ onDone }: { onDone: (p: PortfolioView) => void }) {
   }
   return (
     <details className="fold pf-paste">
-      <summary>Paste holdings as CSV <span className="small muted">symbol,qty,cost, one per line</span></summary>
+      <summary>Paste or upload CSV <span className="small muted">holdings, or a broker’s tradebook</span></summary>
+      <p className="pf-file small"><label className="btn">Upload a CSV file<input type="file" accept=".csv,.txt,text/csv" className="sr"
+        onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setText(await f.text()) }} /></label>
+        <span className="muted">Read here, then check it and press Add.</span></p>
       <label className="sr" htmlFor="pf-csv">Holdings, one per line: symbol, quantity, average cost</label>
       <textarea id="pf-csv" className="paste" rows={6} value={text} onChange={e => setText(e.target.value)} spellCheck={false}
         placeholder={'symbol,qty,cost\nTCS,100,3200\nHDFCBANK,250,"1,610.50"'} aria-describedby={err ? 'pf-csv-err' : undefined} />
       <fieldset className="pf-mode"><legend className="sr">With the current holdings</legend>
-        <label><input type="radio" name="pf-mode" checked={!replace} onChange={() => setReplace(false)} /> Add to holdings</label>
-        <label><input type="radio" name="pf-mode" checked={replace} onChange={() => setReplace(true)} /> Replace all holdings</label>
+        <label><input type="radio" name="pf-mode" checked={!replace} onChange={() => setReplace(false)} /> Add to what is there</label>
+        <label><input type="radio" name="pf-mode" checked={replace} onChange={() => setReplace(true)} /> Replace all holdings and transactions</label>
       </fieldset>
-      <button type="button" className="btn" onClick={go} disabled={busy || !text.trim()}>{replace ? 'Replace holdings' : 'Add these'}</button>
+      <button type="button" className="btn" onClick={go} disabled={busy || !text.trim()}>{replace ? 'Replace everything' : 'Add these'}</button>
       {err && <p id="pf-csv-err" className="error" role="alert">{err}</p>}
-      <p className="small-note">Comma or tab separated (a spreadsheet copy works); a broker’s holdings export pastes as it is, header included (Instrument, Qty., Avg. cost; other columns ignored); without a header, put numbers with commas in quotes.</p>
+      <p className="small-note">Holdings: symbol, quantity and average cost, comma or tab separated (a spreadsheet copy works); a broker’s holdings export pastes as it is, header included (Instrument, Qty., Avg. cost; other columns ignored); without a header, put numbers with commas in quotes.
+        Tradebook: a file with a header naming the date, symbol, buy or sell, quantity and price columns, such as the tradebook from Zerodha Console, Groww’s order history,
+        or the trade book from Upstox, ICICI Direct or HDFC Securities (save an Excel file as CSV first). Charges columns are added up; cancelled orders and futures and options are skipped.
+        Your own list works too: <code>date,symbol,type,qty,price,charges,ratio</code> with type buy, sell, dividend, bonus or split (ratio like 1:1).
+        A symbol must be the NSE symbol: ICICI Direct’s own short codes need changing.</p>
     </details>
   )
 }

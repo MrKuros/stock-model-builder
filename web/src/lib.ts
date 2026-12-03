@@ -444,6 +444,33 @@ export interface PortfolioView {
   sectors: [string, number, string[]][] // NSE sector, weight, its holdings (largest first)
   concentration: { top5: number | null; hhi: number | null; effective: number | null; n: number }
   flags: number; new_results: string[]
+  // transactions (backend/ledger.py): opening = holdings typed with no date; holdings above are derived from both
+  opening?: Holding[]; transactions?: Txn[]; ledger?: Ledger | null
+  pasted?: { holdings: number; transactions: number; skipped: number }
+}
+export type TxnType = 'buy' | 'sell' | 'dividend' | 'bonus' | 'split'
+/** One transaction: qty and price for a buy, sell or dividend (price = dividend a share); ratio [new, held] for a bonus or split. */
+export interface Txn { date: string; symbol: string; type: TxnType; qty: number; price: number; charges: number; ratio: [number, number] | null }
+export interface LedgerRow {
+  symbol: string; qty: number; invested: number; value: number | null; unrealised: number | null; realised: number
+  dividends: number; dividends_12m: number; yield_on_cost: number | null; put_in: number; taken_out: number
+  absolute: number | null; xirr: number | null; why: string | null; bench_value: number | null; bench_xirr: number | null
+}
+export interface Ledger {
+  holdings: Holding[]; rows: LedgerRow[]; total: Omit<LedgerRow, 'symbol' | 'qty'>
+  realised: { symbol: string; bought: string | null; sold: string; qty: number; cost: number | null; proceeds: number; gain: number | null; fy: string; term: 'short' | 'long' | null }[]
+  dividends: { symbol: string; date: string; amount: number; fy: string }[]
+  tax: { fy: string; short: number; long: number; unknown: number; sales: number; exempt: number; stcg_rate: number; ltcg_rate: number; estimate: number }[]
+  rules: { as_of: string; stcg_rate: number; ltcg_rate: number; ltcg_exempt: number; before: { stcg_rate: number; ltcg_rate: number; ltcg_exempt: number } }
+  problems: string[]; undated: string[]
+  actions: { symbol: string; type: 'bonus' | 'split'; date: string; ratio: [number, number]; text: string }[]
+}
+/** POST /api/portfolio/history: the same money in the Nifty 50, and value over time (weekly). */
+export interface PortfolioHistory {
+  error: string | null; source?: string
+  total?: { xirr: number | null; bench_xirr: number | null; bench_value: number | null; value: number | null }
+  rows?: { symbol: string; xirr: number | null; bench_xirr: number | null; bench_value: number | null }[]
+  series?: { dates: string[]; value: (number | null)[]; nifty: (number | null)[]; invested: number[] } | null
 }
 /** GET /api/models/{id}: the document plus what the dashboard derives from the company. */
 export interface Opened { id?: string; doc?: ModelDoc; parsed: Parsed }
