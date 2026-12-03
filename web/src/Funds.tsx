@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import MutualFunds from './MutualFunds'
 import { api, money, type ModelSummary } from './lib'
 import { latestOf } from './Shell'
 import { Notice } from './ui/Notice'
@@ -6,18 +7,19 @@ import { TableWrap } from './ui/Table'
 
 interface SchemeHolding { scheme: string; quantity: number | null; value_cr: number | null; pct_nav: number | null }
 interface Holder { symbol: string | null; name: string; isin: string; schemes: SchemeHolding[]; shares: number; value_cr: number }
-interface Read { fund_house: string | null; month: string | null; file: string; schemes: number; holdings: number; holders: Holder[]; note: string | null }
-interface Kept extends Read { at: string }
+interface Top { scheme: string; holdings: { name: string; isin: string; industry: string; pct_nav: number | null }[] }
+interface Read { fund_house: string | null; month: string | null; file: string; schemes: number; holdings: number; holders: Holder[]; tops?: Top[]; note: string | null }
+export interface Kept extends Read { at: string } // tops: files added before top holdings were kept have none
 
-const KEY = 'fund-holdings' // per browser: the portfolios uploaded, holdings of your companies only
+const KEY = 'fund-holdings' // per browser: the portfolios uploaded, holdings of your companies and each scheme's ten largest
 const load = (): Kept[] => { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(v) ? v : [] } catch { return [] } }
 const store = (k: Kept[]) => { try { localStorage.setItem(KEY, JSON.stringify(k)) } catch { /* storage blocked: shown this visit only */ } }
 const label = (p: Read) => `${p.fund_house ?? 'Fund house'}${p.month ? `, ${p.month}` : ''}`
 const pct = (x: number | null) => x == null ? '–' : `${(x * 100).toFixed(2)}%`
 
-/** Fund holdings: which mutual fund schemes hold the companies you cover, from the monthly portfolio disclosures
- * fund houses publish (SEBI requires one a month) and you upload. Read by rules (backend/funds.py); kept in this
- * browser, holdings of your companies only. */
+/** Mutual funds: any scheme's NAV, returns and comparison (MutualFunds.tsx), and which schemes hold the companies you
+ * cover, from the monthly portfolio disclosures fund houses publish (SEBI requires one a month) and you upload. Read
+ * by rules (backend/funds.py); kept in this browser: holdings of your companies and each scheme's largest ten. */
 export default function Funds({ models }: { models: ModelSummary[] | null }) {
   const latest = latestOf(models)
   const [kept, setKept] = useState<Kept[]>(load)
@@ -55,11 +57,13 @@ export default function Funds({ models }: { models: ModelSummary[] | null }) {
   return (
     <main id="main" className="page funds-page" tabIndex={-1}>
       <p className="label">Library</p>
-      <h1 id="page-h" tabIndex={-1} className="h1">Fund holdings</h1>
-      <p className="purpose">Which mutual fund schemes hold the companies you cover, from the monthly portfolio disclosures fund houses publish.</p>
+      <h1 id="page-h" tabIndex={-1} className="h1">Mutual funds</h1>
+      <p className="purpose">Any scheme’s NAV and returns against its benchmark and category, up to four side by side, and which schemes
+        hold the companies you cover, from the monthly portfolio files fund houses publish.</p>
+      <MutualFunds kept={kept} />
 
       <section className="pane funds-up" aria-labelledby="fu-h">
-        <h2 id="fu-h">Add a fund house’s monthly portfolio</h2>
+        <h2 id="fu-h">Fund holdings: add a fund house’s monthly portfolio</h2>
         <p className="small">Download the month’s portfolio disclosure from the fund house’s website (SEBI requires each to publish one,
           usually a spreadsheet with a sheet per scheme; AMFI’s portfolio-disclosure page links to them all), then add it here. Any fund house’s
           format is read: schemes, ISINs, quantities, market values and % of NAV.</p>
@@ -68,8 +72,8 @@ export default function Funds({ models }: { models: ModelSummary[] | null }) {
             onChange={e => { void upload([...e.target.files ?? []]); e.target.value = '' }} />
           <strong>{busy ?? 'Choose portfolio files (.xlsx)'}</strong>
         </label>
-        <p className="small muted"><a href="https://www.amfiindia.com/online-center/portfolio-disclosure" target="_blank" rel="noopener noreferrer">AMFI: portfolio disclosures of every fund house</a>.
-          Only the holdings of the {latest.length} compan{latest.length === 1 ? 'y' : 'ies'} in your library are kept, in this browser.</p>
+        <p className="small muted"><a href="https://www.amfiindia.com/" target="_blank" rel="noopener noreferrer">AMFI</a> (its portfolio disclosure page links every fund house’s files).
+          Kept in this browser: the holdings of the {latest.length} compan{latest.length === 1 ? 'y' : 'ies'} in your library, and each scheme’s ten largest holdings for its card above.</p>
         {error && <Notice kind="error" alert>{error}</Notice>}
         {kept.length > 0 && <ul className="funds-kept">{kept.map(k => <li key={`${k.fund_house}${k.month}`}>
           <span><b>{label(k)}</b> <span className="small muted">{k.schemes} schemes, {k.holdings.toLocaleString('en-IN')} holdings read · {k.holders.length} of your companies held · {k.file}</span>

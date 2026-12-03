@@ -16,7 +16,9 @@ const AVGS = [50, 200] as const
 /** Daily closes over 1, 3 or 5 years, the Nifty rebased to the stock's first close in view, the 50- and 200-day
  * averages when switched on (`averages`), and the model's fair values as horizontal lines. A fair value outside the price range is pinned to the edge with an arrow, so the
  * line chart never flattens to fit it. */
-export function PriceChart({ prices, marks, averages }: { prices: PriceSeries; marks: FairMark[]; averages?: boolean }) {
+export function PriceChart({ prices, marks, averages, line = 'Share price', bench = 'Nifty', point = 'a day’s close' }: {
+  prices: PriceSeries; marks: FairMark[]; averages?: boolean; line?: string; bench?: string; point?: string // the words for another series (a fund's NAV)
+}) {
   const [box, w] = useWidth<HTMLDivElement>(640)
   const total = prices.close.length
   const [span, setSpan] = useState<number>(() => (total > 252 ? 252 : Infinity))
@@ -39,20 +41,21 @@ export function PriceChart({ prices, marks, averages }: { prices: PriceSeries; m
   const labels = dates.map((d, i) => (i && (short ? d.slice(5, 7) !== dates[i - 1].slice(5, 7) : d.slice(0, 4) !== dates[i - 1].slice(0, 4))
     ? [i, short ? MON[+d.slice(5, 7) - 1] : d.slice(0, 4)] as const : null)).filter(v => v != null)
   const every = Math.ceil(labels.length / Math.max(1, Math.floor((w - L - R) / 44)))
+  const spans = SPANS.filter(([, d]) => d === Infinity || d < total + 20) // one span only (a short series): no buttons
   const first = close[0], last = close[n - 1], move = last / first - 1
   const nMove = nifty && nifty[n - 1] != null ? nifty[n - 1]! / close[0] - 1 : null
   const pct = (v: number) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`
-  const name = `Share price ${when(dates[0])} to ${when(dates[n - 1])}: Rs ${rs(first)} to Rs ${rs(last)} (${pct(move)})`
-    + `${nMove != null ? `, Nifty ${pct(nMove)}` : ''}, high Rs ${rs(Math.max(...close))}, low Rs ${rs(Math.min(...close))}`
+  const name = `${line} ${when(dates[0])} to ${when(dates[n - 1])}: Rs ${rs(first)} to Rs ${rs(last)} (${pct(move)})`
+    + `${nMove != null ? `, ${bench} ${pct(nMove)}` : ''}, high Rs ${rs(Math.max(...close))}, low Rs ${rs(Math.min(...close))}`
     + marks.filter(m => m.at != null).map(m => `; ${m.name} Rs ${rs(m.at!)}`).join('')
   return <div className="pchart">
     <div className="pchart-top">
       <div className="chips" role="group" aria-label="Period">
-        {SPANS.filter(([, d]) => d === Infinity || d < total + 20).map(([k, d]) =>
+        {spans.length > 1 && spans.map(([k, d]) =>
           <button key={k} type="button" className="chip-b" aria-pressed={span === d || (d === Infinity && span >= total)} onClick={() => setSpan(d)}>{k}</button>)}
       </div>
-      <p className="key2 small" aria-hidden="true"><span><i className="k-px" />Share price {pct(move)}</span>
-        {nMove != null && <span><i className="k-nifty" />Nifty, rebased {pct(nMove)}</span>}
+      <p className="key2 small" aria-hidden="true"><span><i className="k-px" />{line} {pct(move)}</span>
+        {nMove != null && <span><i className="k-nifty" />{bench}, rebased {pct(nMove)}</span>}
         {avg.map(a => <span key={a.k}><i className={`k-ma${a.k}`} />{a.k}-day average</span>)}
         {marks.some(m => m.at != null) && <span><i className="k-fv" />Fair value</span>}</p>
     </div>
@@ -86,8 +89,8 @@ export function PriceChart({ prices, marks, averages }: { prices: PriceSeries; m
       </svg>
     </div>
     <p className="small muted pchart-read" aria-hidden="true">{hover != null
-      ? <>{when(dates[hover])}: <b className="num">Rs {rs(close[hover])}</b>{nifty?.[hover] != null && <> · Nifty rebased Rs {rs(nifty[hover]!)}</>}
+      ? <>{when(dates[hover])}: <b className="num">Rs {rs(close[hover])}</b>{nifty?.[hover] != null && <> · {bench} rebased Rs {rs(nifty[hover]!)}</>}
         {avg.filter(a => a.v[hover] != null).map(a => <span key={a.k}> · {a.k}-day Rs {rs(a.v[hover]!)}</span>)}</>
-      : <>{when(dates[0])} to {when(dates[n - 1])}. Hover for a day’s close.</>}</p>
+      : <>{when(dates[0])} to {when(dates[n - 1])}. Hover for {point}.</>}</p>
   </div>
 }

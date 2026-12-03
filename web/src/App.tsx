@@ -377,7 +377,7 @@ export default function App() {
   if (open) lastUrl.current = location.pathname + location.search
   useEffect(() => {
     if (route.slug) return
-    document.title = route.top === 'add' ? `Add company · ${TITLE}` : route.top === 'portfolio' ? `Portfolio · ${TITLE}` : route.top === 'funds' ? `Fund holdings · ${TITLE}` : route.top === 'screens' ? `Screens · ${TITLE}` : route.top === 'indices' ? `${route.sub ? `${route.sub} · ` : ''}Indices · ${TITLE}` : route.top === 'none' ? `No page here · ${TITLE}` : `Coverage · ${TITLE}`
+    document.title = route.top === 'add' ? `Add company · ${TITLE}` : route.top === 'portfolio' ? `Portfolio · ${TITLE}` : route.top === 'funds' ? `Mutual funds · ${TITLE}` : route.top === 'screens' ? `Screens · ${TITLE}` : route.top === 'indices' ? `${route.sub ? `${route.sub} · ` : ''}Indices · ${TITLE}` : route.top === 'none' ? `No page here · ${TITLE}` : `Coverage · ${TITLE}`
     if (route.anchor) { window.setTimeout(() => document.getElementById(route.anchor)?.scrollIntoView({ block: 'start' }), 60); return }
     window.scrollTo({ top: route.y ?? 0, behavior: 'instant' })
     if (openRef.current) flushRef.current() // the list shows the values you just set
