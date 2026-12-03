@@ -42,6 +42,7 @@ from backend import yahoo
 from backend import scores
 from backend import sotp
 from backend import technicals
+from backend import tables
 from backend import model
 from backend import sources
 from backend import guidance
@@ -4235,6 +4236,59 @@ async def funds_upload(file: UploadFile, companies: str = Form("[]")):
     if len(data) > FUNDS_MAX:
         raise HTTPException(413, "That file is over 12 MB. A fund house's monthly portfolio is usually a few MB.")
     return funds_holders(data, Path(file.filename or "portfolio.xlsx").name, companies)
+
+
+# ---------- tables for Excel (F10): read-only, from the saved library, for Data > Get Data > From Web ----------
+
+SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # a company folder, as in MODEL_ID
+TABLE_TYPES = {"csv": "text/csv; charset=utf-8", "html": "text/html; charset=utf-8", "iqy": "text/plain; charset=utf-8"}
+
+
+def latest_doc(s, root=None):
+    """The newest saved version of one company (a day's file is newer than the copies kept that day)."""
+    root = root or MODELS
+    if not SLUG.fullmatch(s or ""):
+        raise HTTPException(422, "That isn't a valid company name in the address.")
+    days = sorted((p.stem for p in (root / s).glob("*.json")), key=lambda v: (v[:10], len(v) == 10, v), reverse=True)
+    if not days:
+        raise HTTPException(404, "No saved model for that company. Open it in the app once so it is saved.")
+    return load_model(f"{s}/{days[0]}", root)
+
+
+def _fmt(fmt):
+    if fmt not in TABLE_TYPES:
+        raise HTTPException(404, "Tables come as .csv, .html or .iqy.")
+
+
+def _table(request, fmt, title, head, rows, wide=None):
+    if fmt == "iqy":  # an Excel web query file pointing at the .html table
+        url = str(request.url.replace(path=request.url.path[:-3] + "html", query=""))
+        return Response(tables.iqy(url), media_type=TABLE_TYPES[fmt],
+                        headers={"Content-Disposition": f'attachment; filename="{request.url.path.rsplit("/", 1)[-1]}"'})
+    text = tables.csv_text(rows, head) if fmt == "csv" else tables.html_table(title, *(wide or (head, rows)))
+    return Response(text, media_type=TABLE_TYPES[fmt], headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/table/library.{fmt}")
+def table_library(request: Request, fmt: str):
+    """Every company in the library, newest version: CMP, bear/base/bull fair value, multiples, last year's figures."""
+    _fmt(fmt)
+    return _table(request, fmt, "Library", tables.LIBRARY, tables.library_rows(latest_models()))
+
+
+@app.get("/api/table/{s}/{name}.{fmt}")
+def table_company(request: Request, s: str, name: str, fmt: str):
+    """One statement of a company's newest saved model: reported years, then the forecast for its chosen case."""
+    _fmt(fmt)
+    if name not in tables.STATEMENTS:
+        raise HTTPException(404, f"Tables: {', '.join(tables.STATEMENTS)}.")
+    doc = latest_doc(s)
+    co, sc, n, out = doc.projection()
+    t = tables.statement(co, model.expand(sc[doc.active], n), out[doc.active], name, doc.active)
+    if t is None:
+        raise HTTPException(404, f"{doc.company.name} has no {tables.STATEMENTS[name][0].lower()} table.")
+    title = f"{doc.company.name}: {t['title']}"
+    return _table(request, fmt, title, tables.HEAD, tables.long_rows(doc.company.name, name, t), tables.wide(t))
 
 
 class AppPages(StaticFiles):
