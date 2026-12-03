@@ -1,5 +1,6 @@
 import { api, clock } from './lib'
 import { Notice } from './ui/Notice'
+import { PageHead } from './ui/PageHead'
 import { LineChart, useCached } from './Risk'
 
 export interface EcoPoint { date: string; value: number }
@@ -46,11 +47,9 @@ export default function Economy() {
   const series = data?.series ?? []
   return (
     <main id="main" className="page eco-page" tabIndex={-1} aria-busy={!data}>
-      <p className="label">Library</p>
-      <h1 id="page-h" tabIndex={-1} className="h1">Economy</h1>
-      <p className="purpose">India’s main economic numbers, the latest and the last ten years, from MoSPI (the statistics ministry) and RBI (the
+      <PageHead label="Library" title="Economy" purpose={<>India’s main economic numbers, the latest and the last ten years, from MoSPI (the statistics ministry) and RBI (the
         central bank). Two of them feed a DCF: the 10-year government bond yield as the risk-free rate, and inflation as a check on
-        terminal growth. <a href="#eco-use">How they feed a valuation</a>.</p>
+        terminal growth. <a href="#eco-use">How they feed a valuation</a>.</>} />
 
       {data?.error && <Notice kind="error" title="The economy figures couldn’t be read.">{data.error} Reload the page to try again.</Notice>}
       {data && !data.error && data.problems.length > 0 && <Notice kind="warn" title="Some figures are missing.">{data.problems.join(' ')}</Notice>}

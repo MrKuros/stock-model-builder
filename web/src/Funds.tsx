@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import MutualFunds from './MutualFunds'
 import { api, money, type ModelSummary } from './lib'
-import { latestOf } from './Shell'
+import { PageHead, latestOf } from './Shell'
 import { Notice } from './ui/Notice'
 import { TableWrap } from './ui/Table'
 
@@ -56,10 +56,8 @@ export default function Funds({ models }: { models: ModelSummary[] | null }) {
     shares: e.rows.reduce((t, r) => t + (r.s.quantity ?? 0), 0) })).sort((a, b) => b.value - a.value)
   return (
     <main id="main" className="page funds-page" tabIndex={-1}>
-      <p className="label">Library</p>
-      <h1 id="page-h" tabIndex={-1} className="h1">Mutual funds</h1>
-      <p className="purpose">Any scheme’s NAV and returns against its benchmark and category, up to four side by side, and which schemes
-        hold the companies you cover, from the monthly portfolio files fund houses publish.</p>
+      <PageHead label="Library" title="Mutual funds" purpose={<>Any scheme’s NAV and returns against its benchmark and category, up to four side by side, and which schemes
+        hold the companies you cover, from the monthly portfolio files fund houses publish.</>} />
       <MutualFunds kept={kept} />
 
       <section className="pane funds-up" aria-labelledby="fu-h">

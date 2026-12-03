@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, clock } from './lib'
 import { Notice } from './ui/Notice'
+import { PageHead } from './ui/PageHead'
 import { EmptyState } from './ui/EmptyState'
 
 type Stage = 'drhp' | 'rhp' | 'prospectus'
@@ -47,10 +48,8 @@ export default function Ipos() {
   const shown = all.filter(c => (!stage || c.stage === stage) && (!words || c.company.toLowerCase().includes(words)))
   return (
     <main id="main" className="page ipo-page" tabIndex={-1} aria-busy={!data && !error}>
-      <p className="label">Library</p>
-      <h1 id="page-h" tabIndex={-1} className="h1">IPOs</h1>
-      <p className="purpose">Companies on their way to listing on the stock exchanges, from the offer documents they file with SEBI. Build a model
-        of one from the financial statements in its offer document. <a href="#ipo-terms">What DRHP, RHP and price band mean</a>.</p>
+      <PageHead label="Library" title="IPOs" purpose={<>Companies on their way to listing on the stock exchanges, from the offer documents they file with SEBI. Build a model
+        of one from the financial statements in its offer document. <a href="#ipo-terms">What DRHP, RHP and price band mean</a>.</>} />
 
 
       {error && <Notice kind="error" title="SEBI’s lists couldn’t be read." action={<button type="button" className="btn" onClick={() => setTries(t => t + 1)}>Try again</button>}>{error}</Notice>}
