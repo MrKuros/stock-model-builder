@@ -64,6 +64,36 @@ class Screens(unittest.TestCase):
         self.assertEqual(lrow["history"]["lines"]["revenue"], [x["total_income"] for x in b["hist"]])
         self.assertIsNone(lrow["industry"])
 
+    def test_compare_fields(self):
+        """Compare companies: the rows carry the lines for interest cover, working-capital days, dividend yield and a
+        lender's NIM, RoA, GNPA % and capital ratio; market cap; and the Credit & scores page's Piotroski F and Altman Z."""
+        parsed = self.client.get("/api/sample").json()
+        base = {k: {"start": v, "end": None} for k, v in parsed["defaults"].items()}
+        doc = {"version": 6, "company": copy.deepcopy(parsed["company"]), "n": 5, "scenarios": {s: copy.deepcopy(base) for s in model.SCENARIOS}}
+        server.save_model(server.ModelDoc.model_validate(doc), self.root)
+        b = bank_company()
+        server.save_model(server.ModelDoc.model_validate({"version": 6, "company": b, "n": 5, "scenarios": {
+            s: {k: {"start": v, "end": None} for k, v in server.lender.defaults(b["hist"]).items()} for s in model.SCENARIOS}}), self.root)
+        rows = {r["company"]: r for r in self.client.get("/api/models").json()}
+        row, lrow = rows[parsed["company"]["name"]], rows[b["name"]]
+        hist = parsed["company"]["hist"]
+        for k in ("pbt", "interest", "receivables", "inventory", "dividend", "total_assets"):
+            self.assertEqual(row["history"]["lines"][k], [h[k] for h in hist], k)
+        self.assertEqual(len(row["history"]["lines"]["payables"]), len(hist), "payables: the upgraded history's (split from other liabilities)")
+        # the same scores the Credit & scores page shows for this model
+        proj = self.client.post("/api/project", json=doc).json()
+        q = proj["quality"]
+        self.assertEqual(row["quality"], {"piotroski": {"score": q["piotroski"]["score"], "tested": q["piotroski"]["tested"]},
+                                          "altman": {k: q["altman"][k] for k in ("z", "zone", "model")}})
+        v = proj["valuation"]
+        self.assertAlmostEqual(row["mcap"], v["price"] * v["shares"])
+        # a lender: NII, total assets, GNPA % and the capital ratio as reported; no Piotroski or Altman
+        lh = server.lender.derive(b["hist"]) if "nii" not in b["hist"][-1] else b["hist"]
+        self.assertEqual(lrow["history"]["lines"]["nii"][-1], lh[-1]["nii"])
+        self.assertEqual(lrow["history"]["lines"]["total_assets"][-1], lh[-1]["total_assets"])
+        self.assertIsNone(lrow["quality"])
+        self.assertIn("mcap", lrow)
+
     def test_library_delivery(self):
         """The High delivery % screen: the library rows' NSE symbols get delivery %, turnover and NSE's official close
         from one published bhavcopy (POST /api/market/eod, merged in the browser by Market.tsx withEod)."""

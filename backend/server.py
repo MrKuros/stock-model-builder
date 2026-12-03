@@ -3890,7 +3890,11 @@ def list_models(root=None):
 
 
 SCREEN_LINES = ("revenue", "ebitda", "pat", "cfo", "roe", "roce", "nd_ebitda", "borrowings", "lease", "cash", "investments",
-                "share_cap", "reserves")  # web/src/screens.ts reads these; demo-api.ts sends the same in the browser
+                "share_cap", "reserves",
+                # Compare companies (web/src/compare.ts): interest cover, working-capital days, dividend yield, and a
+                # lender's NIM, RoA, GNPA % and capital ratio
+                "pbt", "interest", "receivables", "inventory", "payables", "dividend", "nii", "total_assets", "gnpa_pct",
+                "cet1")  # web/src/screens.ts reads these; demo-api.ts sends the same in the browser
 
 
 def screen_history(hist, labels):
@@ -3906,6 +3910,19 @@ def screen_technicals(doc):
     """technicals.summary on the prices saved with the model, for Screens; None without prices."""
     p = doc.deal_inputs()[0].prices
     return technicals.summary(p.model_dump()) if p else None
+
+
+def _mcap(v):
+    """Market cap at the valuation's price and share count, Rs crore; None without both."""
+    return v["price"] * v["shares"] if v["price"] and v["shares"] else None
+
+
+def screen_quality(co, mcap, wacc):
+    """The Piotroski F-score and Altman Z the Credit & scores page shows (scores.analyse), in brief, for Compare."""
+    q = scores.analyse(co["hist"], model.labels(co["dates"]), mcap, wacc)
+    f, z = q["piotroski"], q["altman"]
+    return {"piotroski": f and {"score": f["score"], "tested": f["tested"]},
+            "altman": z and {"z": z["z"], "zone": z["zone"], "model": z["model"]}}
 
 
 def _before(a, b):
@@ -3928,6 +3945,7 @@ def _coverage(projs, co, ex, val):
         pos = {s: sv[s]["per_share"] if (sv[s]["per_share"] or 0) > 0 else None for s in model.SCENARIOS}
         return {"price": v["price"], "values": pos, "implied": v["implied_roe"], "growth": sv["base"]["roe_t"],
                 "implied_kind": "roe", "lender": True, "multiples": {"pe": v["pe"], "ev_ebitda": None, "pb": v["pb"]},
+                "mcap": _mcap(v), "quality": None,
                 "why": None if pos["base"] is not None else "no share count" if not v["shares"] else
                 "Ke doesn't clear terminal growth" if v["error"] else "equity value is negative on these inputs"}
     v = model.valuation(projs, co["hist"], val, ex["base"], co["market"], inputs={"base": ex["base"]})
@@ -3938,6 +3956,8 @@ def _coverage(projs, co, ex, val):
     return {"price": v["price"], "values": pos, "lender": False,
             # at CMP on the last reported year (trailing), as the Valuation page's "at CMP" column
             "multiples": {k: sv["base"]["multiples"]["price_last"][k] for k in model.MULTIPLES},
+            # Compare companies: market cap (dividend yield) and the Credit & scores page's two scores
+            "mcap": _mcap(v), "quality": screen_quality(co, _mcap(v), v["wacc"]),
             "implied": sv["base"].get("implied_growth"), "growth": sum(g) / len(g),
             "why": None if pos["base"] is not None else
             "no share count" if not v["shares"] else "the WACC doesn't clear terminal growth" if v["error"] else
