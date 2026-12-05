@@ -23,7 +23,7 @@
 .back:hover { color: var(--ink); background: var(--inset); }
 
 /* the rail: groups of pages, each with its live note */
-.rail-nav { display: grid; gap: 12px; align-content: start; }
+.rail-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; } /* never wider than the rail: a long note wraps the label, not off the edge */
 .rail-gh { font: 700 10.5px/1 var(--ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); padding: 4px 10px 6px; }
 .rail-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .rail-nav a { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 28px; padding: 4px 10px; border-radius: var(--r-sm);
@@ -31,7 +31,7 @@
 .rail-nav a:hover { color: var(--ink); background: var(--inset); }
 .rail-nav a[aria-current] { color: var(--ink); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); font-weight: 650; }
 .rail-link-label { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
-.rl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl { min-width: 0; }
 .rail-nav li.na a { color: var(--ink-3); }
 .rail-nav li.na a[aria-current] { color: var(--ink-2); }
 .rail-sub { margin: 2px 0 4px 14px !important; border-left: 1px solid var(--rule-2); }
