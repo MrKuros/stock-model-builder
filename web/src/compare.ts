@@ -153,3 +153,12 @@ export function toCsv(cos: ModelSummary[], names: string[]): string {
   const lines = [['Group', 'Measure', 'Unit', 'Better', ...names], ...rows.map(r => [r.group, r.label, unit(r.unit), r.better ?? '', ...cos.map(c => num(r.of(c), r.unit))])]
   return csv(lines)
 }
+
+/** A short tag for each chart line's end (the chart leaves about seven letters): the name's first word, or, where two
+ * names share it (Tata Motors, Tata Steel), each one's initials (TM, TS), numbered if those still clash. */
+export function chartTags(names: string[]): string[] {
+  const first = names.map(n => n.split(/\s+/)[0].slice(0, 7))
+  const tags = first.map((t, i) => first.indexOf(t) === first.lastIndexOf(t) ? t
+    : names[i].split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase()).join('').slice(0, 4))
+  return tags.map((t, i) => tags.indexOf(t) === tags.lastIndexOf(t) ? t : `${t} ${tags.slice(0, i + 1).filter(x => x === t).length}`)
+}

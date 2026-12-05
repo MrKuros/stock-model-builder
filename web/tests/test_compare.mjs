@@ -115,6 +115,10 @@ try {
   assert.ok(lines.includes('Valuation,P/E,times,↓ cheaper,20,15'))
   assert.ok(lines.includes('Valuation,Dividend yield,%,↑ higher,2,4'), 'percent as 2 for 2%')
   assert.equal(lines.length, 1 + C.rowsFor([A, B]).rows.length)
+  // chart line tags: the first word, else initials where two names share it, else numbered
+  assert.deepEqual(C.chartTags(['Infosys', 'Tata Motors', 'Tata Steel']), ['Infosys', 'TM', 'TS'])
+  assert.deepEqual(C.chartTags(['Test Industries', 'Test Bank']), ['TI', 'TB'])
+  assert.deepEqual(C.chartTags(['Tata Steel', 'Tata Sons']), ['TS 1', 'TS 2'])
   console.log('compare: ok')
 } finally {
   rmSync(out, { recursive: true, force: true })

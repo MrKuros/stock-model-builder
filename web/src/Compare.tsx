@@ -3,7 +3,7 @@ import { DL, PageHead, slugOf } from './Shell'
 import { pathOf, placed } from './route'
 import { fmt, properName, rs, signed, type ModelSummary } from './lib'
 import { LineChart } from './Risk'
-import { GROUPS, MAX, best, compareHref, indexed, marginAt, picked, revenueAt, rowsFor, series, slugsOf, toCsv, type Row } from './compare'
+import { GROUPS, MAX, best, chartTags, compareHref, indexed, marginAt, picked, revenueAt, rowsFor, series, slugsOf, toCsv, type Row } from './compare'
 import { latestRows, notRead } from './screens'
 import { TableWrap } from './ui/Table'
 import { downloadCsv } from './csv'
@@ -11,8 +11,6 @@ import { listed, tagged } from './library'
 import { PickOptions, pickTo, useTags } from './Tags'
 
 const name = (r: ModelSummary) => properName(r.company).replace(/\s+(ltd\.?|limited)$/i, '')
-/** A short tag for a chart line's end (the chart leaves about seven letters): the name's first word. */
-const tag = (r: ModelSummary) => name(r).split(/\s+/)[0].slice(0, 7)
 
 function show(row: Row, v: number | null, r: ModelSummary): string {
   if (v == null) return '–'
@@ -99,8 +97,8 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
             and P/B at CMP on that year; a multiple on a loss reads –. Dividend yield: dividends paid in that year over today’s market cap. Interest cover: profit before
             interest and tax over interest. Altman’s Z (manufacturers) and Z’’ (others) use different scales, so they are ranked only against the same kind.
             Technicals from the daily prices saved with each model. Shareholding: the latest quarter’s filing read on each company’s Shareholding page (stakes as %
-            of all shares, pledge as % of the promoter holding, change against the same quarter a year earlier, in percentage points); “Not read yet” links that page. More on each company’s{' '}
-            {cos.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<a href={pathOf(slugOf(c.id), 'ownership')}>{names[i]}</a></span>)} Ownership page.</p>
+            of all shares, pledge as % of the promoter holding, change against the same quarter a year earlier, in percentage points); “Not read yet” links that page. More on each company’s Ownership page:{' '}
+            {cos.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<a href={pathOf(slugOf(c.id), 'ownership')}>{names[i]}</a></span>)}.</p>
         </section>
         <Charts cos={cos} names={names} chart={chart} setChart={setChart} />
       </>}
@@ -166,8 +164,11 @@ function Charts({ cos, names, chart, setChart }: { cos: ModelSummary[]; names: s
   const mar = series(cos.filter(r => !r.lender), marginAt)
   const marCos = cos.filter(r => !r.lender)
   const dates = (ys: string[]) => ys.map(y => `${y.slice(2)}-03-31`) // FY2024 ends 31 March 2024
-  const lines = (vs: (number | null)[][], set: ModelSummary[]) => vs.map((v, i) => ({ key: set[i].id, cls: `s${cos.indexOf(set[i]) + 1}`, values: v, main: i === 0, tag: tag(set[i]) }))
-  const key = <p className="chart-legend cmp-key" aria-hidden="true">{cos.map((r, i) => <span key={r.id}><svg width="18" height="8"><line className={`s${i + 1}`} x1="1" x2="17" y1="4" y2="4" /></svg>{names[i]}</span>)}</p>
+  const tags = chartTags(names)
+  const lines = (vs: (number | null)[][], set: ModelSummary[]) => vs.map((v, i) => ({ key: set[i].id, cls: `s${cos.indexOf(set[i]) + 1}`, values: v, main: i === 0, tag: tags[cos.indexOf(set[i])] }))
+  // the key lists only the companies drawn (lenders are left out of the margin chart), each with its line's colour and end tag
+  const key = (set: ModelSummary[]) => <p className="chart-legend cmp-key" aria-hidden="true">{set.map(r => { const i = cos.indexOf(r)
+    return <span key={r.id}><svg width="18" height="8"><line className={`s${i + 1}`} x1="1" x2="17" y1="4" y2="4" /></svg>{names[i]}{tags[i] !== names[i] ? ` (${tags[i]})` : ''}</span> })}</p>
   const has = (vs: (number | null)[][]) => vs.some(v => v.some(x => x != null))
   return <>
     <section className="blk" aria-labelledby="cmp-rev-h">
@@ -180,14 +181,14 @@ function Charts({ cos, names, chart, setChart }: { cos: ModelSummary[]; names: s
       </div>
       {rev.years.length > 1 && has(rev.values)
         ? <div className="cmp-chart"><LineChart dates={dates(rev.years)} step="year" label={chart === 'abs' ? 'Revenue, Rs crore' : 'Revenue, each company’s first year = 100'}
-            fmtY={v => v === 0 ? '0' : chart === 'abs' ? rs(v) : v.toFixed(0)} lines={lines(chart === 'abs' ? rev.values : rev.values.map(indexed), cos)} />{key}</div>
+            fmtY={v => v === 0 ? '0' : chart === 'abs' ? rs(v) : v.toFixed(0)} lines={lines(chart === 'abs' ? rev.values : rev.values.map(indexed), cos)} />{key(cos)}</div>
         : <p className="small muted">Not enough reported years to draw.</p>}
       <p className="small-note">Reported revenue (a lender’s total income). Sizes can differ a lot; “Growth, first year = 100” puts each company’s first year at 100 so the paths compare.</p>
     </section>
     <section className="blk" aria-labelledby="cmp-mar-h">
       <h2 id="cmp-mar-h">EBITDA margin, last ten years</h2>
       {marCos.length && mar.years.length > 1 && has(mar.values)
-        ? <div className="cmp-chart"><LineChart dates={dates(mar.years)} step="year" label="EBITDA margin" fmtY={v => fmt(v, 'pct')} lines={lines(mar.values, marCos)} />{key}</div>
+        ? <div className="cmp-chart"><LineChart dates={dates(mar.years)} step="year" label="EBITDA margin" fmtY={v => fmt(v, 'pct')} lines={lines(mar.values, marCos)} />{key(marCos)}</div>
         : <p className="small muted">{marCos.length ? 'Not enough reported years to draw.' : 'Banks and NBFCs don’t report EBITDA.'}</p>}
       {marCos.length > 0 && marCos.length < cos.length && <p className="small-note">Banks and NBFCs are left out: they don’t report EBITDA.</p>}
     </section>
