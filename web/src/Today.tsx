@@ -2,11 +2,23 @@ import { useEffect, useState } from 'react'
 import { api, money, postJson, type ModelSummary } from './lib'
 import { Notice } from './ui/Notice'
 import { alertRows, checkAlerts } from './Alerts'
+import { slugOf } from './Shell'
+import { pathOf } from './route'
 
 interface Filing { company: string; symbol: string | null; code?: string | null; subject: string; text: string; link: string; published: string | null; exchange: 'NSE' | 'BSE'; rating?: boolean }
 interface Deal { kind: 'bulk' | 'block'; date: string | null; symbol: string; company: string; client: string; side: string; quantity: number; price: number; value_cr: number }
 interface News { source: 'SEBI' | 'RBI'; title: string; link: string; published: string | null }
-interface Today { announcements: Filing[]; deals: Deal[]; regulators: News[]; problems: string[]; links: { deals_history: string; nse_feed: string; bse_feed: string } }
+/** One item of NSE's per-topic feeds (backend/feeds.py TOPICS); `of` is the name of your company it belongs to. */
+interface Topical { topic: keyof typeof TOPICS; company: string; of: string; symbol: string | null; text: string; link: string; published: string | null }
+interface Today { announcements: Filing[]; filings?: Topical[]; deals: Deal[]; regulators: News[]; problems: string[]; links: { deals_history: string; nse_feed: string; bse_feed: string } }
+
+/** NSE's per-topic feeds, in plain words, in the order they're shown. */
+const TOPICS = {
+  results: 'Results filed', annual_report: 'Annual report published', board_meeting: 'Board meeting announced',
+  corporate_action: 'Dividend, split or bonus', shareholding: 'Shareholding pattern', voting: 'AGM / voting results',
+  related_party: 'Related-party deals', buyback: 'Buyback update', deviation: 'Use of issue money (deviation statement)',
+  pledge_reason: 'Why promoter shares were pledged',
+}
 
 const when = (iso: string | null) => iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : ''
 const day = (iso: string | null) => iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''
@@ -25,19 +37,22 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
     setBusy(true); setError(null)
     api<Today>('/api/feeds/today', postJson({ companies })).then(x => {
       setT(x)
-      checkAlerts({ rows: alertRows(models), today: { announcements: x.announcements, deals: x.deals } }) // filing, rating and deal alerts
+      checkAlerts({ rows: alertRows(models), today: { announcements: x.announcements, deals: x.deals, filings: x.filings } }) // filing, rating, deal, results and annual-report alerts
     }).catch(e => setError((e as Error).message)).finally(() => setBusy(false))
   }
   useEffect(load, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!companies.length) return null
-  const quiet = t && !t.announcements.length && !t.deals.length
+  const filed = t?.filings ?? []
+  const quiet = t && !t.announcements.length && !filed.length && !t.deals.length
+  const docs = (f: Topical) => { const m = models.find(x => x.company === f.of); return m ? pathOf(slugOf(m.id), 'documents', '', null, 'add') : null }
   return (
     <section className="today" aria-labelledby="today-h" aria-busy={busy}>
       <div className="today-head">
         <h2 id="today-h">Today in your companies</h2>
         <button type="button" className="link small" disabled={busy} onClick={load}>{busy ? 'Checking…' : 'Check again'}</button>
       </div>
-      <p className="small muted">From what NSE and BSE publish: their latest announcements and NSE’s bulk and block deals of the last session.
+      <p className="small muted">From what NSE and BSE publish: their latest announcements, what NSE lists by kind of filing (results, annual
+        reports, dividends and more, from the last 30 days) and NSE’s bulk and block deals of the last session.
         Credit-rating filings come first. Each links to the original filing.</p>
       {error && <Notice kind="error">{error}</Notice>}
       {t?.problems.length ? <p className="small muted">Not available just now: {t.problems.join(' ')}</p> : null}
@@ -49,6 +64,26 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
           <span><b>{a.company}</b>{a.subject ? ` · ${a.subject}` : ''}<span className="small muted today-text">{a.text}</span></span>
           {a.link && <a className="small" href={a.link} target="_blank" rel="noopener noreferrer">Filing</a>}
         </li>)}</ul>
+      </div>}
+      {filed.length > 0 && <div className="today-block">
+        <h3>Filed with NSE, by kind <span className="small muted">{filed.length}</span></h3>
+        {(Object.keys(TOPICS) as Topical['topic'][]).map(k => {
+          const rows = filed.filter(f => f.topic === k)
+          return rows.length > 0 && <section key={k} aria-labelledby={`today-${k}`}>
+            <h4 id={`today-${k}`} className="today-kind">{TOPICS[k]} <span className="muted">{rows.length}</span></h4>
+            <ul className="today-list">{rows.slice(0, 10).map((f, i) => {
+              const add = k === 'annual_report' ? docs(f) : null
+              return <li key={i}>
+                <span className="today-meta">{f.published ? when(f.published) : 'Date not given'}</span>
+                <span><b>{f.company}</b>{f.text && <span className="small muted today-text">{f.text}</span>}</span>
+                <span className="alert-act">
+                  <a className="small" href={f.link} target="_blank" rel="noopener noreferrer">{k === 'annual_report' ? 'Report' : 'Filing'}</a>
+                  {add && <a className="small" href={add} title={`Add this annual report to ${f.of}’s documents`}>Add to Documents</a>}
+                </span>
+              </li>
+            })}</ul>
+          </section>
+        })}
       </div>}
       {t && t.deals.length > 0 && <div className="today-block">
         <h3>Large deals <span className="small muted">{t.deals.length}</span></h3>

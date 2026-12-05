@@ -133,6 +133,25 @@ class Events(unittest.TestCase):
         late = [A.new({"key": "MEESHO", "name": "Meesho", "kind": "deal"}, "2026-12-05T09:00:00Z")]
         self.assertEqual(fired(late, f), [], "a deal from before the alert was set stays quiet")
 
+    def test_results_and_annual_reports_from_nse_topic_feeds(self):
+        f = FIX / "feeds"
+        tops = feeds.nse_topic((f / "nse_topic_Financial_Results.xml").read_bytes(), "results") \
+            + feeds.nse_topic((f / "nse_topic_Annual_Reports.xml").read_bytes(), "annual_report")
+        rows = [{"id": "gammon/2026-11-01", "symbol": "GAMMONIND", "company": "Gammon India Ltd"},
+                {"id": "vikas/2026-11-01", "symbol": "VIKASECO", "company": "Vikas EcoTech Limited"}]
+        fx = A.from_today({"filings": [{**x, "of": "Gammon India Ltd"} if x["topic"] == "results" else x for x in tops]}, rows)
+        self.assertEqual(len(fx["GAMMONIND"]["topics"]), 3, "by the covered company's name")
+        self.assertEqual(len(fx["VIKASECO"]["topics"]), 1, "by the symbol in the annual report's file name")
+        old = A.new({"key": "GAMMONIND", "name": "Gammon India", "kind": "results_filed"}, "2026-11-01T00:00:00Z")
+        ar = A.new({"key": "VIKASECO", "name": "Vikas EcoTech", "kind": "annual_report"}, "2026-12-01T00:00:00Z")
+        wrong = A.new({"key": "VIKASECO", "name": "Vikas EcoTech", "kind": "results_filed"}, "2026-11-01T00:00:00Z")
+        self.assertEqual(fired([old, ar, wrong], fx, "2026-12-05T09:00:00Z"), [old["id"], ar["id"]])
+        self.assertEqual(old["reason"], "Gammon India filed financial results on NSE: First Quarter · Unaudited · Non-Consolidated · "
+                                        "Period ended 30-Jun-2024. And 2 more.")
+        self.assertRegex(ar["link"], r"/annual_reports/AR_\d+_VIKASECO_", "the evidence: the annual report itself")
+        self.assertEqual(fired([old, ar], fx, "2026-12-06T09:00:00Z"), [], "each filing once")
+        self.assertNotIn("topics", A.from_today({"announcements": []}, rows)["GAMMONIND"], "an older page sends no topic filings: left alone")
+
     def test_ratings_downgrade_watch_and_negative_outlook(self):
         letters = json.loads((FIX / "ratings" / "letters.json").read_text())
         read = lambda k: ratings.read_letter(letters[k]["pages"], "", letters[k]["name"])  # noqa: E731

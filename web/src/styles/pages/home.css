@@ -152,6 +152,7 @@
 .today-list li { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--rule); font-size: var(--fs-14); }
 .today-meta { color: var(--ink-3); font-size: var(--fs-12); white-space: nowrap; }
 .today-text { display: block; overflow-wrap: anywhere; }
+.today-kind { margin: 6px 0 0; font-size: var(--fs-12); font-weight: 600; }
 @media (max-width: 640px) { .today-list li { grid-template-columns: minmax(0, 1fr); } }
 .today .pos { color: var(--pos); font-weight: 600; }
 .today .neg { color: var(--neg); font-weight: 600; }

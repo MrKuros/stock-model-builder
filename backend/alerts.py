@@ -53,7 +53,11 @@ KINDS = {
     "filing": ("event", False, "events"), "rating": ("event", False, "events"), "deal": ("event", False, "/#today-h"),
     "ex_date": ("event", True, "dividends"),
     "promoter_buy": ("event", False, "events"),
+    "results_filed": ("event", False, "/#today-h"), "annual_report": ("event", False, "documents"),
 }
+# the alerts read from NSE's per-topic feeds (feeds.TOPICS, the Today panel's `filings`): kind -> (topic, what it says)
+TOPIC_ALERTS = {"results_filed": ("results", "filed financial results on NSE"),
+                "annual_report": ("annual_report", "published its annual report on NSE")}
 RATING_BAD = re.compile(r"downgrad|lowered|negative|watch with negative|\bRWN\b|credit watch|rating watch", re.I)
 
 
@@ -212,6 +216,14 @@ def _events(a, f):
             out.append((f"{on}{x.get('person')}{q:g}", on, f"{n}: {x.get('person') or 'a promoter'} bought {q:,.0f} shares in the "
                         f"market on {_day(on)}{worth}, an insider-trade (SEBI PIT) filing.", x.get("url") or None))
         return out
+    if k in TOPIC_ALERTS:
+        got = _list(f.get("topics"))
+        if got is None:
+            return None
+        topic, says = TOPIC_ALERTS[k]
+        return [(f"{topic}{x.get('published')}{x.get('text')}{x.get('link')}", str(x.get("published") or ""),
+                 f"{n} {says}" + (f": {x['text'][:120]}." if x.get("text") else "."), x.get("link") or None)
+                for x in got if x.get("topic") == topic]
     if k == "deal":
         got = _list(f.get("deals"))
         if got is None:
@@ -316,8 +328,9 @@ def from_watch(watch):
 
 
 def from_today(today, rows):
-    """The Today panel's feeds (feeds.today) -> filings, deals and rating filings that read as bad news, per company.
-    A filing is a company's by NSE symbol, else by name, as feeds.today matched it."""
+    """The Today panel's feeds (feeds.today) -> filings, deals, rating filings that read as bad news and NSE's topic
+    filings (results, annual reports), per company. A filing is a company's by NSE symbol, else by name, as
+    feeds.today matched it."""
     names = {feeds._name(r.get("company")): key_of(r) for r in rows or [] if isinstance(r, dict) and key_of(r)}
     syms = {key_of(r) for r in rows or [] if isinstance(r, dict)}
     out = {k: {"filings": [], "deals": [], "ratings": []} for k in syms | set(names.values()) if k}
@@ -333,6 +346,13 @@ def from_today(today, rows):
     for d in _list((today or {}).get("deals")) or []:
         if d.get("symbol") in out:
             out[d["symbol"]]["deals"].append(d)
+    tops = _list((today or {}).get("filings"))  # NSE's per-topic feeds; missing from an older page
+    for k in out if tops is not None else ():
+        out[k]["topics"] = []
+    for a in tops or []:  # `of`: the covered company's name, as feeds.today matched it
+        k = a.get("symbol") if a.get("symbol") in out else names.get(feeds._name(a.get("of") or a.get("company")))
+        if k:
+            out[k]["topics"].append(a)
     return out
 
 

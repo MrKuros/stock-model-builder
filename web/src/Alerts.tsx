@@ -31,6 +31,7 @@ const KINDS = [
   ['deal', 'A bulk or block deal in the company', '', 'model'],
   ['ex_date', 'An ex-date (dividend, bonus, split) is this many days away or less', 'days', 'model'],
   ['promoter_buy', 'A promoter buys shares in the market (insider-trade filing)', '', 'model'],
+  ['results_filed', 'Results filed on NSE (its results feed)', '', 'model'], ['annual_report', 'New annual report on NSE', '', 'model'],
 ] as const
 const CATEGORIES: [string, string][] = [['any', 'Any filing'], ['results', 'Financial results'], ['board', 'Board meetings'],
   ['dividend', 'Dividends and corporate actions'], ['rating', 'Credit ratings'], ['merger', 'Acquisitions, mergers and sales'],

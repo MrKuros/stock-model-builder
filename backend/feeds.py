@@ -1,5 +1,6 @@
 """What the exchanges and regulators publish today, for the companies you cover: the exchanges' announcement feeds
-(NSE's RSS, BSE's XML), NSE's daily bulk and block deal files, and SEBI's and RBI's press-release feeds. Only files
+(NSE's RSS, BSE's XML), NSE's per-topic feeds (results, annual reports, board meetings, corporate actions and more),
+NSE's daily bulk and block deal files, and SEBI's and RBI's press-release feeds. Only files
 and feeds published for download or syndication: on the hosted site too (sources.SITE_API). Each item keeps its link
 to the original; nothing is kept beyond the client's short cache, so no archive of exchange data builds up.
 
@@ -9,7 +10,7 @@ import io
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from backend import ratings, sources
 
@@ -21,6 +22,14 @@ BSE_RSS = "https://www.bseindia.com/data/xml/announcements.xml"
 # most of these never reach the announcements feed above
 DISCLOSURES = {"pit": NSE_ARCHIVE + "/content/RSS/InsiderTrading.xml", "sast": NSE_ARCHIVE + "/content/RSS/Sast_Regulation29.xml",
                "pledge": NSE_ARCHIVE + "/content/RSS/Sast_Regulation31.xml"}
+# NSE's per-topic feeds (listed on nseindia.in/static/rss-feed): what each company just filed, by kind. Credit ratings
+# and insider, takeover and pledge filings come from the feeds above
+TOPICS = {t: f"{NSE_ARCHIVE}/content/RSS/{f}.xml" for t, f in (
+    ("results", "Financial_Results"), ("annual_report", "Annual_Reports"), ("board_meeting", "Board_Meetings"),
+    ("corporate_action", "Corporate_action"), ("shareholding", "Shareholding_Pattern"), ("voting", "Voting_Results"),
+    ("related_party", "Related_Party_Trans"), ("buyback", "Daily_Buyback"), ("deviation", "Statement_Of_Deviation"),
+    ("pledge_reason", "Sast_ReasonForEncumbrance"))}
+RECENT_DAYS = 30  # some topic feeds stopped updating long ago: older items there aren't news
 REGULATORS = {"SEBI": "https://www.sebi.gov.in/sebirss.xml", "RBI": "https://www.rbi.org.in/pressreleases_rss.xml"}
 REG_HOSTS = frozenset({"www.sebi.gov.in", "www.rbi.org.in"})
 FEED_AGE = 15 * 60  # seconds a feed stays fresh: the exchanges' own feeds say 5 to 60 minutes
@@ -43,10 +52,27 @@ def _when(s, *fmts):
     return None
 
 
+def _root(data):
+    return ET.fromstring(data.lstrip(b"\xef\xbb\xbf").strip())
+
+
 def _items(data):
     """RSS <item>s as dicts of their child elements' text."""
-    root = ET.fromstring(data.lstrip(b"\xef\xbb\xbf").strip())
-    return [{c.tag: (c.text or "").strip() for c in it} for it in root.iter("item")]
+    return [{c.tag: (c.text or "").strip() for c in it} for it in _root(data).iter("item")]
+
+
+def _symbol(link):
+    """The NSE symbol a filing's file name starts with (REDTAPE_03122026105558_NSE.pdf), or that an annual report's
+    carries (AR_32268_VIKASECO_2025_2026_...pdf). Files under /xbrl/ are named by their kind (RPT_1723713_...), not by
+    the company."""
+    if "/xbrl/" in link:
+        return None
+    f = urllib.parse.urlsplit(link).path.rsplit("/", 1)[-1]
+    m = re.match(r"(?:SME_)?AR_\d+_([A-Z0-9&-]{1,20})_\d{4}_\d{4}", f) or re.match(r"([A-Z0-9&-]{1,20})_\d{8}", f)
+    return m.group(1) if m else None
+
+
+NSE_TIMES = ("%d-%b-%Y %H:%M:%S", "%d-%b-%Y %H:%M", "%d-%b-%Y %H:%M.%S", "%Y-%m-%d %H:%M:%S")  # the layouts NSE's feeds use
 
 
 def _text(html):
@@ -77,11 +103,44 @@ def nse_disclosures(data, kind):
     out = []
     for it in _items(data):
         link = it.get("link", "")
-        m = re.match(r"([A-Z0-9&-]{1,20})_\d{8}", urllib.parse.urlsplit(link).path.rsplit("/", 1)[-1])
-        d = _when(it.get("pubDate"), "%d-%b-%Y %H:%M:%S", "%d-%b-%Y %H:%M")
-        out.append({"company": it.get("title", ""), "symbol": m.group(1) if m else None, "subject": "",
+        d = _when(it.get("pubDate"), *NSE_TIMES)
+        out.append({"company": it.get("title", ""), "symbol": _symbol(link), "subject": "",
                     "text": f"{WHO[kind]}: {who}" if (who := re.sub(r"^[^:]*:\s*", "", it.get("description", ""))) else "",
                     "link": link, "exchange": "NSE", "published": d.isoformat() if d else None, "kinds": [kind]})
+    return out
+
+
+BARE = {"RELATING TO", "AUDITED/UNAUDITED", "CONSOLIDATED/NON-CONSOLIDATED", "PURPOSE", "SUBJECT"}  # the value says it all
+SKIP = {"SERIES", "FACE VALUE", "CUMULATIVE/NON-CUMULATIVE", "IND AS/ NON IND AS", "PERIOD", "AS ON DATE",
+        "BOOK CLOSURE START DATE", "BOOK CLOSURE END DATE"}  # codes, or a date said again elsewhere
+
+
+def _detail(desc):
+    """A topic feed's "KEY:value |KEY : value" description in short words: "First Quarter · Unaudited · Period ended
+    30-Jun-2024"."""
+    out = []
+    for part in desc.split("|"):
+        k, _, v = part.partition(":")
+        k, v = " ".join(k.split()).upper(), v.strip()
+        if v and v != "-" and k not in SKIP:
+            out.append(v if k in BARE else f"Promoter: {v}" if "PROMOTER" in k else f"{k.capitalize()} {v}")
+    return " · ".join(out)
+
+
+def nse_topic(data, topic):
+    """One of NSE's TOPICS feeds -> [{topic, company, symbol, text, link, published, exchange}]. The title is the
+    company, sometimes with more after " - " ("... Limited - Ex-Date: 09-Dec-2026"); the description "KEY : value"
+    parts; the link the filing, or empty (then the feed's own page on NSE); pubDate in one of NSE_TIMES, or empty
+    (then the date and time in the file name, ..._04122026192542.pdf)."""
+    home = (_root(data).findtext("channel/link") or "").strip()
+    out = []
+    for it in _items(data):
+        title, link = " ".join(it.get("title", "").split()), it.get("link", "")
+        m = re.match(r"(.*?)\s+-\s+(\w[\w -]*:.*)$", title)  # "Company - Ex-Date: 09-Dec-2026"
+        d = _when(it.get("pubDate"), *NSE_TIMES) or ((s := re.search(r"_(\d{14})[_.]", link)) and _when(s.group(1), "%d%m%Y%H%M%S"))
+        out.append({"topic": topic, "company": m.group(1) if m else title, "symbol": _symbol(link), "exchange": "NSE",
+                    "text": " · ".join(x for x in (m and _detail(m.group(2)), _detail(it.get("description", ""))) if x),
+                    "link": link or home, "published": d.isoformat() if d else None})
     return out
 
 
@@ -137,19 +196,24 @@ def _get(c, url, parse, *args):
 
 
 def matcher(companies):
-    """(is this filing one of theirs?, their NSE symbols): by NSE symbol, BSE scrip code or company name."""
-    syms = {(x.get("symbol") or "").upper() for x in companies} - {""}
-    codes = {str(x.get("code")) for x in companies if x.get("code")}
-    names = {_name(x.get("name")) for x in companies} - {""}
+    """(whose filing is this?, their NSE symbols): the covered company a filing belongs to (None if none), by NSE
+    symbol, BSE scrip code or company name."""
+    by = {}
+    for x in companies:
+        for k in (("s", (x.get("symbol") or "").upper()), ("c", str(x.get("code") or "")), ("n", _name(x.get("name")))):
+            if k[1]:
+                by.setdefault(k, x)
 
     def ours(a):
-        return bool((a.get("symbol") and a["symbol"].upper() in syms) or (a.get("code") and a["code"] in codes) or _name(a.get("company")) in names)
-    return ours, syms
+        return by.get(("s", (a.get("symbol") or "").upper())) or by.get(("c", str(a.get("code") or ""))) or by.get(("n", _name(a.get("company"))))
+    return ours, {k[1] for k in by if k[0] == "s"}
 
 
-def today(nse, bse, reg, companies):
+def today(nse, bse, reg, companies, now=None):
     """Today's filings, large deals and regulator news. companies: [{symbol, name, code?}] you cover; a filing or deal
-    is theirs by NSE symbol, BSE scrip code or company name. -> {announcements, deals, regulators, problems, links}."""
+    is theirs by NSE symbol, BSE scrip code or company name. -> {announcements, filings, deals, regulators, problems,
+    links}. filings: what NSE's TOPICS feeds list for them from the last RECENT_DAYS days (or undated), newest first,
+    each with `of`, the name of the covered company it belongs to."""
     ours, syms = matcher(companies)
     problems = []
 
@@ -159,6 +223,15 @@ def today(nse, bse, reg, companies):
         if why:
             problems.append(why)
         ann += [a for a in got if ours(a)]
+    since = ((now or datetime.now()) - timedelta(days=RECENT_DAYS)).isoformat()
+    filed = {}
+    for topic, url in TOPICS.items():  # one after another: the client asks NSE once a second anyway
+        got, why = _get(nse, url, nse_topic, topic)
+        if why:
+            problems.append(why)
+        for a in got:  # the feeds repeat some items: each kept once
+            if (x := ours(a)) and (a["published"] or since) >= since:
+                filed.setdefault((topic, a["company"], a["text"], a["link"], a["published"]), {**a, "of": x.get("name")})
     big = []
     for kind, url in DEALS.items():
         got, why = _get(nse, url, deals, kind)
@@ -176,6 +249,6 @@ def today(nse, bse, reg, companies):
     ann.sort(key=lambda a: a["published"] or "", reverse=True)
     ann.sort(key=lambda a: not a["rating"])
     news.sort(key=lambda a: a["published"] or "", reverse=True)
-    return {"announcements": ann, "deals": sorted(big, key=lambda d: -d["value_cr"]), "regulators": news,
+    return {"announcements": ann, "filings": sorted(filed.values(), key=lambda a: a["published"] or "", reverse=True), "deals": sorted(big, key=lambda d: -d["value_cr"]), "regulators": news,
             "problems": list(dict.fromkeys(problems)),
             "links": {"deals_history": NSE_DEALS_PAGE, "nse_feed": NSE_RSS, "bse_feed": BSE_RSS}}
