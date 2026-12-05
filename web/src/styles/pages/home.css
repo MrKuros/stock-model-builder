@@ -119,7 +119,7 @@
 
 /* Organise Coverage (Home.tsx, Tags.tsx): filter by tag, list or sector, group with subtotals, pick several, your tags */
 .cov-org label { display: inline-flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; color: var(--ink-2); font-weight: 600; }
-.cov-org .sel { max-width: 100%; }
+.cov-org .sel { max-width: min(100%, 16em); } /* a long index or industry name doesn’t wrap the row on a phone */
 .cov-org .btn { margin-left: auto; }
 .cov-for, .cov-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; padding: 10px 20px; border-bottom: 1px solid var(--rule); }
 .cov-bulk { background: var(--accent-soft); position: sticky; top: 0; z-index: 2; }

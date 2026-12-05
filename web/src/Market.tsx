@@ -6,6 +6,7 @@ import { useCached, when } from './Risk'
 import { Notice } from './ui/Notice'
 import { TableWrap } from './ui/Table'
 import { FoLibrary } from './Derivatives'
+import { nseSymbol } from './library'
 
 /** One share in a list (backend/market.py lists): change_pct and delivery fractions, turnover Rs crore. */
 interface Row {
@@ -28,9 +29,7 @@ interface Today {
 }
 
 const quote = (s: string) => `https://www.nseindia.in/get-quotes/equity?symbol=${encodeURIComponent(s)}`
-/** A library row's NSE symbol: the one it was added by, else its Yahoo ticker's (TCS.NS); a BSE code is no NSE symbol. */
-export const nseSymbol = (m: Pick<ModelSummary, 'symbol' | 'ticker'>) =>
-  m.symbol && !/^\d+$/.test(m.symbol) ? m.symbol.toUpperCase() : m.ticker?.toUpperCase().endsWith('.NS') ? m.ticker.slice(0, -3).toUpperCase() : null
+export { nseSymbol } // kept in library.ts, for Coverage's index filter
 
 type EodReply = { error: string | null; date: string | null; source: string | null; rows: Record<string, Omit<Eod, 'source'>> }
 const asked = new Map<string, { at: number; p: Promise<EodReply> }>()

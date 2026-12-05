@@ -9,6 +9,7 @@ import { TableWrap } from './ui/Table'
 import { PickOptions, pickOf, pickTo, useTags } from './Tags'
 import { filterRows, readView, viewSearch } from './library'
 import { csv, downloadCsv } from './csv'
+import { useIndexFilter } from './Indices'
 
 const HOSTED = import.meta.env.VITE_DEMO === '1'
 type Saved = { screens: Screen[]; damaged: boolean }
@@ -42,8 +43,9 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
   const [draft, setDraft] = useState<Screen>(() => fromPreset(PRESETS[0]))
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'upside', dir: -1 })
   const [msg, setMsg] = useState<ReactNode>(null)
-  const [on, setOn] = useState(() => { const v = readView(location.search); return { tag: v.tag, list: v.list } }) // run on a tag or list: ?tag=, ?list=
+  const [on, setOn] = useState(() => { const v = readView(location.search); return { tag: v.tag, list: v.list, index: v.index } }) // run on a tag, list or index: ?tag=, ?list=, ?index=
   const book = useTags()
+  const ix = useIndexFilter(models, on.index)
   useEffect(() => { // the address keeps the tag or list, so Coverage can link here and it can be bookmarked
     if (location.pathname !== '/screens') return
     const url = `/screens${viewSearch({ ...on, sector: '', industry: '', group: 'none' }, location.search)}${location.hash}`
@@ -56,8 +58,8 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
     placed.once = true
   }, [])
 
-  const rows = useMemo(() => on.tag || on.list ? filterRows(models ?? [], book, { ...on, sector: '', industry: '', group: 'none' }) : models ?? [], [models, book, on])
-  const among = on.tag ? ` tagged “${on.tag}”` : on.list ? ` in the list “${on.list}”` : ''
+  const rows = useMemo(() => on.tag || on.list || on.index ? filterRows(models ?? [], book, { ...on, sector: '', industry: '', group: 'none' }, ix.members) : models ?? [], [models, book, on, ix.members])
+  const among = on.tag ? ` tagged “${on.tag}”` : on.list ? ` in the list “${on.list}”` : on.index ? ` in ${on.index}` : ''
   const hits = useMemo(() => run(draft, rows), [draft, rows])
   const passing = hits.filter(h => h.pass)
   const conds = draft.groups.flatMap(g => g.conditions)
@@ -145,8 +147,9 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
             <span className="field-hint">Valuation at CMP is always today’s</span></div>
           <div className="field"><label className="field-l" htmlFor="scr-on">Run on</label>
             <select id="scr-on" className="sel" value={pickOf(on)} onChange={e => setOn(pickTo(e.target.value))}>
-              <option value="">Every company in your library</option><PickOptions b={book} value={pickOf(on)} /></select>
-            <span className="field-hint">Your tags and lists: make them on Coverage</span></div>
+              <option value="">Every company in your library</option><PickOptions b={book} value={pickOf(on)} indices /></select>
+            <span className="field-hint">Your tags and lists (make them on Coverage), or an NSE index</span>
+            {ix.note && <span className="field-hint" role="status">{ix.note}</span>}</div>
           {draft.groups.length > 1 && <div className="field"><label className="field-l" htmlFor="scr-join">Companies must pass</label>
             <select id="scr-join" className="sel" value={draft.join} onChange={e => setDraft(d => ({ ...d, join: e.target.value as 'and' | 'or' }))}>
               <option value="and">All groups (AND)</option><option value="or">Any group (OR)</option></select></div>}

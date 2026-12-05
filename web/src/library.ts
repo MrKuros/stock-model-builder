@@ -1,5 +1,5 @@
-/** Organise the library: your tags and named lists of companies, Coverage's filters by tag, list, NSE sector and
- * industry, its groups with subtotals, the address that keeps them, and Coverage as CSV. The tags and lists are kept
+/** Organise the library: your tags and named lists of companies, Coverage's filters by tag, list, NSE index, NSE sector
+ * and industry, its groups with subtotals, the address that keeps them, and Coverage as CSV. The tags and lists are kept
  * in models/tags.json on your computer (server.TagBook) and in this browser on the online app (demo-api.ts). Pure
  * functions only (tests/test_library.mjs). */
 import type { ModelSummary } from './lib'
@@ -70,19 +70,19 @@ export function dropList(b: TagBook, name: string): TagBook {
 // ---------- what Coverage shows: filters, groups, the address ----------
 
 export type GroupBy = 'none' | 'tag' | 'sector'
-/** Coverage's choices kept in the address: ?tag=Core&sector=…&group=sector. Empty means not filtered. */
-export interface View { tag: string; list: string; sector: string; industry: string; group: GroupBy }
+/** Coverage's choices kept in the address: ?tag=Core&index=Nifty+50&sector=…&group=sector. Empty means not filtered. */
+export interface View { tag: string; list: string; index: string; sector: string; industry: string; group: GroupBy }
 export const NO_TAG = 'No tag', NO_SECTOR = 'Sector not known'
 
 export function readView(search: string): View {
   const q = new URLSearchParams(search), g = q.get('group')
-  return { tag: q.get('tag') ?? '', list: q.get('list') ?? '', sector: q.get('sector') ?? '', industry: q.get('industry') ?? '',
+  return { tag: q.get('tag') ?? '', list: q.get('list') ?? '', index: q.get('index') ?? '', sector: q.get('sector') ?? '', industry: q.get('industry') ?? '',
     group: g === 'tag' || g === 'sector' ? g : 'none' }
 }
 /** The view as the address's query ('' when nothing is chosen). Other parameters already there are kept. */
 export function viewSearch(v: View, search = ''): string {
   const q = new URLSearchParams(search)
-  for (const k of ['tag', 'list', 'sector', 'industry', 'group'] as const) {
+  for (const k of ['tag', 'list', 'index', 'sector', 'industry', 'group'] as const) {
     const x = v[k]
     if (x && x !== 'none') q.set(k, x)
     else q.delete(k)
@@ -94,6 +94,29 @@ export function viewSearch(v: View, search = ''): string {
 /** The companies (slugs) with a tag, or in a list. */
 export const tagged = (b: TagBook, tag: string) => new Set(Object.keys(b.tags).filter(s => b.tags[s].includes(tag)))
 export const listed = (b: TagBook, list: string) => new Set(b.lists[list] ?? [])
+
+/** A tag, list or index as one choice ('tag:Core', 'list:Q3 review', 'index:Nifty 50', '' for all), for a <select>. */
+export const pickOf = (v: { tag: string; list: string; index?: string }) => v.tag ? `tag:${v.tag}` : v.list ? `list:${v.list}` : v.index ? `index:${v.index}` : ''
+export const pickTo = (s: string) => {
+  const at = (p: string) => s.startsWith(p) ? s.slice(p.length) : ''
+  return { tag: at('tag:'), list: at('list:'), index: at('index:') }
+}
+
+/** The indices whose companies NSE publishes (backend/indices.py LISTS, in its order; tests/test_library.mjs checks). */
+export const INDICES = ['Nifty 50', 'Nifty Next 50', 'Nifty 100', 'Nifty 200', 'Nifty 500', 'Nifty Midcap 50', 'Nifty Midcap 100',
+  'Nifty Midcap 150', 'Nifty Smallcap 50', 'Nifty Smallcap 100', 'Nifty Smallcap 250', 'Nifty Microcap 250', 'Nifty LargeMidcap 250',
+  'Nifty MidSmallcap 400', 'Nifty Total Market', 'Nifty Auto', 'Nifty Bank', 'Nifty Private Bank', 'Nifty PSU Bank', 'Nifty Financial Services',
+  'Nifty Financial Services 25/50', 'Nifty Financial Services Ex-Bank', 'Nifty IT', 'Nifty FMCG', 'Nifty Pharma', 'Nifty Healthcare Index',
+  'Nifty Metal', 'Nifty Realty', 'Nifty Energy', 'Nifty Oil & Gas', 'Nifty Media', 'Nifty Consumer Durables', 'Nifty Infrastructure',
+  'Nifty Commodities', 'Nifty India Consumption', 'Nifty PSE', 'Nifty CPSE', 'Nifty MNC', 'Nifty India Defence']
+/** NSE symbol -> the indices it is in, as /api/indices/members sends it. */
+export type Members = Record<string, string[]>
+/** A library row's NSE symbol: the one it was added by, else its Yahoo ticker's (TCS.NS); a BSE code is no NSE symbol. */
+export const nseSymbol = (m: Pick<ModelSummary, 'symbol' | 'ticker'>) =>
+  m.symbol && !/^\d+$/.test(m.symbol) ? m.symbol.toUpperCase() : m.ticker?.toUpperCase().endsWith('.NS') ? m.ticker.slice(0, -3).toUpperCase() : null
+/** The companies (slugs) NSE lists in an index today. A company without an NSE symbol is in none. */
+export const inIndex = (m: Members, index: string, rows: ModelSummary[]) =>
+  new Set(rows.filter(r => m[nseSymbol(r) ?? '']?.includes(index)).map(r => slugOf(r.id)))
 
 /** NSE's sector and industry for a company, as the library row has them. */
 const sectorOf = (m: ModelSummary) => m.sector?.trim() || ''
@@ -111,10 +134,11 @@ export function sectors(rows: ModelSummary[]): [string, string[]][] {
   return [...m].sort(([a], [b]) => a === NO_SECTOR ? 1 : b === NO_SECTOR ? -1 : byName(a, b)).map(([s, is]) => [s, [...is].sort(byName)])
 }
 
-/** The rows the view lets through. Before the book has loaded (null), tags and lists don't filter. */
-export function filterRows(rows: ModelSummary[], b: TagBook | null, v: View): ModelSummary[] {
-  const t = b && v.tag ? tagged(b, v.tag) : null, l = b && v.list ? listed(b, v.list) : null
-  return rows.filter(r => (!t || t.has(slugOf(r.id))) && (!l || l.has(slugOf(r.id)))
+/** The rows the view lets through. Before the book (or the index members) has loaded (null), tags and lists (or the
+ * index) don't filter. */
+export function filterRows(rows: ModelSummary[], b: TagBook | null, v: View, m: Members | null = null): ModelSummary[] {
+  const t = b && v.tag ? tagged(b, v.tag) : null, l = b && v.list ? listed(b, v.list) : null, x = m && v.index ? inIndex(m, v.index, rows) : null
+  return rows.filter(r => (!t || t.has(slugOf(r.id))) && (!l || l.has(slugOf(r.id))) && (!x || x.has(slugOf(r.id)))
     && (!v.sector || sectorOf(r) === v.sector) && (!v.industry || industryOf(r) === v.industry))
 }
 

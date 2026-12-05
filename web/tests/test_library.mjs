@@ -1,8 +1,8 @@
 // Organise the library (src/library.ts, src/csv.ts): tags and lists cleaned and changed, Coverage's filters by tag,
-// list, sector and industry, groups with subtotals, the address that keeps them, and the CSV as shown.
+// list, NSE index, sector and industry, groups with subtotals, the address that keeps them, and the CSV as shown.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -48,14 +48,26 @@ try {
 
   // ---- the address ----
   const v = L.readView('?tag=Core&group=sector&c=x')
-  assert.deepEqual(v, { tag: 'Core', list: '', sector: '', industry: '', group: 'sector' })
+  assert.deepEqual(v, { tag: 'Core', list: '', index: '', sector: '', industry: '', group: 'sector' })
   assert.equal(L.readView('?group=nonsense').group, 'none')
   assert.equal(L.viewSearch({ ...v, tag: 'Watching for entry' }, '?c=x'), '?c=x&tag=Watching+for+entry&group=sector', 'others kept')
   assert.equal(L.viewSearch({ tag: '', list: '', sector: '', industry: '', group: 'none' }, '?tag=Core'), '')
   assert.deepEqual(L.readView(L.viewSearch({ tag: 'A&B', list: '', sector: 'Oil, Gas', industry: '', group: 'tag' })).sector, 'Oil, Gas', 'round trip')
+  // an index, live: ?index=, kept through the address and the one <select> choice
+  assert.equal(L.viewSearch({ ...L.readView(''), index: 'Nifty Oil & Gas' }), '?index=Nifty+Oil+%26+Gas')
+  assert.equal(L.readView('?index=Nifty%2050').index, 'Nifty 50')
+  assert.equal(L.readView(L.viewSearch({ ...L.readView(''), index: 'Nifty Oil & Gas' })).index, 'Nifty Oil & Gas', 'index round trip')
+  for (const p of ['tag:Core', 'list:Q3 review', 'index:Nifty 50', '']) assert.equal(L.pickOf(L.pickTo(p)), p, `pick round trip ${p}`)
+  assert.deepEqual(L.pickTo('index:Nifty Bank'), { tag: '', list: '', index: 'Nifty Bank' })
+  assert.equal(L.pickOf({ tag: '', list: '' }), '', 'a pick without an index')
+  // the indices offered are the ones the server reads (backend/indices.py LISTS, TOTAL among them), in its order
+  const py = readFileSync(join(root, '../backend/indices.py'), 'utf8')
+  const total = py.match(/^TOTAL = "([^"]+)"/m)[1]
+  const lists = py.slice(py.indexOf('LISTS = ['), py.indexOf(']\n', py.indexOf('LISTS = [')))
+  assert.deepEqual(L.INDICES, [...lists.matchAll(/\((?:"([^"]+)"|TOTAL), "ind_/g)].map(m => m[1] ?? total))
 
   // ---- filters ----
-  const none = { tag: '', list: '', sector: '', industry: '', group: 'none' }
+  const none = { tag: '', list: '', index: '', sector: '', industry: '', group: 'none' }
   const ids = rs => rs.map(r => r.id.split('/')[0])
   assert.deepEqual(ids(L.filterRows(rows, b, { ...none, tag: 'Core' })), ['tcs', 'maruti'])
   assert.deepEqual(ids(L.filterRows(rows, b, { ...none, list: 'Watching for entry' })), ['infosys', 'maruti'])
@@ -64,6 +76,13 @@ try {
   assert.deepEqual(ids(L.filterRows(rows, b, { ...none, industry: 'Passenger Cars' })), ['maruti'])
   assert.deepEqual(ids(L.filterRows(rows, null, { ...none, tag: 'Core' })), ids(rows), 'before the book loads, tags do not hide everything')
   assert.deepEqual(ids(L.filterRows([...rows, { ...tcs, id: 'tcs/2026-01-01' }], b, { ...none, tag: 'Core' })), ['tcs', 'maruti', 'tcs'], 'every version of a tagged company')
+  // by index: the members reply (NSE symbol -> its indices); a company without an NSE symbol is in none
+  const members = { TCS: ['Nifty 50', 'Nifty IT'], INFY: ['Nifty IT'], MARUTI: ['Nifty 50', 'Nifty Auto'] }
+  assert.deepEqual(ids(L.filterRows(rows, b, { ...none, index: 'Nifty 50' }, members)), ['tcs', 'maruti'])
+  assert.deepEqual(ids(L.filterRows(rows, b, { ...none, index: 'Nifty IT', list: 'Watching for entry' }, members)), ['infosys'], 'index and list both apply')
+  assert.deepEqual(ids(L.filterRows(rows, b, { ...none, index: 'Nifty 50' }, null)), ids(rows), 'before the members load, the index does not hide everything')
+  assert.deepEqual(ids(L.filterRows(rows, b, { ...none, index: 'Nifty 50' }, {})), [], 'no member known: none')
+  assert.deepEqual([...L.inIndex(members, 'Nifty Auto', [co('m', { ticker: 'maruti.ns' }), co('b', { symbol: '532500' }), up])], ['m'], 'a Yahoo .NS ticker counts; a BSE code and no symbol do not')
   assert.deepEqual(L.sectors(rows), [['Automobile and Auto Components', ['Passenger Cars']], ['Information Technology', ['IT - Software']]])
   assert.deepEqual(L.sectors([...rows, co('x', { industry: 'Banks' })]).at(-1), [L.NO_SECTOR, ['Banks']], 'unknown sector last')
 

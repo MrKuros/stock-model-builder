@@ -1,7 +1,8 @@
 import { useId, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Sheet } from './Shell'
 import { api, postJson } from './lib'
-import { NAME_MAX, allTags, dropList, listNames, relist, retag, type TagBook } from './library'
+import { INDICES, NAME_MAX, allTags, dropList, listNames, relist, retag, type TagBook } from './library'
+export { pickOf, pickTo } from './library'
 import { Notice } from './ui/Notice'
 
 const HOSTED = import.meta.env.VITE_DEMO === '1'
@@ -20,17 +21,16 @@ export const useTags = () => useSyncExternalStore(subscribe, () => book)
 /** Save the whole book; the page shows what the server kept. */
 export async function saveTags(next: TagBook) { set(await api<Book>('/api/tags', postJson({ tags: next.tags, lists: next.lists }))) }
 
-/** A tag or list as one choice ('tag:Core', 'list:Q3 review', '' for all), for a <select>. */
-export const pickOf = (v: { tag: string; list: string }) => v.tag ? `tag:${v.tag}` : v.list ? `list:${v.list}` : ''
-export const pickTo = (s: string) => ({ tag: s.startsWith('tag:') ? s.slice(4) : '', list: s.startsWith('list:') ? s.slice(5) : '' })
-/** The <option>s for every tag and list, grouped; the chosen one stays even when it is no longer in the book. */
-export function PickOptions({ b, value }: { b: TagBook | null; value: string }) {
+/** The <option>s for every tag and list (and, with indices, each NSE index, by its companies today), grouped; the
+ * chosen one stays even when it is no longer in the book. */
+export function PickOptions({ b, value, indices }: { b: TagBook | null; value: string; indices?: boolean }) {
   const tags = b ? allTags(b) : [], lists = b ? listNames(b) : []
-  const gone = value && !tags.some(t => `tag:${t}` === value) && !lists.some(l => `list:${l}` === value)
+  const gone = value && !tags.some(t => `tag:${t}` === value) && !lists.some(l => `list:${l}` === value) && !(indices && INDICES.some(n => `index:${n}` === value))
   return <>
-    {gone && <option value={value}>{value.replace(/^(tag|list):/, '')} (none now)</option>}
+    {gone && <option value={value}>{value.replace(/^(tag|list|index):/, '')} (none now)</option>}
     {tags.length > 0 && <optgroup label="Tags">{tags.map(t => <option key={t} value={`tag:${t}`}>{t}</option>)}</optgroup>}
     {lists.length > 0 && <optgroup label="Lists">{lists.map(l => <option key={l} value={`list:${l}`}>{l}</option>)}</optgroup>}
+    {indices && <optgroup label="NSE indices (companies in them today)">{INDICES.map(n => <option key={n} value={`index:${n}`}>{n}</option>)}</optgroup>}
   </>
 }
 

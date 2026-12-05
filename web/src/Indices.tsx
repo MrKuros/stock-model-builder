@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { PageHead, slugOf } from './Shell'
 import { pathOf, placed } from './route'
 import { api, fmt, postJson, rs, signed, type Bands, type ModelDoc, type ModelSummary } from './lib'
-import { nseSymbol } from './Market'
+import { nseSymbol, viewSearch } from './library'
 import { saveTags, useTags } from './Tags'
 import { LineChart, nth, useCached, when } from './Risk'
 import { T } from './Term'
@@ -263,6 +263,21 @@ export function IndexMembers({ symbol }: { symbol: string }) {
   </>
 }
 
+/** Coverage, Screens and Search filtered by an index: one members request a page load for every NSE symbol in the
+ * library (not one a company), kept while the page is open. members is null while it loads, or when NSE refused every
+ * list (the index then filters nothing); note says so in plain words. A company without an NSE symbol is in no index. */
+const NONE: Record<string, string[]> = {} // one object, so a memo on it holds
+export function useIndexFilter(models: ModelSummary[] | null, index: string): { members: Record<string, string[]> | null; note: string | null } {
+  const syms = [...new Set((models ?? []).map(nseSymbol).filter((s): s is string => !!s && /^[A-Z0-9&-]{1,20}$/.test(s)))].sort()
+  const d = useCached<Members>(index && syms.length ? `members ${syms.join(',')}` : null, () => membersOf(syms))
+  if (!index || !models) return { members: null, note: null }
+  if (!syms.length) return { members: NONE, note: `None of your companies has an NSE symbol, so none is in ${index}.` }
+  if (!d) return { members: null, note: `Reading NSE’s list of the companies in ${index}…` }
+  if (d.error && !d.read) return { members: null, note: `Couldn’t read NSE’s list of the companies in ${index}, so every company is shown. ${d.error}` }
+  return { members: d.members, note: d.complete ? null
+    : `Only ${d.read} of NSE’s ${d.total} index lists were read, so a company in ${index} may be missing. ${d.error ?? 'Reload the page to read the rest.'}` }
+}
+
 const SHOW = 100 // rows shown before "Show all"
 
 /** One index's companies from NSE's list, yours marked, with Open model or Model this; Keep as a list saves the ones
@@ -285,6 +300,8 @@ function Constituents({ name, models }: { name: string; models: ModelSummary[] |
     <h2 id="ix-co-h">Companies in this index</h2>
     <p className="small">{d.rows.length} companies. {yours.length ? `You model ${yours.length} of them, listed first.` : 'You model none of them yet.'}
       {' '}NSE reviews the list twice a year (March and September).</p>
+    {slugs.length > 0 && <p className="small"><a href={`/${viewSearch({ tag: '', list: '', index: d.name, sector: '', industry: '', group: 'none' })}`}>Filter your library by this index</a>
+      {' '}<span className="muted">Unlike a list, the filter reads NSE’s current list of the index, so it keeps up when NSE changes it.</span></p>}
     {slugs.length > 0 && book && !book.damaged && <p className="small"><button type="button" className="btn" onClick={() => void keep()}>Keep as a list</button>
       {' '}<span className="muted">Saves the ones you model as the list “{d.name}”, to filter Coverage, Screens and Search by it.</span></p>}
     {msg && <p className="small" role="status">{msg}</p>}

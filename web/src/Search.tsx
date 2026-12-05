@@ -8,7 +8,8 @@ import { latestRows } from './screens'
 import { marks, type SearchHit } from './search'
 import { EmptyState } from './ui/EmptyState'
 import { PickOptions, pickOf, pickTo, useTags } from './Tags'
-import { listed, readView, tagged, viewSearch } from './library'
+import { inIndex, listed, readView, tagged, viewSearch } from './library'
+import { useIndexFilter } from './Indices'
 
 /** What POST /api/search sends back: the local app's backend/search.py, or this browser's library on the shared
  * site (demo-documents.ts searchLibrary). Without words: only what the filters can offer. */
@@ -41,8 +42,9 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
   const [year, setYear] = useState('')
   const [company, setCompany] = useState('')
   const [sector, setSector] = useState('')
-  const [on, setOn] = useState(() => { const v = readView(location.search); return { tag: v.tag, list: v.list } }) // ?tag=, ?list= (Coverage links here)
+  const [on, setOn] = useState(() => { const v = readView(location.search); return { tag: v.tag, list: v.list, index: v.index } }) // ?tag=, ?list=, ?index= (Coverage links here)
   const book = useTags()
+  const ix = useIndexFilter(models, on.index)
   const [lib, setLib] = useState<Reply | null>(null) // the library as the page opened (documents per company, years)
   const [got, setGot] = useState<Reply | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -62,8 +64,8 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
   }, [on])
 
   const cos = latestRows(models ?? []).filter(m => lib?.documents[slugOf(m.id)]).sort((a, b) => name(a.company).localeCompare(name(b.company)))
-  // a tag or list, then a sector, narrow the companies searched; a company picked searches only it
-  const group = book && (on.tag || on.list) ? (on.tag ? tagged(book, on.tag) : listed(book, on.list)) : null
+  // a tag, list or index, then a sector, narrow the companies searched; a company picked searches only it
+  const group = book && (on.tag || on.list) ? (on.tag ? tagged(book, on.tag) : listed(book, on.list)) : ix.members && on.index ? inIndex(ix.members, on.index, cos) : null
   const inGroup = group ? cos.filter(m => group.has(slugOf(m.id))) : cos
   const sectors = [...new Set(inGroup.map(sectorOf).filter((s): s is string => !!s))].sort()
   const slugs = company ? [company] : group || sector ? inGroup.filter(m => !sector || sectorOf(m) === sector).map(m => slugOf(m.id)) : null
@@ -96,7 +98,7 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
   const docs = lib ? Object.values(lib.documents).reduce((s, n) => s + n, 0) : 0
   const withDocs = lib ? Object.values(lib.documents).filter(Boolean).length : 0
   // a tag or list picked: the headline counts its companies and documents, not the whole library's
-  const what = on.tag ? `tagged “${on.tag}”` : `in the list “${on.list}”`
+  const what = on.tag ? `tagged “${on.tag}”` : on.list ? `in the list “${on.list}”` : `in ${on.index}`
   const inDocs = inGroup.reduce((n, m) => n + (lib?.documents[slugOf(m.id)] ?? 0), 0)
   const groups: { slug: string; company: string; hits: SearchHit[] }[] = []
   for (const h of got?.hits ?? []) { // a company's pages come together, best company first
@@ -152,9 +154,10 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
                 <select id={`${id}-c`} className="sel" value={company} onChange={e => { setCompany(e.target.value); if (e.target.value) setSector('') }}>
                   <option value="">All companies</option>
                   {inGroup.map(m => <option key={m.id} value={slugOf(m.id)}>{name(m.company)} ({lib?.documents[slugOf(m.id)]})</option>)}</select></div>
-              {book && (on.tag || on.list || Object.keys(book.tags).length > 0 || Object.keys(book.lists).length > 0) && <div className="field"><label className="field-l" htmlFor={`${id}-g`}>Tag or list</label>
+              {book && <div className="field"><label className="field-l" htmlFor={`${id}-g`}>Tag, list or index</label>
                 <select id={`${id}-g`} className="sel" value={pickOf(on)} onChange={e => { setOn(pickTo(e.target.value)); setCompany(''); setSector('') }}>
-                  <option value="">Every company</option><PickOptions b={book} value={pickOf(on)} /></select></div>}
+                  <option value="">Every company</option><PickOptions b={book} value={pickOf(on)} indices /></select>
+                {ix.note && <span className="field-hint" role="status">{ix.note}</span>}</div>}
               {sectors.length > 0 && <div className="field"><label className="field-l" htmlFor={`${id}-s`}>Sector</label>
                 <select id={`${id}-s`} className="sel" value={sector} onChange={e => { setSector(e.target.value); if (e.target.value) setCompany('') }}>
                   <option value="">All sectors</option>

@@ -14,6 +14,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import socket
@@ -377,8 +378,14 @@ def check_library_views(browser, url, slug, bank_slug):
         "return document.querySelector('main').innerText"))
     browser.command("POST", "/back", {})
     wait_for("back to the tag", lambda: "No company tagged “Nobody”" in browser.script("return document.querySelector('main').innerText"))
+    # Coverage by an index (the index page's link): picked from the address; no company here has an NSE symbol, so none is in it
+    browser.navigate(url + "/?index=Nifty%2050")
+    shown = wait_for("coverage by index", lambda: browser.script(
+        "const t = document.querySelector('main').innerText; return t.includes('No company matches') && t"))
+    assert "none is in Nifty 50" in shown and re.search(r"\D0 of \d+ companies in Nifty 50", shown), shown
+    assert browser.script("return document.querySelector('.cov-org select').value") == "index:Nifty 50"
     print("OK: Insiders, Compare and Search filings say what they do (no-symbol companies, distinct chart tags, empty tag); "
-          "a library page reads its address again on each visit")
+          "a library page reads its address again on each visit; Coverage filters by an index")
 
 
 def check_design(browser, url, slug):
