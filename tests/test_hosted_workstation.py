@@ -101,7 +101,7 @@ def check_notebook_and_documents(browser, url, slug, report, public=False):
     # Ask the filings floats over every company page: not a sidebar tab, and Documents opens it rather than embedding a box.
     assert not browser.script("return [...document.querySelectorAll('.rail-nav a')].some(a => a.textContent.includes('Ask the filings'))"), 'not a sidebar tab'
     assert not browser.script("return !!document.querySelector('main .ask-form')"), 'no second search box on Documents'
-    browser.script("[...document.querySelectorAll('main button.link')].find(b => b.textContent.includes('Ask a question')).click()")
+    browser.script("[...document.querySelectorAll('main .p-head button')].find(b => b.textContent.includes('Ask the filings')).click()")
     wait_for('floating panel opened from Documents', lambda: browser.script("return !document.querySelector('.ask-dock').hidden && document.activeElement === document.querySelector('.ask-dock input[type=text]')"))
     browser.keys('.ask-dock input[type=text]', '\ue00c')  # Esc
     wait_for('Esc closes the panel', lambda: browser.script("return document.querySelector('.ask-dock').hidden && document.activeElement === document.querySelector('.ask-fab')"))
