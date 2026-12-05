@@ -72,7 +72,6 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
     : <>{at} is within the bear–bull range: {gap(price, shown)} to {our} of {V}.</>
   const short = shortHistory(histYears.length)
   const grids = v && v.steps && sa?.per_share != null && v.shares != null
-  const cells = grids ? [...sa!.grid.flat(), ...sa!.grid_gm.flat()].filter((x): x is number => x != null) : []
   const peerMed = doc.peers?.approved_at ? proj?.peers?.median ?? null : null
   const m = sa?.multiples
   const ttm = v?.ttm ?? null
@@ -89,8 +88,7 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
   return (
     <>
       <PageHead page="valuation"
-        purpose={<><T k="fcff" /> discounted at <T k="wacc" />, with a Gordon-growth <T k="tv" />: fair value per share by scenario, its sensitivity, and the
-          multiples it implies. What CMP implies: <a href={href('reverse-dcf')}>Reverse DCF</a>.</>}
+        purpose={<><T k="fcff" /> discounted at <T k="wacc" />: fair value per share by scenario. What CMP implies: <a href={href('reverse-dcf')}>Reverse DCF</a>.</>}
         loading={!v} answer={answer && <>{answer}{short}</>} status={[nEdited ? { kind: 'edited', text: `${nEdited} input${nEdited > 1 ? 's' : ''} edited` } : { kind: 'default', text: 'Default inputs' }]} />
       {warnings.length > 0 && <Notice kind="warn" title="Check these inputs">{warnings.map((w, i) => <p key={i}>{w}</p>)}</Notice>}
       {v?.error && <Notice kind="error" title="No DCF value">{v.error}</Notice>}
@@ -148,10 +146,8 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
 
           {valued && <section className="blk" id="sure" aria-labelledby="sure-h">
             <h2 id="sure-h"><T k="sens">Sensitivity</T></h2>
-            {grids && price != null
-              ? <p className="small"><b>{cells.filter(x => x >= price).length} of {cells.length}</b> cells are at or above CMP (WACC × TG and revenue growth × EBITDA
-                margin, around {our}).</p>
-              : <p className="small muted">No CMP to compare the grid with.</p>}
+            {/* each grid's caption counts its own cells at or above CMP */}
+            {grids && <p className="small">{our.replace(/^./, c => c.toUpperCase())} as two inputs move around today’s.{price == null && ' No CMP to compare the grids with.'}</p>}
             {grids && <div className="sens-grids">
               <Grid id="sens-wacc" title="WACC × terminal growth" rowsName="WACC" colsName="TG"
                 grid={sa!.grid} rows={v.steps!.wacc.map(d => fmt(v.wacc + d, 'pct'))} cols={v.steps!.g.map(d => fmt(v.g + d, 'pct'))} price={price} />
@@ -452,9 +448,8 @@ export function OtherMethods({ x, active, price, years, first }: {
   return (
     <section className="blk" id="other-methods" aria-labelledby="om-h">
       <h2 id="om-h">Other intrinsic methods</h2>
-      <p className="small">Two more ways to value the shares from the same forecast. Both discount at the <T k="ke">cost of equity</T> of{' '}
-        <b className="num">{pc(x.ke)}</b>: the return shareholders expect (risk-free rate + beta × equity risk premium). They value the shares
-        directly, so they use this rate, not WACC.</p>
+      <p className="small">Two more ways to value the shares from the same forecast, both at the <T k="ke">cost of equity</T> of{' '}
+        <b className="num">{pc(x.ke)}</b>.</p>
       <TableWrap title="Value per share by method" units="Rs per share">
         <table className="deal-table">
           <thead><tr><th scope="col">Method</th>{ORDER.map(s => <th scope="col" key={s} className={s === active ? 'ours' : undefined}>{NAMES[s]}</th>)}
@@ -479,6 +474,8 @@ export function OtherMethods({ x, active, price, years, first }: {
             </tbody>
           </table>
         </div>
+        <p className="small"><b>Why the cost of equity.</b> It is the return shareholders expect (risk-free rate + beta × equity risk premium).
+          These methods value the shares directly, so they use this rate, not WACC.</p>
         <p className="small"><b>Dividend discount.</b> Each year’s dividend per share (net profit × payout, set on Forecast) is brought back to
           today at {pc(x.ke)}. After the last year the dividend grows at {pc(x.g)} a year forever: final dividend × (1 + g) ÷ (Ke − g). The final
           year pays out {pc(a.ddm.payout)} of profit. The method needs a real payout (at least {pc(x.min_payout)}) and Ke at least 0.5 pp above

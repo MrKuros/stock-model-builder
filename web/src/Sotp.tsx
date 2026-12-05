@@ -39,9 +39,8 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
   }
   return <>
     <PageHead page="sotp"
-      purpose={<>{name} valued business by business: each segment at its own <T k="ev_ebitda" />, listed holdings at market value less a{' '}
-        <T k="holdco">holding-company discount</T>, then the group’s net debt and minorities.</>}
-      answer={!s.parts.length ? <>No parts yet. Add the segments from the annual report’s segment note.</>
+      purpose={<>{name} valued business by business, less a <T k="holdco">holding-company discount</T>, net debt and minorities.</>}
+      answer={!s.parts.length ? <>No parts yet.</>
         : out?.per_share != null ? <>The parts add up to Rs {rs(out.per_share)} a share (enterprise value Rs {money(out.ev)} cr).</> : <>Add EBITDA and a multiple, or a value, to each part.</>} />
     <div className="wb in-cells wide-in">
       <section className="card wb-in" aria-labelledby="sotp-h">

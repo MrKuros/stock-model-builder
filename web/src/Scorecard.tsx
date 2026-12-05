@@ -62,10 +62,11 @@ export default function Scorecard({ slug, name, models }: { slug: string; name: 
           </tr>)}</tbody>
         </table>
       </TableWrap>
-      <p className="small-note">Companies in your library only: {set.length} {set.length === 1 ? 'company' : 'companies'}, {co} included, each at its latest saved version.
-        Reported figures for each company’s latest year (revenue CAGR over 3 years); P/E and EV/EBITDA at CMP on the last reported year, a loss-maker’s left out.
-        Rank 1 is the best on the metric’s direction; ties share the better rank. The more companies you add, the more the median means.</p>
       {others.length > 0 && <p className="small">Compared with: {others.map((r, i) => <span key={r.id}>{i ? ', ' : ''}<a href={pathOf(slugOf(r.id), 'scorecard')}>{short(r.company)}</a></span>)}.</p>}
+      <details className="fold"><summary>How this works</summary>
+        <p className="small">Companies in your library only: {set.length} {set.length === 1 ? 'company' : 'companies'}, {co} included, each at its latest saved version.
+          Reported figures for each company’s latest year (revenue CAGR over 3 years); P/E and EV/EBITDA at CMP on the last reported year, a loss-maker’s left out.
+          Rank 1 is the best on the metric’s direction; ties share the better rank. The more companies you add, the more the median means.</p></details>
     </section>
     {!HOSTED && self.sector ? <NotYet sector={self.sector} have={new Set(all.map(r => r.symbol).filter((s): s is string => !!s))} />
       : <p className="small muted">{HOSTED ? 'On the shared site, add more companies by uploading their statements from Add company.' : `${co} has no NSE sector on record (added from an export, or no price fetched yet), so NSE’s list of its sector can’t be shown.`}</p>}

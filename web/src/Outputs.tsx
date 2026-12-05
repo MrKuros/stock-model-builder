@@ -64,8 +64,7 @@ export function MonteCarloPage({ parsed, doc, projection }: { parsed: Parsed; do
   const edited = SPREADS.filter(s => opts[s.k] !== DEFAULT_OPTS[s.k]).length
   return <>
     <PageHead page="montecarlo"
-      purpose={<>Thousands of draws instead of three scenarios: {parsed.company.name}’s growth, margin, WACC and terminal growth vary together around the
-        base case, giving a distribution of fair value; the <T k="lbo" />’s EBITDA and exit multiple vary, giving one of <T k="irr" />. Seeded: the same inputs give the same answer.</>}
+      purpose={<>Thousands of draws around {parsed.company.name}’s base case instead of three scenarios: the spread of fair value and of the <T k="lbo" />’s <T k="irr" />.</>}
       loading={!out && busy}
       answer={error && !out ? <>{error}</> : !out ? <>Set the spreads to run it.</> : v ? <>Fair value: half the draws fall between Rs {rs(v.p25)} and Rs {rs(v.p75)} (median Rs {rs(v.p50)})
         {price != null && v.above != null && <>; {pc(v.above)} of them are above CMP</>}.</> : <>No draw gave a value.</>}
@@ -99,8 +98,8 @@ export function MonteCarloPage({ parsed, doc, projection }: { parsed: Parsed; do
                 <td>{out.base_value != null ? rs(out.base_value) : '–'}</td></tr></tbody>
             </table>
           </TableWrap>
-          <p className="small">{price != null ? <>Draws above CMP (Rs {rs(price)}): <b>{pc(v.above)}</b>. </> : null}
-            {out.dcf.failed > 0 && <>{out.dcf.failed} of {out.dcf.inputs.paths} draws gave no value (WACC too close to growth, or cash burn).</>}</p>
+          {/* the share of draws above CMP is in the answer line */}
+          {out.dcf.failed > 0 && <p className="small">{out.dcf.failed} of {out.dcf.inputs.paths} draws gave no value (WACC too close to growth, or cash burn).</p>}
         </section>}
         {out?.lbo?.irr && <section className="blk" aria-labelledby="mc-l-h">
           <h2 id="mc-l-h">LBO IRR</h2>

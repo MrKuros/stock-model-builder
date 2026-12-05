@@ -115,8 +115,7 @@ export function FootballPage({ parsed, doc, setDoc, projection }: { parsed: Pars
   ]
   const lo = Math.min(...bars.map(b => b.low)), hi = Math.max(...bars.map(b => b.high))
   return <>
-    <PageHead page="football" purpose={<>Each method’s range per share for {parsed.company.name} on one axis against <T k="cmp" />: <T k="dcf" /> scenarios,
-      <> </><T k="ddm">dividend discount</T>, <T k="ri">residual income</T>, <T k="comps" />, <T k="precedent">precedents</T>, own historical multiples and the 52-week range.</>}
+    <PageHead page="football" purpose={<>Each valuation method’s range per share for {parsed.company.name} on one axis, against <T k="cmp" />.</>}
       loading={!out}
       answer={bars.length < 2 ? <>{bars.length ? <>Only {bars[0].label} so far.</> : 'No method has a range yet.'} Add peers and precedent deals to fill it in.</>
         : <>{bars.length} methods span Rs {rs(lo)} to Rs {rs(hi)} per share{price != null ? <>; CMP <span className="num mkt">Rs {rs(price)}</span></> : ''}.</>} />
@@ -174,8 +173,8 @@ export function PrecedentsPage({ parsed, doc, setDoc, projection }: { parsed: Pa
   const ebitda = out?.multiples.find(m => m.key === 'ev_ebitda')
   const price = projection?.valuation?.price ?? null
   return <>
-    <PageHead page="precedents" purpose={<>What acquirers paid for comparable businesses, as <T k="ev_ebitda" /> and <T k="ev_revenue" />, applied to
-      {' '}{parsed.company.name}’s last reported year. Enter deals from announcements, exchange filings or a deals database.</>}
+    <PageHead page="precedents" purpose={<>What buyers paid for similar businesses, as <T k="ev_ebitda" /> and <T k="ev_revenue" />, applied to
+      {' '}{parsed.company.name}’s last reported year.</>}
       answer={!d.precedents.length ? <>No deals yet. Add one on the left, or paste rows from a spreadsheet.</>
         : ebitda?.median != null ? <>{ebitda.n} deal{ebitda.n === 1 ? '' : 's'} with EBITDA: median {x(ebitda.median)} EV/EBITDA, implying <span className="num ours">{ps(ebitda.implied.median)}</span> per share.</>
         : <>{d.precedents.length} deal{d.precedents.length === 1 ? '' : 's'} entered; add EV and EBITDA or revenue to get multiples.</>} />
@@ -192,7 +191,7 @@ export function PrecedentsPage({ parsed, doc, setDoc, projection }: { parsed: Pa
           <Field id="pf-ebitda" label="Target EBITDA" unit="cr" value={form.ebitda} nullable signed fallback="Not known" onCommit={f('ebitda')} />
         </div>
         <TextField id="pf-src" label="Source" value={form.source ?? ''} max={300} placeholder="Press release, filing…" onChange={v => f('source')(v || null)} />
-        <p className="small muted">Rs crore. EV paid is for the stake bought: the equity price plus that stake’s share of the target’s net debt. A stake below 100% is grossed up to the whole company.
+        <p className="small muted">From announcements, exchange filings or a deals database. Rs crore. EV paid is for the stake bought: the equity price plus that stake’s share of the target’s net debt. A stake below 100% is grossed up to the whole company.
           Premium is over the undisturbed share price.</p>
         <div className="next-act">
           <button type="button" className="primary" disabled={!ready || (editing == null && d.precedents.length >= 40)} onClick={save}>{editing == null ? 'Add the deal' : 'Save the deal'}</button>
