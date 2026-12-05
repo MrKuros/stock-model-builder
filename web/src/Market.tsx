@@ -67,13 +67,11 @@ export default function Market({ models }: { models: ModelSummary[] | null }) {
   ] : []
   return <main id="main" className="page mkt-day" tabIndex={-1}>
     <PageHead label="Library" title="Market today"
-      purpose={<>Every share on NSE’s main board on the last trading day: what rose and fell most, what traded most, where buyers took delivery, what is near its 52-week high or low, and the futures and options readings for the index futures and your F&amp;O companies.
-        Shares in your library link to their model.</>}
+      purpose={<>NSE’s main board on the last trading day, from NSE’s published files. Shares you model link to their model.</>}
       loading={!d} answer={b && ok && <>On {when(ok.date)}, {b.advances.toLocaleString('en-IN')} shares rose, {b.declines.toLocaleString('en-IN')} fell
         and {b.unchanged.toLocaleString('en-IN')} closed unchanged.</>} />
     {d?.error && <Notice kind="error" alert>Couldn’t read NSE’s daily file: {d.error}</Notice>}
     {ok?.note && <Notice kind="warn">{ok.note}</Notice>}
-    <Explain />
     {ok && <>
       <nav className="ix-jump" aria-label="Lists">
         {ok.sectors && <a className="chip-b" href="#mk-sectors">Sectors<span className="cnt">{ok.sectors.length}</span></a>}
@@ -85,13 +83,14 @@ export default function Market({ models }: { models: ModelSummary[] | null }) {
       <p className="small-note">From NSE’s <a href={ok.source} target="_blank" rel="noreferrer">full bhavcopy of {when(ok.date)}</a> and
         its <a href={ok.high_low_source} target="_blank" rel="noreferrer">52-week high and low file</a>, published each trading day after the close.
         Main-board shares only (series EQ and BE); exchange-traded funds (from <a href={ok.etf_source} target="_blank" rel="noreferrer">NSE’s ETF list</a>) and rights entitlements are left out.</p>
+      <Explain />
     </>}
     {models && <FoLibrary lib={lib} />}
   </main>
 }
 
 function Explain() {
-  return <details className="fold" open>
+  return <details className="fold">
     <summary>What these numbers mean</summary>
     <ul className="small ix-explain">
       <li><b>Close</b>: NSE’s official closing price, the average price of the last half hour of trading. It can differ a little from the last traded price.</li>
@@ -121,8 +120,7 @@ function Sectors({ rows, source }: { rows: Sector[]; source: string }) {
   const tag = (x: { symbol: string; change_pct: number }) => <><a href={quote(x.symbol)} target="_blank" rel="noreferrer" title={`${x.symbol} on NSE`}>{x.symbol}</a> {signed(x.change_pct, 'pct')}</>
   return <section className="blk" aria-labelledby="mk-sectors">
     <h2 id="mk-sectors">Sectors<span className="small muted"> · {rows.length} NSE sectors</span></h2>
-    <p className="small muted">How each sector’s companies moved, best day first. Green rose and red fell; the deeper the colour, the bigger the move (full colour at 3% or more).
-      The big number is the turnover-weighted change.</p>
+    <p className="small muted">Turnover-weighted change, best day first; the deeper the colour, the bigger the move (full at 3%).</p>
     <ul className="sec-heat" aria-label="Sectors by turnover-weighted change">
       {rows.map(x => { const m = move(x)
         // tint 6% to 35%: light enough for body ink on it in both themes; full at a 3% move
@@ -133,6 +131,7 @@ function Sectors({ rows, source }: { rows: Sector[]; source: string }) {
           <span className="small">{x.advances} rose · {x.declines} fell</span>
         </li> })}
     </ul>
+    <details className="fold"><summary>Sector table: sort by any column, with average change, turnover and each sector’s best and worst share</summary>
     <TableWrap label="Sectors" units="Changes against the day before; turnover Rs crore">
       <table className="deal-table ix-table sec-table">
         <thead><tr>{KEYS.map(([k, h]) => { const on = sort.key === k
@@ -150,20 +149,24 @@ function Sectors({ rows, source }: { rows: Sector[]; source: string }) {
         </tr>)}</tbody>
       </table>
     </TableWrap>
+    </details>
     <p className="small-note">Sectors are NSE’s own, from its <a href={source} target="_blank" rel="noreferrer">Nifty Total Market list</a> (the Nifty 500
       and Microcap 250, about 750 companies; checked once a week). A company that didn’t trade that day is left out.</p>
   </section>
 }
 
+const FIRST = 10 // rows shown before "Show all"
+
 function List({ id, label, note, rows, count, lib, near }: { id: string; label: string; note: string; rows: Row[]; count?: number; lib: Map<string | null, string>; near: 'high' | 'low' | null }) {
+  const [all, setAll] = useState(false)
   return <section className="blk" aria-labelledby={`mk-${id}`}>
-    <h2 id={`mk-${id}`}>{label}{count != null && <span className="small muted"> · {count.toLocaleString('en-IN')} shares{count > rows.length ? `, top ${rows.length} shown` : ''}</span>}</h2>
+    <h2 id={`mk-${id}`}>{label}{count != null && <span className="small muted"> · {count.toLocaleString('en-IN')} shares{count > rows.length ? `, the top ${rows.length} listed` : ''}</span>}</h2>
     <p className="small muted">{note}</p>
     {!rows.length ? <p className="small muted">None today.</p> : <TableWrap label={label} units="Rs; turnover Rs crore">
       <table className="deal-table ix-table">
         <thead><tr><th scope="col" className="txt">Symbol</th><th scope="col">Close</th><th scope="col">Change</th><th scope="col">Turnover</th>
           <th scope="col">Delivery %</th>{near && <th scope="col">52-week {near}</th>}<th scope="col" className="txt">Your library</th></tr></thead>
-        <tbody>{rows.map(r => {
+        <tbody>{(all ? rows : rows.slice(0, FIRST)).map(r => {
           const slug = lib.get(r.symbol)
           return <tr key={`${r.symbol}-${r.series}`}>
             <th scope="row" className="txt"><a href={quote(r.symbol)} target="_blank" rel="noreferrer" title={`${r.symbol} on NSE`}>{r.symbol}</a>
@@ -179,5 +182,6 @@ function List({ id, label, note, rows, count, lib, near }: { id: string; label: 
         })}</tbody>
       </table>
     </TableWrap>}
+    {rows.length > FIRST && <p><button type="button" className="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? `Show the first ${FIRST}` : `Show all ${rows.length}`}</button></p>}
   </section>
 }

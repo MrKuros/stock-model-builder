@@ -104,8 +104,8 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
 
   return <main id="main" className="page mkt-day" tabIndex={-1}>
     <PageHead label="Library" title="Insiders & deals"
-      purpose={<>Who is buying and selling your companies’ shares: promoters’ and insiders’ own trades (<T k="pit" />), large holders crossing 5%, 10% or 25% (<T k="sast" />),{' '}
-        <T k="pledge">pledges</T>, and today’s <T k="bulk_deal">bulk</T> and <T k="block_deal">block</T> deals. Every row links to its filing and its company.</>}
+      purpose={<>Who buys and sells your companies’ shares: insider trades (<T k="pit" />), stake crossings (<T k="sast" />), <T k="pledge">pledges</T>,
+        and today’s <T k="bulk_deal">bulk</T> and <T k="block_deal">block</T> deals.</>}
       loading={!d && !error} answer={answer}
       actions={local && !HOSTED && d && d.companies.some(c => c.symbol) ? (walk?.state === 'running'
         ? <button type="button" className="btn" onClick={stop}>Stop</button>
@@ -116,19 +116,18 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
         : walk.state === 'stopped' ? 'Stopped. What was read so far is shown; the rest keep their last reading.'
         : walk.state === 'failed' ? <span className="warn">{walk.step ?? 'NSE stopped answering.'}{walk.missed.length ? ` Not read: ${walk.missed.join(', ')}.` : ''} Try again in a few minutes.</span>
         : `Done: ${walk.checked ?? 0} ${walk.checked === 1 ? 'company' : 'companies'} read${walk.asked != null && walk.checked ? `, ${walk.asked} asked of NSE (the rest were read in the last 6 hours)` : ''}${walk.missed.length ? `; not read: ${walk.missed.join(', ')}` : ''}.`}</p>}
-    {d && local && d.companies.some(c => c.symbol) && <p className="small muted">NSE’s insider-trade and SAST lists, as last read on this computer{oldest ? <>: the oldest reading is from {clock(oldest)}</> : ''}.
-      Refresh all asks NSE for each company in turn, one request a second, and skips lists read in the last 6 hours; a company’s Events &amp; disclosures page reads the same lists.</p>}
+    {d && local && d.companies.some(c => c.symbol) && <p className="small muted">NSE’s insider-trade and SAST lists, as last read on this computer{oldest ? <>: the oldest reading is from {clock(oldest)}</> : ''}.</p>}
     {d && !local && <Notice kind="info" title="The online app shows only what the exchanges publish as files and feeds">
       Today’s bulk and block deal files and today’s filings in NSE’s insider, takeover and pledge feeds and NSE’s and BSE’s announcement feeds. Each company’s full list of insider trades, SAST disclosures
       and pledges comes from NSE’s data service, which this shared site doesn’t read: the app on your computer reads them, or open a company’s Events &amp; disclosures page for links to NSE.</Notice>}
     {d?.problems.length ? <Notice kind="warn">Today’s deal files or filing feeds couldn’t all be read: {d.problems.join(' ')}</Notice> : null}
-    <Explain />
     {d && <>
       <nav className="ix-jump" aria-label="Lists">{jump.map(([id, label, n]) => <a key={id} className="chip-b" href={`#${id}`}>{label}<span className="cnt">{n}</span></a>)}</nav>
       {local && <>
-        <Block id="ins-net" title="Net promoter buying" note="Promoters’ purchases less their sales, by trade date, in Rs crore and as % of all shares (from the share count in the filings). Gifts, pledges and transfers that are not a purchase or a sale are left out. Biggest 12-month buying first.">
+        <Block id="ins-net" n={d.companies.length} title="Net promoter buying" note="Promoters’ purchases less their sales, biggest 12-month buying first."
+          how="By trade date, in Rs crore and as % of all shares (from the share count in the filings). Gifts, pledges and transfers that are not a purchase or a sale are left out. Pledged is from the latest shareholding filing read on each company’s Shareholding page.">
           <Grid label="Net promoter buying by company" units="Rs crore; % of all shares" rows={d.companies} id={r => r.slug ?? r.name ?? ''} first={{ k: 'n12', dir: -1 }} cols={[
-            { k: 'name', h: 'Company', txt: true, v: r => r.name, show: r => <>{company(r)}{!r.read && <span className="small muted"> · {r.symbol ? 'not read yet' : 'no NSE symbol'}</span>}</> },
+            { k: 'name', h: 'Company', txt: true, v: r => r.name, show: company },
             { k: 'n3', h: '3 months', v: r => r.read ? r.net_3m : null, show: r => r.read ? net(r.net_3m) : '–' },
             { k: 'n6', h: '6 months', v: r => r.read ? r.net_6m : null, show: r => r.read ? net(r.net_6m) : '–' },
             { k: 'p6', h: '6 months, % of shares', v: r => r.read ? r.pct_6m : null, show: r => r.read ? pct(r.pct_6m, true) : '–' },
@@ -136,16 +135,16 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
             { k: 'p12', h: '12 months, % of shares', v: r => r.read ? r.pct_12m : null, show: r => r.read ? pct(r.pct_12m, true) : '–' },
             { k: 't12', h: 'Promoter trades, 12 months', v: r => r.read ? r.trades_12m : null, show: r => r.read ? r.trades_12m : '–' },
             { k: 'pl', h: 'Pledged, % of promoter holding', v: r => r.pledged, show: r => r.pledged == null ? '–' : <>{pct(r.pledged)}{r.pledged_before != null && r.pledged_before !== r.pledged && <span className="small muted"> from {pct(r.pledged_before)}</span>}</> },
-            { k: 'at', h: 'Read', v: r => r.at, show: r => r.at ? clock(r.at) : '–' },
+            { k: 'at', h: 'Read', txt: true, v: r => r.at, show: r => r.at ? clock(r.at) : <span className="muted">{r.symbol ? 'not read yet' : 'no NSE symbol'}</span> },
           ]} />
-          <p className="small-note">Pledged is from the latest shareholding filing read on each company’s Shareholding page.</p>
         </Block>
         {(['buys', 'sells'] as const).map(side => <Block key={side} id={`ins-${side}`} title={side === 'buys' ? 'Biggest insider buys' : 'Biggest insider sells'}
           note={`The largest ${side === 'buys' ? 'purchases' : 'sales'} by promoters, directors, key staff and their families in the last 12 months, by value.`}>
           <Trades rows={d[side]} />
         </Block>)}
-        <Block id="ins-fell" title="Promoters bought in the market while the price fell"
-          note="Promoters’ open-market purchases in the last 6 months, in companies whose price fell over that time: the close on the last purchase against the close 3 months before the first (from the daily prices saved with the model), or, without saved prices, the price they paid on their last buying day against their first. It shows what they did, not what the price will do.">
+        <Block id="ins-fell" n={d.fell.length} title="Promoters bought in the market while the price fell"
+          note="Promoters’ open-market purchases in the last 6 months, in companies whose price fell over that time."
+          how="The fall is the close on the last purchase against the close 3 months before the first (from the daily prices saved with the model), or, without saved prices, the price they paid on their last buying day against their first. It shows what they did, not what the price will do.">
           <Grid label="Promoters bought while the price fell" units="Rs crore" rows={d.fell} id={r => `${r.slug}`} first={{ k: 'ch', dir: 1 }} cols={[
             { k: 'name', h: 'Company', txt: true, v: r => r.name, show: company },
             { k: 'ch', h: 'Price change', v: r => r.change, show: r => <span className="bad">{pct(r.change * 100)}</span> },
@@ -156,8 +155,9 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
             { k: 'when', h: 'From – to', txt: true, v: r => r.last, show: r => `${day(r.first)} – ${day(r.last)}` },
           ]} />
         </Block>
-        <Block id="ins-pledges" title="Pledges created, released and invoked"
-          note="Pledge filings in the insider-trade lists in the last 12 months. Created: shares given to a lender as security. Released: given back. Invoked: the lender took (and may sell) them.">
+        <Block id="ins-pledges" n={d.pledges.length} title="Pledges created, released and invoked"
+          note="Pledge filings in the insider-trade lists in the last 12 months."
+          how="Created: shares given to a lender as security. Released: given back. Invoked: the lender took (and may sell) them.">
           <Grid label="Pledges" units="% of all shares" rows={d.pledges} id={r => `${r.slug}${r.person}${r.to}${r.quantity}`} first={{ k: 'to', dir: -1 }} cols={[
             { k: 'to', h: 'Date', txt: true, v: r => r.to, show: r => day(r.to) },
             { k: 'name', h: 'Company', txt: true, v: r => r.name, show: company },
@@ -168,8 +168,9 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
             { k: 'url', h: 'Filing', txt: true, v: () => null, show: r => filing(r.url) },
           ]} />
         </Block>
-        <Block id="ins-sast" title="Holdings crossing 5%, 10% or 25% (SAST)"
-          note="Substantial-acquisition filings of the last two years where a holder’s stake went past 5%, 10% or 25%, either way. Crossing 25% means an open offer to the other shareholders. Before is worked out from the stake after and the change filed.">
+        <Block id="ins-sast" n={d.crossings.length} title="Holdings crossing 5%, 10% or 25% (SAST)"
+          note="Filings of the last two years where a holder’s stake went past 5%, 10% or 25%, either way."
+          how="Crossing 25% means an open offer to the other shareholders. Before is worked out from the stake after and the change filed.">
           <Grid label="SAST crossings" units="% of all shares" rows={d.crossings} id={r => `${r.slug}${r.person}${r.to}${r.level}`} first={{ k: 'to', dir: -1 }} cols={[
             { k: 'to', h: 'Date', txt: true, v: r => r.to, show: r => day(r.to) },
             { k: 'name', h: 'Company', txt: true, v: r => r.name, show: company },
@@ -197,22 +198,26 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
         {d.repeats.length ? <ul className="small">{d.repeats.map(x => <li key={x.client}><b>{x.client}</b>: {x.symbols.join(', ')} · Rs {dec2(x.value_cr)} crore in {x.deals.length} deals</li>)}</ul>
           : <p className="small muted">None today: no client traded more than one of your companies in the deal files.</p>}
       </Block>
-      <Block id="ins-filings" title="Today’s insider, takeover and pledge filings"
-        note="The latest insider-trade (PIT), substantial-acquisition (SAST) and pledge filings in your companies: from NSE’s own feeds of each, and from NSE’s and BSE’s announcement feeds. Trading-window closures are left out.">
+      <Block id="ins-filings" n={d.filings.length} title="Today’s insider, takeover and pledge filings"
+        note="The latest insider-trade, SAST and pledge filings in your companies."
+        how="From NSE’s own feeds of each, and from NSE’s and BSE’s announcement feeds. Trading-window closures are left out.">
         {d.filings.length ? <ul className="small">{d.filings.map(f => <li key={f.link + f.exchange}>
           <a href={f.link} target="_blank" rel="noreferrer">{f.company}</a> ({f.exchange}{f.published ? `, ${clock(f.published)}` : ''}): {f.kinds.map(k => KIND[k]).join(', ')}.
           <span className="muted"> {(f.text || f.subject).slice(0, 220)}</span></li>)}</ul>
           : <p className="small muted">None in the feeds right now. The feeds carry only the latest filings, so earlier ones are on each company’s Events &amp; disclosures page.</p>}
       </Block>
     </>}
+    <Explain />
   </main>
 }
 
-function Block({ id, title, note, children }: { id: string; title: string; note: ReactNode; children: ReactNode }) {
+/** A list with its one-line note; `how` (the method) folds away at the end, and isn't shown over an empty list (n = 0). */
+function Block({ id, title, note, how, n, children }: { id: string; title: string; note: ReactNode; how?: ReactNode; n?: number; children: ReactNode }) {
   return <section className="blk" aria-labelledby={id}>
     <h2 id={id}>{title}</h2>
     <p className="small muted">{note}</p>
     {children}
+    {how && n !== 0 && <details className="fold"><summary>How this works</summary><p className="small">{how}</p></details>}
   </section>
 }
 
@@ -267,6 +272,8 @@ function Explain() {
         so a large pledge can mean forced selling later.</li>
       <li><b>Bulk deal</b>: one client buying or selling more than 0.5% of a company’s shares in a day, in the normal market.
         <b> Block deal</b>: one large trade, Rs 10 crore or more, agreed in a separate 15-minute window. NSE publishes both lists after each trading day.</li>
+      <li><b>Refresh all</b> asks NSE for each company in turn, one request a second, and skips lists read in the last 6 hours.
+        A company’s Events &amp; disclosures page reads the same lists.</li>
       <li>Promoters may buy for many reasons (to raise their stake, use spare cash, signal confidence) and sell for many too (taxes, loans, other businesses).
         These lists show what they did; they are not a forecast.</li>
     </ul>

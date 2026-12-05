@@ -10,3 +10,4 @@
 .sec-table tbody td.txt { white-space: nowrap; }
 /* Insiders & deals (Insiders.tsx): names, holders and dates read left to right */
 .ins-table td.txt { text-align: left; }
+.ins-table tbody th { min-width: 15em; }

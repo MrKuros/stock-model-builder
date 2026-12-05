@@ -104,8 +104,7 @@ export function FoLibrary({ lib }: { lib: Map<string | null, string> }) {
   const ok = r && !r.error ? r : null
   return <section className="blk" aria-labelledby="mk-fo">
     <h2 id="mk-fo">Futures &amp; options{ok?.date && <span className="small muted"> · {when(ok.date)}</span>}</h2>
-    <p className="small muted">How the index futures and your library’s F&amp;O companies traded in NSE’s futures and options segment, which shares are in the F&amp;O ban,
-      and who holds what: foreign investors, Indian funds, brokers and everyone else.</p>
+    <p className="small muted">Index futures, your F&amp;O companies, the ban list, and who holds what.</p>
     {!r ? <p className="small muted" role="status">Reading NSE’s F&amp;O file…</p>
       : r.error ? <Notice kind="error">Couldn’t read NSE’s F&amp;O file: {r.error}</Notice>
       : ok && <>
