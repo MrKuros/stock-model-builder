@@ -17,6 +17,10 @@ NSE_ARCHIVE = "https://nsearchives.nseindia.in"
 NSE_RSS = NSE_ARCHIVE + "/content/RSS/Online_announcements.xml"
 DEALS = {"bulk": NSE_ARCHIVE + "/content/equities/bulk.csv", "block": NSE_ARCHIVE + "/content/equities/block.csv"}
 BSE_RSS = "https://www.bseindia.com/data/xml/announcements.xml"
+# NSE's own feeds of insider-trade (PIT), takeover-limit (SAST Regulation 29) and pledge (SAST Regulation 31) filings:
+# most of these never reach the announcements feed above
+DISCLOSURES = {"pit": NSE_ARCHIVE + "/content/RSS/InsiderTrading.xml", "sast": NSE_ARCHIVE + "/content/RSS/Sast_Regulation29.xml",
+               "pledge": NSE_ARCHIVE + "/content/RSS/Sast_Regulation31.xml"}
 REGULATORS = {"SEBI": "https://www.sebi.gov.in/sebirss.xml", "RBI": "https://www.rbi.org.in/pressreleases_rss.xml"}
 REG_HOSTS = frozenset({"www.sebi.gov.in", "www.rbi.org.in"})
 FEED_AGE = 15 * 60  # seconds a feed stays fresh: the exchanges' own feeds say 5 to 60 minutes
@@ -60,6 +64,24 @@ def nse_announcements(data):
         out.append({"company": it.get("title", ""), "symbol": m.group(1) if m else None, "subject": subject,
                     "text": desc.split("|SUBJECT:", 1)[0].strip(), "link": link, "exchange": "NSE",
                     "published": (d.isoformat() if (d := _when(it.get("pubDate"), "%d-%b-%Y %H:%M:%S")) else None)})
+    return out
+
+
+WHO = {"pit": "Filed by", "sast": "Acquirer", "pledge": "Promoter"}  # the feeds' shouted labels, in plain words
+
+
+def nse_disclosures(data, kind):
+    """One of NSE's DISCLOSURES feeds -> announcements as nse_announcements gives them, with kinds: [kind]. The title is
+    the company, the description the person ("NAME OF PROMOTER(S) OR PACS WITH HIM : ..."), the link a filing zip whose
+    name may start with the symbol (EMAMILTD_11262026115342.zip)."""
+    out = []
+    for it in _items(data):
+        link = it.get("link", "")
+        m = re.match(r"([A-Z0-9&-]{1,20})_\d{8}", urllib.parse.urlsplit(link).path.rsplit("/", 1)[-1])
+        d = _when(it.get("pubDate"), "%d-%b-%Y %H:%M:%S", "%d-%b-%Y %H:%M")
+        out.append({"company": it.get("title", ""), "symbol": m.group(1) if m else None, "subject": "",
+                    "text": f"{WHO[kind]}: {who}" if (who := re.sub(r"^[^:]*:\s*", "", it.get("description", ""))) else "",
+                    "link": link, "exchange": "NSE", "published": d.isoformat() if d else None, "kinds": [kind]})
     return out
 
 

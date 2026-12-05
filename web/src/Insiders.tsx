@@ -116,7 +116,7 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
     {d && local && <p className="small muted">NSE’s insider-trade and SAST lists, as last read on this computer{oldest ? <>: the oldest reading is from {clock(oldest)}</> : ''}.
       Refresh all asks NSE for each company in turn, one request a second, and skips lists read in the last 6 hours; a company’s Events &amp; disclosures page reads the same lists.</p>}
     {d && !local && <Notice kind="info" title="The online app shows only what the exchanges publish as files and feeds">
-      Today’s bulk and block deal files and today’s filings in NSE’s and BSE’s announcement feeds. Each company’s full list of insider trades, SAST disclosures
+      Today’s bulk and block deal files and today’s filings in NSE’s insider, takeover and pledge feeds and NSE’s and BSE’s announcement feeds. Each company’s full list of insider trades, SAST disclosures
       and pledges comes from NSE’s data service, which this shared site doesn’t read: the app on your computer reads them, or open a company’s Events &amp; disclosures page for links to NSE.</Notice>}
     {d?.problems.length ? <Notice kind="warn">Today’s deal files or filing feeds couldn’t all be read: {d.problems.join(' ')}</Notice> : null}
     <Explain />
@@ -195,7 +195,7 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
           : <p className="small muted">None today: no client traded more than one of your companies in the deal files.</p>}
       </Block>
       <Block id="ins-filings" title="Today’s insider, takeover and pledge filings"
-        note="The latest filings in NSE’s and BSE’s published announcement feeds that mention an insider-trade (PIT), substantial-acquisition (SAST) or pledge disclosure, in your companies. Trading-window closures are left out.">
+        note="The latest insider-trade (PIT), substantial-acquisition (SAST) and pledge filings in your companies: from NSE’s own feeds of each, and from NSE’s and BSE’s announcement feeds. Trading-window closures are left out.">
         {d.filings.length ? <ul className="small">{d.filings.map(f => <li key={f.link + f.exchange}>
           <a href={f.link} target="_blank" rel="noreferrer">{f.company}</a> ({f.exchange}{f.published ? `, ${clock(f.published)}` : ''}): {f.kinds.map(k => KIND[k]).join(', ')}.
           <span className="muted"> {(f.text || f.subject).slice(0, 220)}</span></li>)}</ul>

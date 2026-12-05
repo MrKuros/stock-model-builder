@@ -170,8 +170,8 @@ def repeats(deals):
 
 
 def today(nse, bse, companies):
-    """Today's bulk and block deals in the companies, and today's filings mentioning PIT, SAST or pledge disclosures:
-    (deals, filings, problems). Published files and feeds only, so the hosted site reads these too."""
+    """Today's bulk and block deals in the companies, and today's filings mentioning PIT, SAST or pledge disclosures
+    (the announcement feeds, and NSE's own PIT, Regulation 29 and Regulation 31 feeds): (deals, filings, problems). Published files and feeds only, so the hosted site reads these too."""
     ours, syms = feeds.matcher(companies)
     problems, deals, filings = [], [], []
     for kind, url in feeds.DEALS.items():
@@ -182,6 +182,10 @@ def today(nse, bse, companies):
         got, why = feeds._get(c, url, parse)
         problems += [why] if why else []
         filings += [{**a, "kinds": k} for a in got if ours(a) and (k := filing_kinds(a))]
+    for kind, url in feeds.DISCLOSURES.items():
+        got, why = feeds._get(nse, url, feeds.nse_disclosures, kind)
+        problems += [why] if why else []
+        filings += [a for a in got if ours(a)]
     filings.sort(key=lambda a: a["published"] or "", reverse=True)
     return sorted(deals, key=lambda d: -d["value_cr"]), filings, list(dict.fromkeys(problems))
 

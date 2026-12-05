@@ -27,7 +27,9 @@ SAST = {s: events.sast(EV[s]["sast"]["data"]) for s in ("TCS", "SUPRAJIT")}
 TODAY = datetime(2026, 12, 3)
 JUNE_25 = 258430977.0 + 4843726.0  # Suprajit's promoter group bought these in June 2025 (Rs)
 FEED = {feeds.DEALS["bulk"]: FX / "feeds" / "bulk.csv", feeds.DEALS["block"]: FX / "feeds" / "block.csv",
-        feeds.NSE_RSS: FX / "insiders" / "nse_announcements.xml", feeds.BSE_RSS: FX / "insiders" / "bse_announcements.xml"}
+        feeds.NSE_RSS: FX / "insiders" / "nse_announcements.xml", feeds.BSE_RSS: FX / "insiders" / "bse_announcements.xml",
+        feeds.DISCLOSURES["pit"]: FX / "insiders" / "nse_pit.xml", feeds.DISCLOSURES["sast"]: FX / "insiders" / "nse_sast29.xml",
+        feeds.DISCLOSURES["pledge"]: FX / "insiders" / "nse_sast31.xml"}
 
 
 def local_mode(test):
@@ -128,10 +130,11 @@ class Today(unittest.TestCase):
     def test_deals_and_filings_in_the_library(self):
         c = self.Feeds()
         cos = [{"symbol": "MEESHO", "name": "Meesho Limited"}, {"symbol": "EMCURE", "name": "Emcure Pharmaceuticals Limited"},
-               {"symbol": None, "name": "Paisalo Digital Limited", "code": "532900"}, {"symbol": "TCS", "name": "Tata Consultancy Services"}]
+               {"symbol": None, "name": "Paisalo Digital Limited", "code": "532900"}, {"symbol": "TCS", "name": "Tata Consultancy Services"},
+               {"symbol": "EMAMILTD", "name": "Emami Ltd"}, {"symbol": "ORIENTBELL", "name": "Orient Bell Limited"}]
         deals, filings, problems = insiders.today(c, c, cos)
         self.assertEqual(problems, [])
-        self.assertEqual(set(c.urls), set(FEED), "the two deal files and the two feeds, nothing else")
+        self.assertEqual(set(c.urls), set(FEED), "the two deal files, the two announcement feeds and NSE's three disclosure feeds, nothing else")
         self.assertEqual({d["symbol"] for d in deals}, {"MEESHO"})
         self.assertEqual(deals[0]["client"], "BNP PARIBAS FINANCIAL MARKETS", "largest first")
         got = [(a["exchange"], a["company"], a["kinds"]) for a in filings]
@@ -139,7 +142,12 @@ class Today(unittest.TestCase):
         self.assertIn(("NSE", "Emcure Pharmaceuticals Limited", ["pit"]), got)
         self.assertIn(("BSE", "Emcure Pharmaceuticals Ltd", ["pit"]), got, "BSE's feed, by company name")
         self.assertIn(("BSE", "Paisalo Digital Ltd", ["pledge", "sast"]), got, "Regulation 31: an encumbrance (pledge) disclosure; by scrip code")
-        self.assertEqual(len(got), 5, "only the library's companies, only these disclosures")
+        self.assertIn(("NSE", "Emami Limited", ["pledge"]), got, "NSE's Regulation 31 (pledge) feed")
+        self.assertEqual(sum(g == ("NSE", "Orient Bell Limited", ["sast"]) for g in got), 3, "NSE's Regulation 29 feed: each filing")
+        emami = next(a for a in filings if a["company"] == "Emami Limited")
+        self.assertEqual((emami["symbol"], emami["published"]), ("EMAMILTD", "2026-11-26T11:53:42"))
+        self.assertIn("Diwakar Finvest", emami["text"], "who pledged, from the description")
+        self.assertEqual(len(got), 9, "only the library's companies, only these disclosures")
 
     def test_filing_kinds(self):
         self.assertEqual(insiders.filing_kinds({"subject": "Trading Window", "text": "closure pursuant to SEBI (Prohibition of Insider Trading) Regulations"}), [],
