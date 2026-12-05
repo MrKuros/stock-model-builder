@@ -3883,6 +3883,9 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None, d
     wb._sheets.sort(key=lambda w: XL_ORDER.index(w.title) if w.title in XL_ORDER else len(XL_ORDER))
     wb.active = 0
     polish(wb)
+    if co.get("currency") == "USD":
+        from backend import sec  # a US company: the sheets' Rs crore labels read US$ million
+        sec.relabel(wb)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

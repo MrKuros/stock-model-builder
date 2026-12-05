@@ -606,6 +606,26 @@ def company_shareholding(req: server.ShareholdingRequest, request: Request):
 app.post("/api/company/shareholding/files")(server.company_shareholding_files)  # the visitor's own files, never kept
 
 
+# US companies: the SEC's public-domain data (sec.py), fetched when a visitor asks, cached in the scratch folder,
+# each year linked to its 10-K; a few builds per visitor
+@app.post("/api/us/fetch")
+def us_fetch(req: server.UsRequest, request: Request):
+    server._us(req.symbol)  # a bad ticker is refused before it counts against the limit
+    if req.company:
+        _bounded(req.company)
+    if not pdf_ai.allow("us:" + _client(request), limit=int(os.environ.get("US_LIMIT", "10"))):
+        raise HTTPException(429, "Too many US company builds from this connection. Wait a few minutes and try again.")
+    return server.us_fetch(req)
+
+
+@app.post("/api/us/price")
+def us_price(req: server.UsRequest, request: Request):
+    server._us(req.symbol)
+    if not pdf_ai.allow("us:" + _client(request), limit=int(os.environ.get("US_LIMIT", "10"))):
+        raise HTTPException(429, "Too many US company builds from this connection. Wait a few minutes and try again.")
+    return server.us_price(req)
+
+
 # Indices: NSE's published daily file, a few files a call (indices.BUDGET), each kept a day in the scratch folder
 @app.post("/api/indices")
 def indices_today(req: server.IndicesRequest, request: Request):

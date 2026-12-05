@@ -47,6 +47,7 @@ from backend import model
 from backend import sources
 from backend import guidance
 from backend import events
+from backend import sec
 
 try:  # optional local source of older years (not in this repo)
     from handoff import local_source
@@ -173,6 +174,8 @@ class Company(BaseModel):
     source: dict | None = None
     kind: Literal["lender"] | None = None  # 6.1: a bank or NBFC (lender.py's lines and engine); None = everyone else
     analyst: AnalystForecast | None = None  # an imported workbook's forecast years (the Analyst case); None = none
+    # amounts' currency and unit: "USD" = US$ million and million shares (a US company, sec.py); None = Rs crore
+    currency: Literal["USD"] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -183,7 +186,7 @@ class Company(BaseModel):
     def _no_empty_pl(self, handler):
         """A company without P&L-only years saves exactly as before they were read."""
         d = handler(self)
-        for k in ("pl_only", "kind", "analyst"):  # saved exactly as before unless it has them
+        for k in ("pl_only", "kind", "analyst", "currency"):  # saved exactly as before unless it has them
             if d.get(k) is None:
                 d.pop(k, None)
         return d
@@ -756,7 +759,8 @@ def _company_payload(co, excluded=(), filings=(), notes=None):
         "company": {"name": co["name"], "dates": [d.isoformat() for d in co["dates"]], "hist": co["hist"],
                     "market": co.get("market") or Market().model_dump(),
                     "quarters": q and {"dates": [d.isoformat() for d in q["dates"]], "rows": q["rows"]},
-                    "source": co.get("source"), "pl_only": pl or None, "analyst": _analyst_json(co.get("analyst"))},
+                    "source": co.get("source"), "pl_only": pl or None, "analyst": _analyst_json(co.get("analyst")),
+                    **({"currency": co["currency"]} if co.get("currency") else {})},
         "ttm": model.ttm(q), "ttm_prev": model.ttm(q, 4),  # last four quarters, and the four before them
         "years": labels,
         "hist": up["hist"], "sources": up["sources"],
@@ -773,7 +777,7 @@ def _company_payload(co, excluded=(), filings=(), notes=None):
         "key_numbers": model.key_numbers(up["hist"], labels),
         # the revenue track record also reads P&L-only years (cagrs reads revenue alone)
         "cagrs": {n: model.cagrs([*pl, *up["hist"]], [r["year"] for r in pl] + labels, int(n)) for n in ("3", "5")},
-        "valuation": model.VALUATION,  # defaults for a new document
+        "valuation": sec.VALUATION if co.get("currency") == "USD" else model.VALUATION,  # defaults for a new document
         "drivers": model.DRIVERS,
         "layout": model.LAYOUT,
     }
@@ -3132,6 +3136,104 @@ def _stream(events, doing, instead):
     return StreamingResponse(lines(), media_type="application/x-ndjson")
 
 
+# ---------- US companies by ticker: the SEC's free public data (sec.py), prices from Yahoo ----------
+
+def sec_client(root=None):
+    """The SEC's polite client, like bse(): its own cache folder, the SEC's hosts only, SEC_USER_AGENT as its name."""
+    root = root or MODELS
+    with _clients_lock:
+        key = (root, "sec")
+        if key not in _clients:
+            _clients[key] = sec.Client(_cache(root, "sec"))
+        return _clients[key]
+
+
+def _us(t):
+    try:
+        return sec.ticker(t)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+def fetch_us(t, old=None, today=None, fresh=False):
+    """A US company from its 10-K and 10-Q figures at the SEC, by rules (sec.filings, then model.from_filings as for
+    an Indian company's filings), with Yahoo's price in US$: yields {step}, {company: payload}, {done}, like
+    fetch_company. A bank, lender or insurer is refused (ValueError). fresh: the SEC itself must answer (Refresh)."""
+    c, today, age = sec_client(), today or datetime.now(), 0 if fresh else sec.FACTS_AGE
+    yield {"step": f"Finding {t} at the SEC…"}
+    cik, tick = sec.cik_of(c, t)
+    sub, _ = c.json(sec.SUBMISSIONS.format(cik), age, stale=not fresh)
+    name, tick = sub.get("name") or t, tick or next(iter(sub.get("tickers") or ()), None)
+    if sec.lender_sic(sub.get("sic")):
+        raise ValueError(f"{name} is a bank, lender or insurer ({sub.get('sicDescription') or 'SIC ' + str(sub.get('sic'))}). "
+                         + sec.NOT_LENDERS)
+    yield {"step": f"Reading {name}’s 10-K and 10-Q figures…"}
+    try:
+        facts = json.loads(c.get(sec.FACTS.format(cik), age, sec.MAX_FACTS, check=sources._is_json, stale=not fresh)[0])
+    except sources.NotFound:
+        raise ValueError(f"{name} has no XBRL figures at the SEC (it may be too new to have filed any).") from None
+    annual, quarter = sec.filings(facts)
+    if not annual:
+        raise ValueError(f"{name} has no 10-K figures in US-GAAP at the SEC: a foreign company filing under IFRS "
+                         "(Form 20-F) isn't read, and a new listing may have no 10-K yet.")
+    notes = ["Amounts are in US$ million and shares in millions. Each year is as last filed: a later 10-K’s "
+             "restated figure wins. Other income is everything between operating income and profit before tax "
+             "except interest, so EBITDA is operating income plus depreciation and amortisation."]
+    shares, as_of, how = sec.shares(facts)
+    if shares:
+        notes.append(f"Shares outstanding: {shares:,.1f} million on {as_of}, from the {how}.")
+    price = None
+    if tick:
+        yield {"step": f"Today’s price for {tick} from Yahoo Finance…"}
+        try:
+            price = yahoo.quote(tick, "USD")["price"]
+        except yahoo.Unavailable as e:
+            notes.append(f"No price yet: {e} Type it on DCF valuation.")
+    co, skipped = model.from_filings(name, annual, quarter + annual, {"price": price, "shares": shares})
+    co["currency"] = "USD"
+    if old:
+        co["name"] = old["name"]  # Refresh: the saved model keeps its name, so the library keeps one row
+    co["pl_only"] = model.pl_only(annual, co["dates"]) or None
+    labels, by_end = model.labels(co["dates"]), {x["period_end"]: x for x in annual}
+    co["source"] = {
+        "symbol": "", "ticker": tick, "cik": cik, "exchange": "SEC", "basis": "consolidated",
+        "industry": sub.get("sicDescription"), "fetched_at": today.isoformat(timespec="seconds"),
+        "price_at": _ago(0) if price else None,
+        "years": {y: f"SEC 10-K (year to {by_end[d.date().isoformat()]['date']})" for y, d in zip(labels, co["dates"])},
+        "missing": [f"{s['year']}: {s['why']}" for s in skipped], "from": None, "mismatches": [], "notes": notes,
+        "documents": [{"date": x["filed"], "kind": "annual", "title": f"10-K for {model.fy(model._iso(x['period_end']))}",
+                       "url": sec.filing_link(cik, x["accn"])} for x in annual if x["accn"]]}
+    read = sec.attached(cik, annual)
+    payload = _company_payload(co, (), read)
+    payload["restated"], payload["fetched"] = restatements(co, MODELS), {"filings": read}
+    yield {"company": payload}
+    yield {"done": True}
+
+
+class UsRequest(BaseModel):
+    symbol: str = Field(max_length=20)  # a US ticker or the SEC's CIK number
+    company: Company | None = None  # Refresh: the open model's company (its name is kept)
+    fresh: bool = False
+
+
+@app.post("/api/us/fetch")
+def us_fetch(req: UsRequest):
+    """fetch_us as a stream of JSON lines, as /api/nse/fetch."""
+    t = _us(req.symbol)
+    return _stream(fetch_us(t, req.company.model_dump() if req.company else None, fresh=req.fresh),
+                   f"building {t}", "try again in a minute")
+
+
+@app.post("/api/us/price")
+def us_price(req: UsRequest):
+    """Today's price in US$ from Yahoo Finance (the share count comes with the filings)."""
+    try:
+        q = yahoo.quote(_us(req.symbol), "USD")
+    except yahoo.Unavailable as e:
+        raise HTTPException(503, str(e))
+    return {"price": q["price"], "shares": None, "face_value": None, "as_of": q["as_of"], "at": _ago(0), "stale": False}
+
+
 # ---------- tracking new results (5.3): rules only, no AI ----------
 
 def _lit(req, co):
@@ -3237,12 +3339,14 @@ def check_all(today=None):
         except HTTPException:
             continue
         sym = (doc.company.source.get("symbol") if doc.company.source else None)
-        if not sym:
+        us = (doc.company.source or {}).get("exchange") == "SEC" and doc.company.source.get("ticker")  # a US company
+        if not sym and not us:
             yield {"result": {**row, "status": "skipped", "text": "From an Excel export, so there is no NSE symbol to check."}}
             continue
         yield {"step": f"Checking {m['company']} ({i + 1} of {len(todo)})…"}
         try:
-            p = next(e["company"] for e in fetch_company(_sym(sym), doc.company.model_dump(), False, today, fresh=True)
+            p = next(e["company"] for e in (fetch_us(us, doc.company.model_dump(), today, fresh=True) if us else
+                                             fetch_company(_sym(sym), doc.company.model_dump(), False, today, fresh=True))
                      if "company" in e)
             d, years, q = with_results(doc, p["company"], p["fetched"]["filings"], today)
             if d is not None:
@@ -4431,6 +4535,7 @@ def list_models(root=None):
                     "flags": sum(f["severity"] in ("high", "medium", "low") for f in radar), "reviewed_at": doc.reviewed_at,
                     # results that came in since you last marked it reviewed (5.3)
                     "symbol": sym, "basis": (doc.company.source or {}).get("basis"), "price_saved": doc.company.market.price,
+                    "symbol": sym, "price_saved": doc.company.market.price, "ticker": (doc.company.source or {}).get("ticker"),
                     "price_at": _ago(live["age"]) if live else (doc.company.source or {}).get("price_at"),
                     "price_live": bool(live), "sector": live and live.get("sector"), "results_to": max([str(co["dates"][-1])[:10], *[str(d)[:10] for d in (q.get("dates") or [])[-1:]]]),
                     "new_results": rec.get("new_years") if rec and _before(doc.reviewed_at, rec.get("recorded_at"))

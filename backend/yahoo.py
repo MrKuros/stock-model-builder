@@ -128,11 +128,12 @@ def history(sym, rng="5y", raw=False):
             "source": "Yahoo Finance"}
 
 
-def quote(sym):
-    """{symbol, name, price, as_of} from the chart's header (five days, so it is one small answer)."""
+def quote(sym, currency="INR"):
+    """{symbol, name, price, as_of} from the chart's header (five days, so it is one small answer). currency: what the
+    price must be quoted in (USD for a US company, sec.py)."""
     meta, days, _ = _chart(sym, "5d")
-    if meta.get("currency") not in (None, "INR"):
-        raise Unavailable(f"{sym} is quoted in {meta['currency']}, not rupees.")
+    if meta.get("currency") not in (None, currency):
+        raise Unavailable(f"{sym} is quoted in {meta['currency']}, not {'rupees' if currency == 'INR' else currency}.")
     return {"symbol": meta.get("symbol") or sym, "name": meta.get("longName") or meta.get("shortName") or sym,
             "price": meta.get("regularMarketPrice") or days[max(days)], "as_of": max(days)}
 
