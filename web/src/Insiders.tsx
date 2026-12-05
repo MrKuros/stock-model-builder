@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PageHead, slugOf } from './Shell'
 import { pathOf, placed } from './route'
-import { api, clock, dec2, postJson, px, rs, type ModelSummary } from './lib'
+import { api, clock, dec2, noNegZero, postJson, px, rs, type ModelSummary } from './lib'
 import { streamFetch } from './Fetch'
 import { nseSymbol } from './Market'
 import { latestRows } from './screens'
@@ -38,8 +38,9 @@ interface View {
 type Walk = { state: 'running' | 'done' | 'stopped' | 'failed'; step: string | null; missed: string[]; asked?: number; checked?: number }
 
 const cr = (v: number | null | undefined) => v == null ? '–' : rs(v / 1e7)
-const net = (v: number | null | undefined) => v == null ? '–' : v === 0 ? '0' : `${v > 0 ? '+' : '−'}${rs(Math.abs(v) / 1e7)}`
-const pct = (v: number | null | undefined, sign = false) => v == null ? '–' : `${sign && v > 0 ? '+' : ''}${v.toFixed(2).replace('-', '−')}%`
+/** Rs crore with a sign; an amount that rounds to nothing reads 0, never −0.00 */
+const net = (v: number | null | undefined) => { if (v == null) return '–'; const s = rs(Math.abs(v) / 1e7); return /[1-9]/.test(s) ? `${v > 0 ? '+' : '−'}${s}` : '0' }
+const pct = (v: number | null | undefined, sign = false) => { if (v == null) return '–'; const s = noNegZero(v.toFixed(2)); return `${sign && +s > 0 ? '+' : ''}${s.replace('-', '−')}%` }
 const day = (d: string | null | undefined) => d ? when(d) : '–'
 const shares = (v: number | null | undefined) => v == null ? '–' : Math.round(v).toLocaleString('en-IN')
 const company = (r: Who) => r.slug ? <a href={pathOf(r.slug, 'events')}>{r.name ?? r.symbol}</a> : <>{r.name ?? r.symbol}</>
@@ -88,10 +89,12 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
   const read = d?.companies.filter(c => c.read) ?? []
   const up = read.filter(c => c.net_12m > 0).length, down = read.filter(c => c.net_12m < 0).length
   const libSlug = new Map(rows.map(m => [nseSymbol(m), slugOf(m.id)] as const))
+  const unread = d?.companies.filter(c => !c.read && c.symbol).length ?? 0, nosym = d?.companies.filter(c => !c.symbol).length ?? 0
   const oldest = read.map(c => c.at).filter((x): x is string => !!x).sort()[0]
   const answer = !d ? null : !d.companies.length ? 'Your library is empty: add companies, then see who trades their shares here.'
     : d.site_api ? <>Over the last 12 months, promoters bought more shares than they sold in <b className="num">{up}</b> of your companies and sold more in <b className="num">{down}</b>
-      {read.length < d.companies.length ? <>; insider trades of {d.companies.length - read.length} {d.companies.length - read.length === 1 ? 'company haven’t' : 'companies haven’t'} been read yet</> : ''}.</>
+      {unread ? <>; insider trades of {unread} {unread === 1 ? 'company hasn’t' : 'companies haven’t'} been read yet</> : ''}
+      {nosym ? <>; {nosym} {nosym === 1 ? 'company has no NSE symbol, so its' : 'companies have no NSE symbol, so their'} trades can’t be read</> : ''}.</>
     : <>Today: <b className="num">{d.deals.length}</b> bulk or block {d.deals.length === 1 ? 'deal' : 'deals'} and <b className="num">{d.filings.length}</b> insider, takeover or pledge {d.filings.length === 1 ? 'filing' : 'filings'} in your companies.</>
   const local = d ? d.site_api : !HOSTED
   const jump: [string, string, number][] = d ? [
@@ -113,7 +116,7 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
         : walk.state === 'stopped' ? 'Stopped. What was read so far is shown; the rest keep their last reading.'
         : walk.state === 'failed' ? <span className="warn">{walk.step ?? 'NSE stopped answering.'}{walk.missed.length ? ` Not read: ${walk.missed.join(', ')}.` : ''} Try again in a few minutes.</span>
         : `Done: ${walk.checked ?? 0} ${walk.checked === 1 ? 'company' : 'companies'} read${walk.asked != null && walk.checked ? `, ${walk.asked} asked of NSE (the rest were read in the last 6 hours)` : ''}${walk.missed.length ? `; not read: ${walk.missed.join(', ')}` : ''}.`}</p>}
-    {d && local && <p className="small muted">NSE’s insider-trade and SAST lists, as last read on this computer{oldest ? <>: the oldest reading is from {clock(oldest)}</> : ''}.
+    {d && local && d.companies.some(c => c.symbol) && <p className="small muted">NSE’s insider-trade and SAST lists, as last read on this computer{oldest ? <>: the oldest reading is from {clock(oldest)}</> : ''}.
       Refresh all asks NSE for each company in turn, one request a second, and skips lists read in the last 6 hours; a company’s Events &amp; disclosures page reads the same lists.</p>}
     {d && !local && <Notice kind="info" title="The online app shows only what the exchanges publish as files and feeds">
       Today’s bulk and block deal files and today’s filings in NSE’s insider, takeover and pledge feeds and NSE’s and BSE’s announcement feeds. Each company’s full list of insider trades, SAST disclosures
