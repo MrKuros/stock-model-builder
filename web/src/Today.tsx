@@ -4,6 +4,7 @@ import { Notice } from './ui/Notice'
 import { alertRows, checkAlerts } from './Alerts'
 import { slugOf } from './Shell'
 import { pathOf } from './route'
+import { pending } from './attach'
 
 interface Filing { company: string; symbol: string | null; code?: string | null; subject: string; text: string; link: string; published: string | null; exchange: 'NSE' | 'BSE'; rating?: boolean }
 interface Deal { kind: 'bulk' | 'block'; date: string | null; symbol: string; company: string; client: string; side: string; quantity: number; price: number; value_cr: number }
@@ -78,7 +79,10 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
                 <span><b>{f.company}</b>{f.text && <span className="small muted today-text">{f.text}</span>}</span>
                 <span className="alert-act">
                   <a className="small" href={f.link} target="_blank" rel="noopener noreferrer">{k === 'annual_report' ? 'Report' : 'Filing'}</a>
-                  {add && <a className="small" href={add} title={`Add this annual report to ${f.of}’s documents`}>Add to Documents</a>}
+                  {add && <a className="small" href={add} title={`Attach this annual report to ${f.of}’s documents`}
+                    onClick={e => { // a plain click: Documents opens and attaches this file; a new tab just opens Documents
+                      if (/\.pdf$/i.test(f.link) && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) pending.doc = { url: f.link, kind: 'annual', title: f.text, slug: decodeURIComponent(add.split('/')[2]) }
+                    }}>Add to Documents</a>}
                 </span>
               </li>
             })}</ul>

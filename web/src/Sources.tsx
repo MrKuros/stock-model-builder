@@ -3,6 +3,7 @@ import { Notice } from './ui/Notice'
 import { lower, type Upgrade } from './Model'
 import { useHref } from './route'
 import { readReport } from './demo-documents'
+import { downloadListed, type Listed } from './attach'
 import { T } from './Term'
 import {
   api, dec2, DOC_KINDS, fmt, isAnnual, money, postJson, type ArNote, type DocKind, type ArValue, type Check, type Company, type Decided, type Filing,
@@ -512,8 +513,36 @@ function ArNoteView({ n, sources }: { n: ArNote; sources?: Used }) {
   )
 }
 
+/** Attach a PDF: a file you picked, or a document the exchange lists (attach.ts). On this computer the server reads it
+ * (pdftotext); on the shared site this browser does (a listed one is first downloaded in parts). The Report, and
+ * notes on pages that were scanned or couldn’t be read. signal stops only the shared site’s download and reading: on this
+ * computer the server’s read runs to its end, as an upload does. */
+export async function attachDoc(src: File | Listed, year: string, kind: DocKind, progress: (m: string) => void, signal?: AbortSignal): Promise<{ r: Report; notes: string }> {
+  if (!(src instanceof File) && !HOSTED) return { r: await api<Report>('/api/report/link', postJson({ url: src.url, year, kind, date: src.date ?? null })), notes: '' }
+  if (!HOSTED) {
+    const body = new FormData()
+    body.append('file', src as File)
+    body.append('year', year)
+    body.append('kind', kind)
+    return { r: await api<Report>('/api/report', { method: 'POST', body }), notes: '' }
+  }
+  const file = src instanceof File ? src : await downloadListed(src.url, progress, signal)
+  const { ocrPages, lowConfidencePages, unreadablePages, skippedScanPages, ...report } = await readReport(file, year, kind, progress, signal)
+  const pages = (list: number[]) => list.length > 12 ? `${list.slice(0, 12).join(', ')} and ${list.length - 12} more` : list.join(', ')
+  const notes = [
+    ocrPages.length ? ` ${ocrPages.length} scanned page${ocrPages.length === 1 ? ' was' : 's were'} recognised${lowConfidencePages.length ? `; check pages ${pages(lowConfidencePages)} against the original, the scan quality was low` : ''}.` : '',
+    unreadablePages.length ? ` Pages ${pages(unreadablePages)} could not be read.` : '',
+    skippedScanPages.length ? ` The scan reader could not start, so ${skippedScanPages.length} scanned page${skippedScanPages.length === 1 ? ' was' : 's were'} skipped; reload and attach it again to retry.` : '',
+  ].join('')
+  return { r: src instanceof File || !src.date ? report : { ...report, date: src.date }, notes }
+}
+
+/** The reports with r added: it replaces the same file, and a document of the same kind for the same year (and date). */
+export const withReport = (rs: Report[], r: Report) =>
+  [...rs.filter(x => x.id !== r.id && !(x.year === r.year && (x.kind ?? 'annual') === (r.kind ?? 'annual') && (x.date ?? null) === (r.date ?? null))), r]
+
 /** Attach a PDF (annual report, call transcript or investor presentation) for one of the reported years; its page text
- * stays on the server. One of each kind per year: a second replaces the first. */
+ * stays on the server. One of each kind per year (withReport): a second replaces the first. */
 export function AttachReport({ years, ai, onReports }: {
   years: string[]; ai: AiStatus | null; onReports: (f: (rs: Report[]) => Report[]) => void
 }) {
@@ -529,25 +558,9 @@ export function AttachReport({ years, ai, onReports }: {
     setBusy(`Reading ${file.name}…`)
     setMsg(null)
     try {
-      let r: Report, notes = ''
-      if (HOSTED) {
-        const controller = new AbortController(); reading.current = controller
-        const { ocrPages, lowConfidencePages, unreadablePages, skippedScanPages, ...report } = await readReport(file, year, kind, p => setBusy(p), controller.signal)
-        r = report
-        const pages = (list: number[]) => list.length > 12 ? `${list.slice(0, 12).join(', ')} and ${list.length - 12} more` : list.join(', ')
-        notes = [
-          ocrPages.length ? ` ${ocrPages.length} scanned page${ocrPages.length === 1 ? ' was' : 's were'} recognised${lowConfidencePages.length ? `; check pages ${pages(lowConfidencePages)} against the original, the scan quality was low` : ''}.` : '',
-          unreadablePages.length ? ` Pages ${pages(unreadablePages)} could not be read.` : '',
-          skippedScanPages.length ? ` The scan reader could not start, so ${skippedScanPages.length} scanned page${skippedScanPages.length === 1 ? ' was' : 's were'} skipped; reload and attach it again to retry.` : '',
-        ].join('')
-      } else {
-        const body = new FormData()
-        body.append('file', file)
-        body.append('year', year)
-        body.append('kind', kind)
-        r = await api<Report>('/api/report', { method: 'POST', body })
-      }
-      onReports(rs => [...rs.filter(x => !(x.year === year && (x.kind ?? 'annual') === kind) && x.id !== r.id), r])
+      const controller = new AbortController(); reading.current = controller
+      const { r, notes } = await attachDoc(file, year, kind, p => setBusy(p), controller.signal)
+      onReports(rs => withReport(rs, r))
       setMsg({ text: `Attached ${r.file} (${r.pages} pages) as the ${year} ${what}.${notes}`, bad: notes.includes('could not') })
     } catch (e) {
       setMsg(reading.current?.signal.aborted ? { text: 'Reading stopped. Nothing was attached.' } : { text: (e as Error).message, bad: true })

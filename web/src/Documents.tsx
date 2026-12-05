@@ -1,13 +1,14 @@
 import { parseWorkbook } from './WorkbookReview'
-import { useState, type ReactNode } from 'react'
-import Sources, { AttachReport, TOPICS, useAi } from './Sources'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import Sources, { AttachReport, TOPICS, attachDoc, useAi, withReport, type AiStatus } from './Sources'
+import { fileName, listedYear, pending, type Listed } from './attach'
 import type { Upgrade } from './Model'
 import { Confirm, More, Next, PageHead } from './Shell'
 import { ago, streamFetch, useMinute } from './Fetch'
 import { useHref } from './route'
 import {
-  docLabel, api, fmt, fy, isAnnual, money, postJson, properName, rs, sourceLabel, when, type Company, type ModelDoc, type ModelSummary, type OneOffNote,
-  type Parsed, type Projection, type Proposal,
+  docLabel, api, fmt, fy, isAnnual, money, postJson, properName, rs, sourceLabel, when, DOC_KINDS, type Company, type ModelDoc, type ModelSummary, type OneOffNote,
+  type Parsed, type Report, type SourceDoc, type Projection, type Proposal,
 } from './lib'
 import { T } from './Term'
 import { openAsk } from './Ask'
@@ -65,7 +66,7 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
   const exch = s?.exchange === 'BSE' ? 'BSE' : 'NSE', firstFiled = years.find(y => /filing/i.test(company.source?.years[y] ?? ''))
   const [gone, setGone] = useState(false)
   const [delErr, setDelErr] = useState<string | null>(null)
-  const onNse = (s?.documents ?? []).filter(d => !doc.reports.some(r => r.kind === d.kind && d.date?.startsWith(r.year.slice(2)))) // ponytail: listed, not fetched
+  const onNse = (s?.documents ?? []).filter(d => !doc.reports.some(r => r.file === fileName(d.url) || (r.kind === d.kind && d.date?.startsWith(r.year.slice(2)))))
   const status = (y: string, annualDoc: boolean) => HOSTED && !ai?.available ? `Searchable${ai?.ask ? ' · Ask the filings answers from it' : ''} · cited guidance checks` : !annualDoc ? 'Read by AI only when drafting forecast drivers'
     : arRead(y) ? `Read by AI · ${arRead(y)} note${arRead(y) > 1 ? 's' : ''} approved` : ai && !ai.available ? 'Not read yet: AI reading is off' : 'Not read yet'
   const row = (name: ReactNode, st: ReactNode, act?: ReactNode, missing?: boolean) =>
@@ -98,11 +99,7 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
           {!latestAr && row(<>{years[years.length - 1]} annual report</>, HOSTED ? 'Attach for document search and source quotations; AI disclosure extraction is not connected' : <>Missing: unlocks {waiting ? `${waiting} disclosure checks on Risks & forensics and ` : ''}cited flag explanations</>, undefined, true)}
           {!talk.length && row(<>Call transcripts and presentations</>, HOSTED ? 'Attach for page search and cited management-guidance checks' : 'Missing: lets AI propose forecast drivers from management guidance, with quotes', undefined, true)}
         </ul>
-        {onNse.length > 0 && <More title={<>More on NSE: annual reports, call transcripts and presentations</>} n={onNse.length}>
-          <p className="small">Open one, save the PDF, then attach it below.</p>
-          <ul className="doc-links">{onNse.map((d, i) => <li key={i}>
-            <a href={d.url} target="_blank" rel="noreferrer">{d.kind === 'annual' ? d.title : `${d.kind === 'transcript' ? 'Call transcript' : 'Presentation'}, ${d.date ? when(d.date) : ''}`}</a></li>)}</ul>
-        </More>}
+        <ListedDocs docs={onNse} years={years} ai={ai} slug={slug} onReports={onReports} />
         {ai && (ai.available || ai.ask) && <p className="small doc-ask">{doc.reports.length > 0
           ? <><button type="button" className="link" onClick={openAsk}>Ask a question about these documents</button>, answered from their pages with citations.</>
           : 'Attach a document below to ask questions about it in Ask the filings, answered from its pages with citations.'}</p>}
@@ -172,6 +169,53 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
         {latestAr ? <a className="primary" href={href('risks')}>Risks & forensics</a>
           : <a className="primary" href="#add">Attach annual report</a>}
       </Next>
+    </>
+  )
+}
+
+/** The documents the exchange lists for this company (annual reports, call transcripts, presentations), each attached
+ * in one click; and the annual report Today's "Add to Documents" asked for (attach.ts pending), attached as the page opens. */
+function ListedDocs({ docs, years, ai, slug, onReports }: {
+  docs: SourceDoc[]; years: string[]; ai: AiStatus | null; slug: string; onReports: (f: (rs: Report[]) => Report[]) => void
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null)
+  const stop = useRef<AbortController | null>(null)
+  const attach = async (d: Listed) => {
+    if (stop.current) return
+    const year = listedYear(d) ?? years[years.length - 1], what = `${year} ${DOC_KINDS[d.kind].toLowerCase()}`
+    const controller = new AbortController(); stop.current = controller
+    setMsg(null)
+    setBusy(`Downloading and reading ${fileName(d.url)} as the ${what}… a long annual report can take a minute.`)
+    try {
+      const { r, notes } = await attachDoc(d, year, d.kind, setBusy, controller.signal)
+      onReports(rs => withReport(rs, r))
+      setMsg({ text: `Attached ${r.file} (${r.pages} pages) as the ${what}. Search filings, Ask the filings and What changed now read it.${notes}`, bad: notes.includes('could not') })
+    } catch (e) {
+      setMsg(controller.signal.aborted ? { text: 'Stopped. Nothing was attached.' } : { text: `Couldn’t attach ${fileName(d.url)}: ${(e as Error).message}`, bad: true })
+    } finally { stop.current = null; setBusy(null) }
+  }
+  useEffect(() => {
+    const d = pending.doc
+    if (!d || d.slug !== slug) return
+    const t = setTimeout(() => { pending.doc = null; attach(d) }) // a timer, so a remount in development doesn't attach twice
+    return () => clearTimeout(t)
+  }, [slug]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => stop.current?.abort(), []) // leaving the page stops a download on the shared site
+  const off = !!busy || ai?.pdf === false
+  const name = (d: SourceDoc) => d.kind === 'annual' ? d.title : `${d.kind === 'transcript' ? 'Call transcript' : 'Presentation'}${d.date ? `, ${when(d.date)}` : ''}`
+  return (
+    <>
+      {docs.length > 0 && <More title={<>More on the exchange: annual reports, call transcripts and presentations</>} n={docs.length}>
+        <p className="small">Attach one to read it here, as if you had downloaded and attached the PDF. Open it to see it on the exchange’s site.</p>
+        <ul className="doc-links">{docs.map(d => <li key={d.url}>
+          <a href={d.url} target="_blank" rel="noreferrer">{name(d)}</a>{' '}
+          {/\.pdf$/i.test(d.url) ? <button type="button" className="link" disabled={off} aria-label={`Attach ${name(d)}`} onClick={() => attach(d)}>Attach</button>
+            : <span className="small muted">a zip file: download it and attach the PDF inside</span>}
+        </li>)}</ul>
+      </More>}
+      {(busy || msg) && <p className={`src-note ${msg?.bad ? 'is-bad' : ''}`} role="status" aria-live="polite" aria-busy={!!busy}>
+        {busy ?? msg?.text}{busy && HOSTED && <> <button type="button" className="link small" onClick={() => stop.current?.abort()}>Stop</button></>}</p>}
     </>
   )
 }
