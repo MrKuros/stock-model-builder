@@ -49,11 +49,13 @@ export function PriceAxis({ size = 'row', price, bear, base, bull, ghost, rows, 
 interface Tag { x: number; text: string; cls: string; line?: number }
 /** Labels along one line: each centred on its value, moved to a second line where it would touch the one before. */
 function stagger(tags: Tag[], w: number) {
-  const ends = [-Infinity, -Infinity]
+  const ends: number[] = [] // where the last tag on each line ends, in px
   for (const t of [...tags].sort((a, b) => a.x - b.x)) {
-    const half = (t.text.length * 6.6 + 10) / 2, px = (t.x / 100) * w
-    t.line = px - half >= ends[0] ? 0 : px - half >= ends[1] ? 1 : 0
-    ends[t.line] = px + half
+    const width = t.text.length * 7.2 + 12, px = (t.x / 100) * w // bold 12px text, a little room either side
+    const start = t.x < 6 ? px : t.x > 94 ? px - width : px - width / 2 // the same anchoring as the render below
+    const line = ends.findIndex(e => start >= e)
+    t.line = line < 0 ? ends.length : line // a new line when no line has room: labels never overlap
+    ends[t.line] = start + width
   }
   return tags
 }
