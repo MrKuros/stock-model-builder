@@ -211,7 +211,7 @@ class Refresh(unittest.TestCase):
         local_mode(self)
         times = []
 
-        def raw(self, url, limit, kind, form=None):
+        def raw(self, url, limit, kind, form=None, meta=None):
             wait = self.last.get("www.nseindia.in", 0.0) + self.gap - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
