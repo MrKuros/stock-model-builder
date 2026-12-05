@@ -276,6 +276,13 @@ function HoldingForm({ edit, models, onSave, onCancel, formRef }: {
   )
 }
 
+// an Excel export is turned into CSV text by the server (nothing kept); a CSV is read here
+async function readSheet(f: File) {
+  if (!/\.xlsx$/i.test(f.name)) return f.text()
+  const form = new FormData(); form.append('file', f)
+  return (await api<{ text: string }>('/api/portfolio/sheet', { method: 'POST', body: form })).text
+}
+
 /** CSV paste: "symbol,qty,cost" per line, added to the holdings or replacing them; any bad line saves nothing. */
 function Paste({ onDone }: { onDone: (p: PortfolioView) => void }) {
   const [text, setText] = useState('')
@@ -290,9 +297,9 @@ function Paste({ onDone }: { onDone: (p: PortfolioView) => void }) {
   }
   return (
     <details className="fold pf-paste">
-      <summary>Paste or upload CSV <span className="small muted">holdings, or a broker’s tradebook</span></summary>
-      <p className="pf-file small"><label className="btn">Upload a CSV file<input type="file" accept=".csv,.txt,text/csv" className="sr"
-        onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setText(await f.text()) }} /></label>
+      <summary>Paste or upload CSV or Excel <span className="small muted">holdings, or a broker’s tradebook</span></summary>
+      <p className="pf-file small"><label className="btn">Upload a CSV or Excel file<input type="file" accept=".csv,.txt,.xlsx,text/csv" className="sr"
+        onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setErr(null); setText(await readSheet(f).catch(x => { setErr((x as Error).message); return '' })) } }} /></label>
         <span className="muted">Read here, then check it and press Add.</span></p>
       <label className="sr" htmlFor="pf-csv">Holdings, one per line: symbol, quantity, average cost</label>
       <textarea id="pf-csv" className="paste" rows={6} value={text} onChange={e => setText(e.target.value)} spellCheck={false}
@@ -304,10 +311,11 @@ function Paste({ onDone }: { onDone: (p: PortfolioView) => void }) {
       <button type="button" className="btn" onClick={go} disabled={busy || !text.trim()}>{replace ? 'Replace everything' : 'Add these'}</button>
       {err && <p id="pf-csv-err" className="error" role="alert">{err}</p>}
       <p className="small-note">Holdings: symbol, quantity and average cost, comma or tab separated (a spreadsheet copy works); a broker’s holdings export pastes as it is, header included (Instrument, Qty., Avg. cost; other columns ignored); without a header, put numbers with commas in quotes.
-        Tradebook: a file with a header naming the date, symbol, buy or sell, quantity and price columns, such as the tradebook from Zerodha Console, Groww’s order history,
-        or the trade book from Upstox, ICICI Direct or HDFC Securities (save an Excel file as CSV first). Charges columns are added up; cancelled orders and futures and options are skipped.
-        Your own list works too: <code>date,symbol,type,qty,price,charges,ratio</code> with type buy, sell, dividend, bonus or split (ratio like 1:1).
-        A symbol must be the NSE symbol: ICICI Direct’s own short codes need changing.</p>
+        Tradebook: a CSV or Excel (.xlsx) file whose header names the date, the symbol or ISIN, buy or sell, the quantity and the price. Lines above the header, like your name and the period, are fine.
+        It is read by those column names, so it isn’t tied to one broker. It is tested on the columns of Zerodha Console’s tradebook and Groww’s order history, and on the names Upstox, Dhan, Motilal Oswal and ICICI Direct use for trades.
+        For Angel One, HDFC Securities, Kotak, 5paisa and others it works when the columns are named this way. Charges columns are added up; cancelled orders, totals, and futures and options are skipped.
+        A company’s name (Groww) or a broker’s own code (ICICI Direct) is turned into its NSE symbol by its ISIN, using NSE’s list of about 750 companies; any other row is named for you to fix.
+        Your own list works too: <code>date,symbol,type,qty,price,charges,ratio</code> with type buy, sell, dividend, bonus or split (ratio like 1:1). Groww’s file opens with your PAN in capitals as the password: save it without one first.</p>
     </details>
   )
 }
