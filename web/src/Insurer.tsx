@@ -92,8 +92,8 @@ export function InsurerFinancials({ parsed }: { parsed: Parsed }) {
   return (
     <>
       <PageHead page="financials"
-        purpose={<>{n}-year reported fundamentals for {short} ({first}–{last.slice(-2)}), {life ? 'life' : 'general'} insurer template.
-          Insurers file results in XBRL from FY2025, so the history is short. Each chart links to its statement line.</>} answer={story} />
+        purpose={<>{n} reported years for {short} ({first}–{last.slice(-2)}), as a {life ? 'life' : 'general'} insurer; short, as insurers file XBRL
+          from FY2025.</>} answer={story} />
       {spans.length > 0 && <section className="blk first" id="growth" aria-labelledby="growth-h">
         <h2 id="growth-h">Growth</h2>
         <div className="tw-m" tabIndex={0} role="region" aria-labelledby="growth-h">
@@ -182,10 +182,10 @@ export function InsurerValuationPage({ parsed, doc, setDoc, projection }: Props)
     <>
       <PageHead page="valuation" title="Valuation"
         purpose={life
-          ? <><T k="appraisal" />: <T k="ev_life" /> plus today’s value of future new business (each year’s <T k="vnb" /> discounted at <T k="ke" />, and a
-            terminal value). No <T k="fcff" /> DCF: an insurer’s float is its raw material. What CMP implies is on <a href={href('reverse-dcf')}>Implied VNB growth</a>.</>
-          : <>Residual income (<T k="ri" />): book value plus the present value of profit above the cost of equity (<T k="ke" />). No <T k="fcff" /> DCF: an
-            insurer’s <T k="float" /> is its raw material. What CMP implies is on <a href={href('reverse-dcf')}>Implied RoE</a>.</>}
+          ? <><T k="appraisal" />: <T k="ev_life" /> plus today’s value of future new business (<T k="vnb" /> at <T k="ke" />).
+            What CMP implies: <a href={href('reverse-dcf')}>Implied VNB growth</a>.</>
+          : <>Residual income (<T k="ri" />): book value plus today’s value of profit above the cost of equity (<T k="ke" />).
+            What CMP implies: <a href={href('reverse-dcf')}>Implied RoE</a>.</>}
         loading={!v} answer={v && answer} />
       {v?.error && <Notice kind={life && v.ev0 == null ? 'info' : 'error'} title="No valuation">{v.error}</Notice>}
       <div className="wb">
@@ -208,7 +208,7 @@ export function InsurerValuationPage({ parsed, doc, setDoc, projection }: Props)
             onCommit={x => x != null && set('g')(x)} />
         </div>
         {v && <p className="wacc-sum small"><T k="ke" /> <b className="num ours">{pc(v.ke)}</b>{inputs.wacc_override != null
-          ? <> (override; build-up {pc(v.ke_build)})</> : <> = {pc(inputs.rf)} + {inputs.beta} × {pc(inputs.erp)}</>}. An insurer is valued on equity, so there is no WACC.</p>}
+          ? <> (override; build-up {pc(v.ke_build)})</> : <> = {pc(inputs.rf)} + {inputs.beta} × {pc(inputs.erp)}</>}. No <T k="fcff" /> DCF or WACC: an insurer’s <T k="float" /> is its raw material, so it is valued on equity.</p>}
       </section>
       <div className="wb-out">
       {v && !v.error && shown != null && v.shares != null && sa && <>
@@ -314,8 +314,8 @@ export function LifeImpliedPage({ doc, projection }: Omit<Props, 'setDoc' | 'par
   return (
     <>
       <PageHead page="reverse-dcf" title="Implied VNB growth"
-        purpose={<>Implied expectations for a life insurer: the long-run growth of <T k="vnb" /> at which the <T k="appraisal" /> equals the market cap,
-          given {doc.n} forecast years. Fair value is on <a href={href('valuation')}>Valuation</a>.</>}
+        purpose={<>The long-run <T k="vnb" /> growth at which the <T k="appraisal" /> equals the market cap, after {doc.n} forecast years. Fair value
+          is on <a href={href('valuation')}>Valuation</a>.</>}
         answer={answer} />
       {v && !v.error && price != null && v.implied_vnb_g != null && sv && <section className="blk" aria-labelledby="ir-h">
         <h2 id="ir-h">VNB growth: implied vs ours</h2>

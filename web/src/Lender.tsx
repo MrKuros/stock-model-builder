@@ -85,9 +85,8 @@ export function LenderValuationPage({ parsed, doc, setDoc, projection }: Props) 
   return (
     <>
       <PageHead page="valuation" title="Valuation"
-        purpose={<>Residual income (<T k="ri" />): book value plus the present value of profit above the cost of equity (<T k="ke" />), by
-          scenario. No <T k="fcff" /> DCF for a lender: deposits and borrowings are its raw material, not financing. What CMP implies is on{' '}
-          <a href={href('reverse-dcf')}>Implied RoE</a>.</>}
+        purpose={<>Residual income (<T k="ri" />): book value plus today’s value of profit above the cost of equity (<T k="ke" />), by scenario.
+          What CMP implies: <a href={href('reverse-dcf')}>Implied RoE</a>.</>}
         loading={!v} answer={v && answer} />
       {v?.error && <Notice kind="error" title="No valuation">{v.error}</Notice>}
       <div className="wb">
@@ -109,8 +108,8 @@ export function LenderValuationPage({ parsed, doc, setDoc, projection }: Props) 
             onCommit={x => x != null && set('g')(x)} />
         </div>
         {v && <p className="wacc-sum small"><T k="ke" /> <b className="num ours">{pc(v.ke)}</b>{inputs.wacc_override != null
-          ? <> (override; build-up {pc(v.ke_build)})</> : <> = {pc(inputs.rf)} + {inputs.beta} × {pc(inputs.erp)}</>}. Cost of debt and WACC don’t
-          apply: a lender is valued on equity.</p>}
+          ? <> (override; build-up {pc(v.ke_build)})</> : <> = {pc(inputs.rf)} + {inputs.beta} × {pc(inputs.erp)}</>}. No <T k="fcff" /> DCF,
+          cost of debt or WACC: deposits and borrowings are a lender’s raw material, so it is valued on equity.</p>}
       </section>
       <div className="wb-out">
       {v && !v.error && shown != null && v.shares != null && <>
@@ -214,8 +213,8 @@ export function LenderImpliedPage({ parsed, doc, projection }: Omit<Props, 'setD
   return (
     <>
       <PageHead page="reverse-dcf" title="Implied RoE"
-        purpose={<>Implied expectations for a lender: the <T k="roe_ss">steady-state RoE</T> at which the justified P/B, (RoE − g) ÷ (Ke − g), equals P/B
-          at CMP. The reverse DCF’s counterpart; fair value is on <a href={href('valuation')}>Valuation</a>.</>}
+        purpose={<>The <T k="roe_ss">steady-state RoE</T> that today’s P/B prices in, against our base case and the record. Fair value is
+          on <a href={href('valuation')}>Valuation</a>.</>}
         answer={answer} />
       {v && value != null && value > 0 && price != null && v.implied_roe != null && <>
         <section className="blk" aria-labelledby="ir-h">
@@ -224,9 +223,12 @@ export function LenderImpliedPage({ parsed, doc, projection }: Omit<Props, 'setD
             ...(last != null ? [[`Reported ${fy(parsed.years[parsed.years.length - 1])} (avg book)`, last, 'ink'] as const] : []),
             ...(med3 != null && roe.length >= 3 ? [['Median, last 3 yrs (avg book)', med3, 'ink'] as const] : [])]} />
           <p className="small muted">{v.implied_roe > (sv!.roe_t ?? 0) + 0.02 ? 'The price needs a markedly higher RoE than the base case delivers.'
-            : v.implied_roe < (sv!.roe_t ?? 0) - 0.02 ? 'The price needs less RoE than the base case delivers.' : 'The price and the base case roughly agree on RoE.'}
-            {' '}Single-stage: it reads today’s book at a steady RoE; growth before the steady state is on Valuation. Steady-state RoE is on
-            opening book, so it runs above the forecast and reported RoE on average book by about half the book growth.</p>
+            : v.implied_roe < (sv!.roe_t ?? 0) - 0.02 ? 'The price needs less RoE than the base case delivers.' : 'The price and the base case roughly agree on RoE.'}</p>
+          <details className="fold"><summary>How this works</summary>
+            <p className="small">The implied RoE is the one at which the justified P/B, (RoE − g) ÷ (Ke − g), equals P/B at CMP: the reverse DCF’s
+              counterpart. Single-stage: it reads today’s book at a steady RoE; growth before the steady state is on Valuation. Steady-state RoE is on
+              opening book, so it runs above the forecast and reported RoE on average book by about half the book growth.</p>
+          </details>
         </section>
         {v.note?.roe_scale && <section className="blk" aria-labelledby="sc-h">
           <h2 id="sc-h">Fair value at a steady RoE</h2>
@@ -305,8 +307,8 @@ export function LenderFinancials({ parsed }: { parsed: Parsed }) {
   return (
     <>
       <PageHead page="financials"
-        purpose={<>{n}-year reported fundamentals for {short} ({first}–{last.slice(-2)}), lender template: growth, the RoA tree and asset quality.
-          Each chart links to its statement line.</>} answer={story} />
+        purpose={<>{n} reported years for {short} ({first}–{last.slice(-2)}): growth, the RoA tree and asset quality; each chart links to its statement line.</>}
+        answer={story} />
       <section className="blk first" id="growth" aria-labelledby="growth-h">
         <h2 id="growth-h">CAGR</h2>
         <div className="tw-m" tabIndex={0} role="region" aria-labelledby="growth-h">
