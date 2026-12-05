@@ -141,16 +141,19 @@ def xirr(flows):
     def npv(r):
         return sum(a / (1 + r) ** t for t, a in ts)
     lo, hi = -0.9999, 1.0
-    while npv(hi) * npv(lo) > 0 and hi < 1e4:
-        hi *= 4
-    if npv(hi) * npv(lo) > 0:
+    try:  # a span of 70 years or more (a mistyped year) runs (1 + r) ** t past what a float holds: no rate, not a crash
+        while npv(hi) * npv(lo) > 0 and hi < 1e4:
+            hi *= 4
+        if npv(hi) * npv(lo) > 0:
+            return None
+        for _ in range(200):  # bisection: slow but never lost; 200 halvings is far below a rupee
+            mid = (lo + hi) / 2
+            if npv(lo) * npv(mid) <= 0:
+                hi = mid
+            else:
+                lo = mid
+    except (OverflowError, ZeroDivisionError):
         return None
-    for _ in range(200):  # bisection: slow but never lost; 200 halvings is far below a rupee
-        mid = (lo + hi) / 2
-        if npv(lo) * npv(mid) <= 0:
-            hi = mid
-        else:
-            lo = mid
     return (lo + hi) / 2
 
 

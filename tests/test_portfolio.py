@@ -50,6 +50,14 @@ class Xirr(unittest.TestCase):
         self.assertAlmostEqual(ledger.xirr([("2023-01-01", -1000), ("2024-01-01", 500)]), -0.5, places=9)
         self.assertIsNone(ledger.xirr([("2023-01-01", -1000)]), "no money out: no rate")
 
+    def test_a_mistyped_year_gives_no_rate_not_a_crash(self):
+        """A buy dated 1900 (a typo) spans 126 years: (1 + r) ** t overflows a float. No rate, and the summary still
+        answers."""
+        self.assertIsNone(ledger.xirr([("1900-04-01", -35000), ("2026-01-01", 40000)]))
+        s = ledger.summary([], [t("1900-04-01", "TCS", "buy", 10, 3500)], {"TCS": 4000}, today="2026-01-01")
+        self.assertIsNone(s["total"]["xirr"])
+        self.assertEqual(s["total"]["value"], 40000)
+
 
 class Book(unittest.TestCase):
     def test_fifo_and_terms(self):
