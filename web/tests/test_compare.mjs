@@ -119,6 +119,15 @@ try {
   assert.deepEqual(C.chartTags(['Infosys', 'Tata Motors', 'Tata Steel']), ['Infosys', 'TM', 'TS'])
   assert.deepEqual(C.chartTags(['Test Industries', 'Test Bank']), ['TI', 'TB'])
   assert.deepEqual(C.chartTags(['Tata Steel', 'Tata Sons']), ['TS 1', 'TS 2'])
+
+  // ---- a tag's, list's or index's companies picked: the first five, A to Z, said in a line ----
+  const six = ['a', 'b', 'c', 'd', 'e', 'f'].map(s => ({ id: `${s}/2026-12-01` }))
+  assert.deepEqual(C.groupPicks(six, new Set(['f', 'b', 'x']), 'Nifty 50'), { slugs: ['b', 'f'], note: 'Nifty 50: its 2 companies.' })
+  const all6 = C.groupPicks(six, new Set(six.map(r => r.id.split('/')[0])), '“Core”')
+  assert.deepEqual(all6.slugs, ['a', 'b', 'c', 'd', 'e'])
+  assert.equal(all6.note, '“Core”: the first five of its 6 companies, A to Z.')
+  assert.equal(C.groupPicks(six, new Set(['a']), 'Nifty IT').note, 'Nifty IT: one company in your library; add more to compare.')
+  assert.equal(C.groupPicks(six, new Set(), 'Nifty IT').note, 'Nifty IT: no company in your library; add more to compare.')
   console.log('compare: ok')
 } finally {
   rmSync(out, { recursive: true, force: true })

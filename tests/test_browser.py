@@ -375,6 +375,11 @@ def check_library_views(browser, url, slug, bank_slug):
     assert len(tags) == 2 and len(set(tags)) == 2, tags
     key = browser.script("return document.querySelector('section[aria-labelledby=cmp-mar-h] .cmp-key').innerText")
     assert "Test Industries" in key and "Test Bank" not in key, key
+    # Compare an index's companies: no company here has an NSE symbol, so none is in it and the picks are cleared
+    browser.script("const s = [...document.querySelectorAll('main select')].find(s => s.querySelector('option[value^=\"index:\"]')); "
+                   "Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'index:Nifty 50'); "
+                   "s.dispatchEvent(new Event('change', {bubbles: true}))")
+    wait_for("compare an index", lambda: "Nifty 50: no company in your library" in browser.script("return document.querySelector('main').innerText"))
     browser.navigate(url + "/search?tag=Nobody")
     wait_for("search for a tag without documents", lambda: "No company tagged “Nobody” has documents attached." in browser.script(
         "return document.querySelector('main').innerText"))

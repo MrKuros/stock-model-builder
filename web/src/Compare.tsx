@@ -3,12 +3,13 @@ import { DL, PageHead, slugOf } from './Shell'
 import { pathOf, placed } from './route'
 import { fmt, properName, rs, signed, type ModelSummary } from './lib'
 import { LineChart } from './Risk'
-import { GROUPS, MAX, best, chartTags, compareHref, indexed, marginAt, picked, revenueAt, rowsFor, series, slugsOf, toCsv, type Row } from './compare'
+import { GROUPS, MAX, best, chartTags, compareHref, groupPicks, indexed, marginAt, picked, revenueAt, rowsFor, series, slugsOf, toCsv, type Row } from './compare'
 import { latestRows, notRead } from './screens'
 import { TableWrap } from './ui/Table'
 import { downloadCsv } from './csv'
-import { listed, tagged } from './library'
+import { inIndex, listed, tagged } from './library'
 import { PickOptions, pickTo, useTags } from './Tags'
+import { useIndexFilter } from './Indices'
 
 const name = (r: ModelSummary) => properName(r.company).replace(/\s+(ltd\.?|limited)$/i, '')
 
@@ -111,13 +112,23 @@ function Picker({ all, cos, pick, add, remove }: { all: ModelSummary[]; cos: Mod
   const id = useId()
   const b = useTags()
   const [note, setNote] = useState<string | null>(null)
-  const byGroup = (v: string) => { // a tag or list: its companies in your library, A to Z, the first five
+  const [index, setIndex] = useState('') // an NSE index picked: its companies are picked once NSE's list is read
+  const ix = useIndexFilter(all, index)
+  const byGroup = (v: string) => { // a tag, list or index: its companies in your library, A to Z, the first five
     if (!b || !v) return
-    const { tag, list } = pickTo(v), set = tag ? tagged(b, tag) : listed(b, list)
-    const got = all.filter(r => set.has(slugOf(r.id))).map(r => slugOf(r.id))
-    pick(got.slice(0, MAX))
-    setNote(`“${tag || list}”: ${got.length > MAX ? `the first five of its ${got.length} companies, A to Z.` : got.length < 2 ? `${got.length ? 'one company' : 'no company'} in your library; add more to compare.` : `its ${got.length} companies.`}`)
+    const { tag, list, index: x } = pickTo(v)
+    setIndex(x); setNote(null)
+    if (x) return
+    const g = groupPicks(all, tag ? tagged(b, tag) : listed(b, list), `“${tag || list}”`)
+    pick(g.slugs); setNote(g.note)
   }
+  useEffect(() => {
+    if (!index || !ix.members) return
+    const g = groupPicks(all, inIndex(ix.members, index, all), index)
+    pick(g.slugs); setNote(g.note); setIndex('')
+  }, [index, ix.members]) // eslint-disable-line react-hooks/exhaustive-deps
+  // reading NSE's list, or why it couldn't be read (here nothing is picked then, unlike a filter that shows everyone)
+  const shown = index && ix.note ? ix.note.replace(', so every company is shown', '') : note
   const [q, setQ] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
   const have = new Set(cos.map(r => slugOf(r.id)))
@@ -147,11 +158,11 @@ function Picker({ all, cos, pick, add, remove }: { all: ModelSummary[]; cos: Mod
         </span>
         {msg && <span id={`${id}-m`} className="small bad" role="status">{msg}</span>}
       </form>
-      {b && (Object.keys(b.tags).length > 0 || Object.keys(b.lists).length > 0) && <p className="cmp-add">
-        <label htmlFor={`${id}-g`}>Or compare a tag or list</label>
-        <select id={`${id}-g`} className="sel" value="" onChange={e => byGroup(e.target.value)} aria-describedby={note ? `${id}-n` : undefined}>
-          <option value="">Pick a tag or list…</option><PickOptions b={b} value="" /></select>
-        {note && <span id={`${id}-n`} className="small" role="status">{note}</span>}</p>}
+      {b && <p className="cmp-add">
+        <label htmlFor={`${id}-g`}>Or compare a tag, list or index</label>
+        <select id={`${id}-g`} className="sel" value="" onChange={e => byGroup(e.target.value)} aria-describedby={shown ? `${id}-n` : undefined}>
+          <option value="">Pick a tag, list or index…</option><PickOptions b={b} value="" indices /></select>
+        {shown && <span id={`${id}-n`} className="small" role="status">{shown}</span>}</p>}
       {!full && left.length > 0 && left.length <= 12 && <p className="small cmp-quick">Or pick: {left.map((r, i) => <span key={r.id}>{i ? ' · ' : ''}
         <button type="button" className="link" onClick={() => add(slugOf(r.id))}>{name(r)}</button></span>)}</p>}
     </section>

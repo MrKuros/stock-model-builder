@@ -117,6 +117,14 @@ export function slugsOf(search: string): string[] {
 export const compareHref = (slugs: string[]) => slugs.length ? `/compare?c=${slugs.slice(0, MAX).join(',')}` : '/compare'
 const slugOf = (id: string) => id.slice(0, id.indexOf('/'))
 
+/** A tag's, list's or index's companies to compare: those in `group` among `all` (already A to Z), the first five, and
+ * a line saying what was picked. */
+export function groupPicks(all: ModelSummary[], group: Set<string>, what: string): { slugs: string[]; note: string } {
+  const got = all.map(r => slugOf(r.id)).filter(s => group.has(s))
+  return { slugs: got.slice(0, MAX), note: `${what}: ${got.length > MAX ? `the first five of its ${got.length} companies, A to Z.`
+    : got.length < 2 ? `${got.length ? 'one company' : 'no company'} in your library; add more to compare.` : `its ${got.length} companies.`}` }
+}
+
 /** The picked companies at their latest saved version, in the order picked; a slug not in the library is left out. */
 export function picked(rows: ModelSummary[], slugs: string[]): ModelSummary[] {
   const all = latestRows(rows)
