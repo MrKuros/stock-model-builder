@@ -166,7 +166,9 @@ def lists(rows, high_low=None, etfs=frozenset(), top=TOP):
     by = lambda k, rs, rev=True: [row(r) for r in sorted(rs, key=lambda r: r[k], reverse=rev)[:top]]  # noqa: E731
     out = {"breadth": {"advances": sum(r["change_pct"] > 0 for r in moved), "declines": sum(r["change_pct"] < 0 for r in moved),
                        "unchanged": sum(r["change_pct"] == 0 for r in moved), "total": len(moved)},
-           "gainers": by("change_pct", liquid), "losers": by("change_pct", liquid, False),
+           # only shares that rose are gainers, only those that fell losers: on a day few rose, the list is short
+           "gainers": by("change_pct", [r for r in liquid if r["change_pct"] > 0]),
+           "losers": by("change_pct", [r for r in liquid if r["change_pct"] < 0], False),
            "turnover": by("turnover", [r for r in rows if r["turnover"] is not None]),
            "delivery": by("delivery", [r for r in rows if r["delivery"] is not None and (r["turnover"] or 0) >= DELIVERY_FLOOR]),
            "floors": {"move": MOVE_FLOOR, "delivery": DELIVERY_FLOOR}, "near": NEAR, "top": top,

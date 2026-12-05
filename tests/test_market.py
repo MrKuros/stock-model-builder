@@ -80,6 +80,8 @@ class Parse(unittest.TestCase):
             self.assertFalse(shown & ETFS, "ETFs left out")
             self.assertFalse([s for s in shown if s.endswith("-RE")], "rights entitlements left out")
             self.assertTrue(all(r["turnover"] >= market.MOVE_FLOOR for r in o["gainers"] + o["losers"]), "the turnover floor")
+            self.assertTrue(all(r["change_pct"] > 0 for r in o["gainers"]) and all(r["change_pct"] < 0 for r in o["losers"]),
+                            "a share that fell is never a gainer (fewer rose than the list holds on 2 Dec)")
             self.assertTrue(all(r["turnover"] >= market.DELIVERY_FLOOR for r in o["delivery"]))
             self.assertEqual([r["delivery"] for r in o["delivery"]], sorted((r["delivery"] for r in o["delivery"]), reverse=True))
             self.assertTrue(all(r["close"] >= r["high52"] * 0.98 for r in o["near_high"]["rows"]))
