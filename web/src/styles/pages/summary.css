@@ -55,8 +55,7 @@
 @media screen {
   .acard { border-radius: 6px; }
   .summary-valuation { margin-bottom: 22px; border: 1px solid var(--rule); border-top: 3px solid var(--ours); border-radius: 6px; background: var(--panel); padding: 21px 24px; }
-  .summary-valuation-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
-  .summary-valuation-head h2 { margin-top: 5px; font-size: 17px; font-weight: 600; letter-spacing: -.025em; }
+  .summary-valuation-h { font-size: 17px; font-weight: 600; letter-spacing: -.025em; }
   .summary-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 22px 0 16px; }
   .summary-values > div { padding: 3px 18px; border-left: 1px solid var(--rule); min-width: 0; }
   .summary-values > div:first-child { padding-left: 0; border-left: 0; }
@@ -115,5 +114,6 @@
 .try-row { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6); align-items: end; margin: var(--sp-3) 0; }
 .try-fv { display: grid; gap: var(--sp-1); }
 .try-fv b { font-size: var(--fs-18); }
-.summary-index { margin-top: var(--sp-6); }
+#all-pages { margin-top: var(--sp-6); }
+#all-pages .page-index { margin-top: var(--sp-2); }
 .summary-valuation .pa.full { max-width: 760px; }

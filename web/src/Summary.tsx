@@ -10,7 +10,7 @@ import { latestScored, quarterWords, unreviewed } from './Tracking'
 import { useAi } from './Sources'
 import { ImpliedCard, LenderKeyFinancials, isLender } from './Lender'
 import { InsurerKeyFinancials, LifeImpliedCard, insurerOf } from './Insurer'
-import { Next, PageHead, Stepper, Verdict } from './Shell'
+import { More, Next, PageHead, Stepper } from './Shell'
 import { PriceAxis } from './ui/PriceAxis'
 import { Notice } from './ui/Notice'
 import { PageIndex } from './ui/PageIndex'
@@ -72,7 +72,6 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
       <PageHead page="summary" purpose={`${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: ${ins === 'life' ? 'appraisal value (embedded value + new business)' : lender ? 'residual-income valuation' : 'three-statement forecast and DCF'}, financials through ${fy(years[years.length - 1])}, ${doc.n}-year forecast.`}
         loading={!v && !answer} answer={answer} />
       {fixLink && <p className="fix-line">{fixLink}</p>}
-      {!doc.reviewed_at && <Ready price={price} doc={doc} onReview={onReview} />}
       {warnings.length > 0 && <Notice kind="warn" title="Check the valuation inputs" action={<a href={href('valuation', 'how')}>DCF assumptions</a>}>
         {warnings.map((w, i) => <p key={i}>{w}</p>)}</Notice>}
       {doc.active !== 'base' && <p className="small-note">This page shows the base case. {NAMES[doc.active]}-case fair value:
@@ -81,11 +80,9 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
       {fresh && <div className="banner new" role="status"><p><b>New results: {fy(s!.year.year)}.</b> {vs(rev?.err)}</p>
         <div className="banner-act"><a className="btn" href={href('tracking')}>Results tracking</a></div></div>}
 
+      {/* the verdict is the answer line above; the card shows the four values and where CMP sits */}
       <article className="summary-valuation" aria-labelledby="q1">
-        <div className="summary-valuation-head">
-          <div><p className="label">Valuation overview</p><h2 id="q1">Market price and model value</h2></div>
-          {v && <Verdict price={price} values={values} />}
-        </div>
+        <h2 id="q1" className="summary-valuation-h">CMP and fair value <span className="cnt">Rs per share</span></h2>
         <dl className="summary-values" aria-label="CMP and scenario fair values, rupees per share">
           <div className="market-value"><dt><T k="cmp" /></dt><dd className="num mkt">{price == null ? <a href={href('valuation', 'v-price')}>Enter CMP</a> : `Rs ${rs(price)}`}</dd></div>
           {(['bear', 'base', 'bull'] as const).map(scenario => <div key={scenario} className={scenario === 'base' ? 'base-value' : undefined}>
@@ -98,6 +95,7 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
           : <p className="answer skel-line" aria-busy="true"><span className="sr">Calculating</span></p>}
         <a className="go" href={href('valuation')}>{ins === 'life' ? 'Appraisal value and sensitivity' : lender ? 'Residual income and sensitivity' : 'DCF valuation and sensitivity'}</a>
       </article>
+      {!doc.reviewed_at && <Ready price={price} doc={doc} onReview={onReview} />}
 
       <div className="summary-workbench">
       <div className="cards summary-analysis">
@@ -107,8 +105,8 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
           {noValue || price == null ? <p className="serif">No fair value or no CMP, so nothing to solve for.</p>
             : implied == null ? <p className="serif">No flat revenue growth between −30% and +80% reconciles base-case FV to CMP.</p>
             : <>
-              <p className="serif">CMP implies {pc(implied)} revenue <T k="cagr" /> for {doc.n} years.
-                {best5 && <> Best 5-year CAGR on record: {pc(best5.value)} ({fy(best5.from)}–{best5.to.slice(-2)}).</>}</p>
+              <p className="serif">What CMP implies for revenue <T k="cagr" /> over {doc.n} years, against the record
+                {best5 && <> (best 5 years: {fy(best5.from)}–{best5.to.slice(-2)})</>}.</p>
               <Bars rows={[['Implied', implied, 'mkt'], ...(best5 ? [['Best 5-yr', best5.value, 'ink'] as const] : []), ...(l3 != null ? [['Last 3-yr', l3, 'ink'] as const] : [])]} />
             </>}
           <a className="go" href={href('reverse-dcf')}>Implied expectations</a>
@@ -165,8 +163,9 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
         {restatedOpen.length > 0 && <> · {restatedOpen.join(', ')} restated later, not like-for-like:{' '}
           <a href={href('documents', 'restated')}>choose filed or restated</a></>}</p>
 
-      {route.slug && <section className="summary-index"><PageIndex slug={route.slug} version={route.version} lender={lender} current="summary"
-        title={`Everything for ${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}`} /></section>}
+      {/* the rail lists every page already: here, with what each one does, one click away */}
+      {route.slug && <More id="all-pages" title={`All pages for ${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: what each one does`}>
+        <PageIndex slug={route.slug} version={route.version} lender={lender} current="summary" /></More>}
 
       <Next lead={doc.reviewed_at ? <>Reviewed {when(doc.reviewed_at).replace(/ \d{4}$/, '')}.</> : <>The DCF behind these numbers: inputs beside the results.</>}>
         {doc.reviewed_at ? <button type="button" className="btn" onClick={onReview}>Mark as draft</button> : <a className="btn" href={href('valuation')}>DCF valuation</a>}
