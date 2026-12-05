@@ -216,7 +216,7 @@ function Row({ r, onEdit, onRemove }: { r: HoldingRow; onEdit: () => void; onRem
         <span className="pf-sym">{r.symbol}{r.lender ? ' · lender' : ''}</span></th>
       <td className="mkt">{r.price != null ? rs(r.price) : '–'}</td>
       {!slug ? <td colSpan={2} className="pf-none">{r.name ? <>No model yet · <a href={`/add?symbol=${encodeURIComponent(r.symbol)}`}>Build model</a></>
-          : import.meta.env.VITE_DEMO === '1' ? <>No saved company with identifier {r.symbol}. Check it against the list below.</> : <>Not found on NSE/BSE: no quote for {r.symbol}. Check the symbol, or refresh prices.</>}</td>
+          : import.meta.env.VITE_DEMO === '1' ? <>No saved company with identifier {r.symbol}. Check it against the list below.</> : <>No price yet for {r.symbol}: refresh prices. If none comes, check the symbol.</>}</td>
         : r.fv == null ? <td colSpan={2} className="pf-none">No FV: {r.why ?? 'see Valuation'} · <a href={pathOf(slug, 'valuation')}>Valuation</a></td>
         : <><td className="ours">{fmt(r.upside, 'pct')}<span className="pf-sub"><Verdict price={r.price} values={{ bear: r.bear, base: r.fv, bull: r.bull }} words={false} /></span></td><td className="ours">{rs(r.fv)}</td></>}
       <td>{money(r.pnl)}<span className="pf-sub">{r.pnl != null && r.invested ? fmt(r.pnl / r.invested, 'pct') : ''}</span></td>
