@@ -6,6 +6,7 @@ import { useHref } from './route'
 import { DOC_KINDS, api, docLabel, postJson, type DocKind, type ModelDoc, type Parsed, type Report } from './lib'
 import { EmptyState } from './ui/EmptyState'
 import { Notice } from './ui/Notice'
+import { TableWrap } from './ui/Table'
 
 type Kind = 'new' | 'dropped' | 'numbers' | 'reworded'
 interface Side { page: number; text: string }
@@ -154,11 +155,11 @@ export function WhatChangedPage({ parsed, doc, setDoc }: { parsed: Parsed; doc: 
         </section>
 
         <details className="fold blk"><summary>Sections compared and how the rules work</summary>
-          <table className="wc-secs"><thead><tr><th scope="col">Section</th><th scope="col" className="num">Sentences then</th><th scope="col" className="num">Sentences now</th><th scope="col" className="num">Differences</th></tr></thead>
+          <TableWrap label="Sections compared"><table className="wc-secs"><thead><tr><th scope="col">Section</th><th scope="col" className="num">Sentences then</th><th scope="col" className="num">Sentences now</th><th scope="col" className="num">Differences</th></tr></thead>
             <tbody>{data.sections.map(s => <tr key={s.label}><th scope="row">{s.label}</th>
               <td className="num">{s.old}{s.old_pages ? <span className="small dim"> (pp.{s.old_pages[0]}–{s.old_pages[1]})</span> : ''}</td>
               <td className="num">{s.new}{s.new_pages ? <span className="small dim"> (pp.{s.new_pages[0]}–{s.new_pages[1]})</span> : ''}</td>
-              <td className="num">{s.items}</td></tr>)}</tbody></table>
+              <td className="num">{s.items}</td></tr>)}</tbody></table></TableWrap>
           <p className="small">Each document is split into sections by its headings, then into sentences. Each sentence is matched with the most similar sentence in the other
             document, word by word with the figures set aside. A sentence with no match is <b>new</b> (only in the later document) or <b>dropped</b> (only in the earlier
             one). A matched pair whose figures differ is <b>numbers changed</b>; one whose wording differs is <b>reworded</b>. Years and dates don’t count as changed
