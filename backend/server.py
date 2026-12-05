@@ -15,7 +15,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
@@ -1012,6 +1012,82 @@ def doc_title(r):
     d = getattr(r, "date", None)
     return (f"{sources.call_quarter(d)} {ai.KINDS[r.kind]}" if isinstance(d, str) and re.match(r"\d{4}-\d\d", d)
             else f"{r.year} {ai.KINDS[r.kind]}")
+
+
+# ---- Attach a listed document in one click (Documents' "Attach", Today's "Add to Documents"): the PDF is fetched from
+# the exchange's archive and read exactly as an upload of the same file would be ----
+# The only links fetched: an annual report or a filing's attachment on NSE's archive, or a filing's attachment on BSE.
+# One file name, no folders, no query, no port, https only: nothing else on those hosts (or anywhere) is ever asked for.
+DOC_LINK = re.compile(r"https://(?:nsearchives\.nseindia\.(?:in|com)/(?:annual_reports|corporate)"
+                      r"|www\.bseindia\.com/xml-data/corpfiling/Attach(?:Live|His))/(?:[\w.()-]|%20)+\.(?:pdf|PDF)", re.ASCII)
+PART = 4 << 20  # the hosted site passes a big PDF on in parts: its functions answer at most 4.5 MB
+NOT_A_DOC = ("Only a PDF on NSE’s archive (nsearchives.nseindia.in) or a BSE filing attachment is attached this way. "
+             "Download the file and attach it instead.")
+
+
+def doc_link(url):
+    """Is this an exchange-listed document's PDF that Attach may fetch (DOC_LINK)?"""
+    return isinstance(url, str) and DOC_LINK.fullmatch(url) is not None
+
+
+def _doc_client(url):
+    return bse() if urlsplit(url).hostname == "www.bseindia.com" else nse()
+
+
+class ReportLink(BaseModel):
+    url: str = Field(max_length=500)
+    year: str = Field(min_length=1, max_length=20)
+    kind: str = "annual"
+    date: str | None = Field(None, pattern=r"^\d{4}-\d\d-\d\d$")  # a call's date, so it is named by its quarter
+
+
+@app.post("/api/report/link")
+def report_link(req: ReportLink):
+    """The local app: an exchange-listed PDF fetched politely (kept in the cache like the add-by-ticker documents),
+    then kept by keep_report under its file name, as attaching the downloaded file would."""
+    if req.kind not in ai.KINDS:
+        raise HTTPException(422, f"Unknown document kind {req.kind!r}; one of {', '.join(ai.KINDS)}.")
+    if not doc_link(req.url):
+        raise HTTPException(422, NOT_A_DOC)
+    c = _doc_client(req.url)
+    try:
+        data, _ = c.get(req.url, None, MAX_PDF, check=lambda b: b.startswith(b"%PDF-"), stale=False)
+    except sources.Offline as e:
+        raise HTTPException(502, str(e))
+    try:
+        return keep_report(data, unquote(req.url.rsplit("/", 1)[1]), req.year, req.kind, req.date)
+    except ValueError as e:
+        c.path(req.url).unlink(missing_ok=True)  # an unreadable file is fetched again next time
+        raise HTTPException(503 if str(e) == ai.PDF_MISSING else 422, str(e))
+
+
+class ReportPart(BaseModel):
+    url: str = Field(max_length=500)
+    part: int = Field(0, ge=0, lt=MAX_PDF // PART)
+
+
+def report_part(req: ReportPart):
+    """The hosted site: one PART of an exchange-listed PDF for the browser to put together and read as an upload.
+    Fetched from the exchange with a ranged request when asked, passed on, never kept. X-File-Size is the whole size."""
+    if not doc_link(req.url):
+        raise HTTPException(422, NOT_A_DOC)
+    start, meta = req.part * PART, {}
+    try:
+        data = _doc_client(req.url).fetch(req.url, PART, headers={"Range": f"bytes={start}-{start + PART - 1}"}, meta=meta)
+    except sources.Offline as e:
+        raise HTTPException(502, str(e))
+    if not doc_link(meta.get("url")):
+        raise HTTPException(502, "The exchange sent the request elsewhere; not followed.")
+    r = re.fullmatch(r"bytes (\d+)-\d+/(\d+)", meta.get("range") or "")
+    # no Content-Range: the site sent the whole file, which is fine only for the first part of a small one
+    first, size = (int(r[1]), int(r[2])) if r else (0, len(data)) if start == 0 else (None, None)
+    if first != start:
+        raise HTTPException(502, "The exchange didn’t send that part of the file. Try again.")
+    if start == 0 and not data.startswith(b"%PDF-"):
+        raise HTTPException(502, "The exchange sent a page instead of the PDF. Open the link and attach the file instead.")
+    if size > MAX_PDF:
+        raise HTTPException(413, "That file is over 60 MB. Annual reports are usually 5-30 MB.")
+    return Response(data, media_type="application/pdf", headers={"X-File-Size": str(size), "Cache-Control": "no-store"})
 
 
 NOT_FOR_LENDERS = ("Not for banks and NBFCs yet: this reads the non-financial model's lines. The lender template's "

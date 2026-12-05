@@ -183,7 +183,7 @@ app = FastAPI(title="Stock Model Builder demo", docs_url=None, redoc_url=None, o
 app.add_exception_handler(RequestValidationError, server._invalid)
 app.add_middleware(BodyLimit)
 app.add_middleware(CORSMiddleware, allow_origins=_origins(), allow_methods=["GET", "POST"],
-                   allow_headers=["Content-Type"], expose_headers=["Content-Disposition"], allow_credentials=False)
+                   allow_headers=["Content-Type"], expose_headers=["Content-Disposition", "X-File-Size"], allow_credentials=False)
 
 
 @app.middleware("http")
@@ -654,6 +654,17 @@ def company_ratings_pdf(req: server.LetterLink, request: Request):
     if not pdf_ai.allow("ratings-pdf:" + _client(request), limit=int(os.environ.get("RATINGS_PDF_LIMIT", "20"))):
         raise HTTPException(429, "Too many rating letters opened from this connection. Wait a few minutes and try again.")
     return server.company_ratings_pdf(req)
+
+@app.post("/api/report/part")
+def report_part(req: server.ReportPart, request: Request):
+    """A part of an annual report, call transcript or presentation the exchange lists, for the visitor's browser to
+    put together and read as its own upload: fetched from the exchange's archive when asked, never kept."""
+    if not server.doc_link(req.url):
+        return server.report_part(req)  # refused (422) before it counts against the limit
+    # ponytail: counted per part (4 MB), so a 60 MB report uses 15; 60 parts is a few reports in 10 minutes
+    if not pdf_ai.allow("report-part:" + _client(request), limit=int(os.environ.get("REPORT_PART_LIMIT", "60"))):
+        raise HTTPException(429, "Too many documents fetched from this connection. Wait a few minutes and try again.")
+    return server.report_part(req)
 
 @app.post("/api/company/ratings/read")
 def company_ratings_read(req: server.RatingsPagesRequest, request: Request):

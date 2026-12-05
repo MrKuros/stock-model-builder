@@ -147,22 +147,25 @@ class Client:
             raise Offline(f"{self.name} sent a page instead of data (it may be blocking automated requests). "
                           "Try again in a minute.") from None
 
-    def fetch(self, url, limit, form=None):
+    def fetch(self, url, limit, form=None, headers=None, meta=None):
+        """The site's answer, not cached. headers: added to the request (a Range for one part of a file); meta, a dict,
+        gets the answer's final url and Content-Range."""
         host = urllib.parse.urlsplit(url).hostname
+        kind = self.api | (headers or {})
         if not self.warm:
             with self.locks.get(self._home_host(), threading.RLock()):
                 if not self.warm:
                     self._cookies()
         with self.locks[host]:  # one request at a time per host, at least `gap` apart
             try:
-                return self._raw(url, limit, self.api, form)
+                return self._raw(url, limit, kind, form, meta)
             except urllib.error.HTTPError as e:
                 if e.code not in (401, 403) or not self.home:
                     raise (NotFound if e.code == 404 else Offline)(self._why(e)) from None
                 with self.locks.get(self._home_host(), threading.RLock()):
                     self._cookies()  # an expired cookie: a fresh one, then once more
                 try:
-                    return self._raw(url, limit, self.api, form)
+                    return self._raw(url, limit, kind, form, meta)
                 except (OSError, http.client.HTTPException) as e2:
                     raise Offline(self._why(e2)) from None
             except (OSError, http.client.HTTPException) as e:  # URLError, timeouts, resets, a cut-off chunked body
@@ -193,7 +196,7 @@ class Client:
             return f"{self.name} cut the download short. Try again."
         return f"Couldn’t reach {self.name}. Check the internet connection."
 
-    def _raw(self, url, limit, kind, form=None):
+    def _raw(self, url, limit, kind, form=None, meta=None):
         host = urllib.parse.urlsplit(url).hostname
         wait = self.last.get(host, 0.0) + self.gap - time.monotonic()
         if wait > 0:
@@ -203,6 +206,8 @@ class Client:
             with self.opener.open(urllib.request.Request(url, body, HEADERS | kind), timeout=TIMEOUT) as r:
                 if not allowed(r.geturl(), self.hosts):
                     raise Offline(f"{self.name} sent the request elsewhere; not followed.")
+                if meta is not None:
+                    meta.update(url=r.geturl(), range=r.headers.get("Content-Range"))
                 data = r.read(limit + 1)
                 enc = (r.headers.get("Content-Encoding") or "").lower()
                 n = r.headers.get("Content-Length") or ""
