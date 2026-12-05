@@ -48,12 +48,18 @@ export function forecastOf(t: Tracking | null | undefined, key: string): Record<
 }
 
 export const Q_WORD: Record<QStatus, string> = { ahead: 'Ahead of run-rate', in_line: 'In line with run-rate', behind: 'Behind run-rate' }
-const gapOf = (key: string, g: number | null) => signed(g, key === 'ebitda_margin' ? 'bps' : 'pct')
+// a margin or ratio is a share already: its gap is in basis points; an amount's in percent of the run-rate
+const RATIO = new Set(['ebitda_margin', 'nim', 'credit_cost', 'cost_income', 'gnpa_pct'])
+const gapOf = (key: string, g: number | null) => signed(g, RATIO.has(key) ? 'bps' : 'pct')
+const TERM: Record<string, ReactNode> = { ebitda_margin: <T k="ebitda_margin" />, pat: <T k="pat" />, nii: <T k="nii" />, ppop: <T k="ppop" />,
+  nim: <T k="nim" />, credit_cost: <T k="credit_cost" />, cost_income: <T k="cost_income" />, gnpa_pct: <T k="gnpa">GNPA %</T> }
 
 /** "H1 FY27 behind FY27E run-rate: revenue −2.1%, PAT −8.0%", for the answer line, Summary and the coverage list. */
-export function quarterWords(q: Pick<QuarterTrack, 'quarter' | 'period' | 'year' | 'status'> & { rev: number | null; pat: number | null; lines?: QuarterLine[] }): string {
-  const part = (label: string, g: number | null) => g == null ? null : `${label} ${signed(g, 'pct')}`
-  const bits = [part('revenue', q.rev), part('PAT', q.pat)].filter(Boolean)
+export function quarterWords(q: Pick<QuarterTrack, 'quarter' | 'period' | 'year' | 'status'> & { rev?: number | null; pat?: number | null; nii?: number | null; lines?: QuarterLine[] }): string {
+  const part = (label: string, g: number | null | undefined) => g == null ? null : `${label} ${signed(g, 'pct')}`
+  // a lender's overall status reads NII and PAT (lender.quarter_track)
+  const nii = q.nii ?? q.lines?.find(l => l.key === 'nii')?.gap
+  const bits = [nii != null ? part('NII', nii) : part('revenue', q.rev), part('PAT', q.pat)].filter(Boolean)
   // the overall status reads revenue and PAT (model.quarter_track); a margin outside tolerance is said too
   const m = q.lines?.find(l => l.key === 'ebitda_margin')
   const margin = m && m.gap != null && m.status && m.status !== 'in_line' ? `; EBITDA margin ${gapOf('ebitda_margin', m.gap)} ${m.status === 'behind' ? 'behind' : 'ahead'}` : ''
@@ -66,6 +72,7 @@ export function quarterWords(q: Pick<QuarterTrack, 'quarter' | 'period' | 'year'
 export function QuarterCard({ q }: { q: QuarterTrack }) {
   const href = useHref()
   const fyq = fy(q.year)
+  const lender = q.lines.some(l => l.key === 'nii')
   return (
     <section className="provenance trk" id="quarter" aria-labelledby="q-h" tabIndex={-1}>
       <h2 id="q-h">{q.period} {fyq} vs {fyq}E run-rate <span className="cnt">{q.quarters} quarter{q.quarters > 1 ? 's' : ''} to {qfy(q.through)}</span></h2>
@@ -76,11 +83,11 @@ export function QuarterCard({ q }: { q: QuarterTrack }) {
           <thead><tr><th scope="col">Rs cr</th><th scope="col" className="r">{q.period} actual</th><th scope="col" className="r">Run-rate</th>
             <th scope="col" className="r">Variance</th><th scope="col" className="r"><T k="yoy" /> vs {fyq}E</th><th scope="col">Status</th></tr></thead>
           <tbody>{q.lines.map(l => {
-            const pct = l.key === 'ebitda_margin'
+            const pct = RATIO.has(l.key)
             return <tr key={l.key} className={l.status === 'behind' ? 'miss' : undefined}>
-              <th scope="row">{l.key === 'ebitda_margin' ? <T k="ebitda_margin" /> : l.key === 'pat' ? <T k="pat" /> : l.label}</th>
+              <th scope="row">{TERM[l.key] ?? l.label}{lender && pct && <span className="muted small"> latest quarter</span>}</th>
               <td className="r num">{pct ? fmt(l.ytd, 'pct') : money(l.ytd)}</td>
-              <td className="r num ours">{pct ? `${fmt(l.need, 'pct')} (${fyq}E)` : money(l.need)}</td>
+              <td className="r num ours">{pct ? `${fmt(l.need, 'pct')} (${l.vs ? `${fy(l.vs)} end` : `${fyq}E`})` : money(l.need)}</td>
               <td className="r num">{gapOf(l.key, l.gap)}</td>
               <td className="r num">{l.yoy == null ? '–' : `${fmt(l.yoy, 'pct')} vs ${fmt(l.fy_growth, 'pct')}`}</td>
               <td>{l.status ? (l.status === 'behind' ? <b>Behind</b> : l.status === 'ahead' ? 'Ahead' : 'In line') : '–'}</td>
@@ -88,8 +95,14 @@ export function QuarterCard({ q }: { q: QuarterTrack }) {
           })}</tbody>
         </table>
       </TableWrap>
-      <p className="small-note">In line: revenue within 2%, PAT within 5%, EBITDA margin within 100 bps of the run-rate. Quarterly PAT is
-        the owners’ share as filed. Assumptions unchanged; to revise, open <a href={href('forecast', 'growth')}>Forecast</a>.</p>
+      {lender
+        ? <p className="small-note">In line: NII within 2%, PPOP and PAT within 5%, provisions within 10% of the run-rate; NIM within 15 bps,
+            credit cost within 25 bps and cost-to-income within 200 bps of {fyq}E, each the latest quarter’s, annualised. GNPA % is set
+            against the last year end (the model doesn’t forecast it), within 25 bps. Where higher is worse (provisions, credit cost,
+            cost-to-income, GNPA), above the forecast reads Behind. The overall reading follows NII and PAT. Assumptions unchanged; to
+            revise, open <a href={href('forecast', 'growth')}>Forecast</a>.</p>
+        : <p className="small-note">In line: revenue within 2%, PAT within 5%, EBITDA margin within 100 bps of the run-rate. Quarterly PAT is
+            the owners’ share as filed. Assumptions unchanged; to revise, open <a href={href('forecast', 'growth')}>Forecast</a>.</p>}
     </section>
   )
 }

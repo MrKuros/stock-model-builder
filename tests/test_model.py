@@ -4293,6 +4293,32 @@ def lender_check(tmp, excel):
             for k, x in enumerate(row):
                 got = vs.cell(top + 1 + a, 2 + k).value
                 assert (x is None and got in (None, "")) or abs(got - x) < 1e-6 * max(1, abs(x)), (s, a, k, got, x)
+    # the Quarters sheet: Q1-Q3 of the last year (Q2 with a balance sheet, so its average is the half year's), live
+    # NII, PPOP, NIM, credit cost and cost-to-income equal lender.quarter_ratios; no quarters, no sheet
+    half = {**bank_quarter(rows[-1]), **{k: rows[-1][k] * 0.97 for k in ("advances", "deposits", "total_assets")}}
+    qs = [model.parse_xbrl(bank_xml(half if d.month == 9 else bank_quarter(rows[-1]), d, True, datetime(d.year, d.month - 2, 1)))
+          for d in BANK_QUARTERS]
+    cq = {**co, "quarters": lender.filing_quarters(qs)}
+    (tmp / "bank-q").mkdir()
+    (tmp / "bank-q" / "model.xlsx").write_bytes(lender.to_excel(cq, sc, 5))
+    _same_lender_quarters(recalc(tmp / "bank-q" / "model.xlsx", tmp / "bank-q" / "calc").parent["Quarters"], cq)
+    assert "Quarters" not in openpyxl.load_workbook(io.BytesIO(lender.to_excel({**co, "quarters": None}, sc, 5))).sheetnames
+
+
+def _same_lender_quarters(qs, co):
+    """A lender's recalculated Quarters sheet: the filed lines, their formulas and the annualised ratios equal Python."""
+    lender = model_lender()
+    at = {c.value: c.row for c in qs["A"] if isinstance(c.value, str)}
+    q, r = co["quarters"], lender.quarter_ratios(co)
+    want = {**q["rows"], **r, "avg_assets": lender.q_averages(co, "total_assets"), "avg_advances": lender.q_averages(co, "advances")}
+    assert r["nim"][-1] is not None and r["credit_cost"][-1] is not None, r
+    for label, key, _ in [*lender.Q_LAYOUT, *lender.Q_EXTRA]:
+        for j, v in enumerate(want[key] if key else []):
+            got = qs.cell(at[label], 2 + j).value
+            if v is None:
+                assert got in (None, ""), (key, j, got)
+            else:
+                assert isinstance(got, (int, float)) and abs(got - v) < 1e-6 * max(1, abs(v)), (key, j, got, v)
 
 
 def lender_api_check(server):

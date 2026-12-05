@@ -2402,7 +2402,7 @@ def project(req: ModelRequest):
                                                               v["price"] * v["shares"] if v["price"] and v["shares"] else None, v["wacc"]),
             "tracking": tracking(req, co, v),
             "analyst": req.analyst_case(co, sc),
-            "quarter": None if req.lender else model.quarter_track(co, out["base"])}
+            "quarter": (lender if req.lender else model).quarter_track(co, out["base"])}
 
 
 class MergerTargetRequest(BaseModel):
@@ -4352,7 +4352,7 @@ def list_models(root=None):
             cover = _coverage(projs, co, ex, doc.valuation.model_dump())
             rec = doc.track[-1] if doc.track else {}
             q = co.get("quarters") or {}
-            qt = None if doc.lender else model.quarter_track(co, projs["base"])
+            qt = eng.quarter_track(co, projs["base"])
             qa = (doc.company.source or {}).get("quarter_added") or {}
         except Exception:  # noqa: BLE001
             continue  # ponytail: skip any unreadable file, never fail the whole list

@@ -415,7 +415,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
       const qt = proj?.quarter
       const qline = qt && quarterWords({ ...qt, rev: qt.lines.find(l => l.key === 'revenue')?.gap ?? null, pat: qt.lines.find(l => l.key === 'pat')?.gap ?? null, lines: qt.lines })
       page = <div className="trk-page">
-        <PageHead page="tracking" purpose={`Reported results vs this model’s forecast: ${lender ? 'the latest quarter on the lender lines, then the year' : 'quarters against the current year’s run-rate,'} variance by line and driver${scored ? ', forecast hit rate, and the effect on fair value' : ''}.`}
+        <PageHead page="tracking" purpose={`Reported results vs this model’s forecast: ${lender ? 'quarters against the current year’s run-rate on the lender lines (NII, provisions, NIM, asset quality),' : 'quarters against the current year’s run-rate,'} variance by line and driver${scored ? ', forecast hit rate, and the effect on fair value' : ''}.`}
           answer={scored ? <><Changed doc={doc} setDoc={setDoc} projection={proj} answerOnly />{qline ? ` ${qline}.` : ''}</>
             : qline ? <>{qline}.</>
             : <>No new results since the model was built{since ? ` (${when(since).replace(/ \d{4}$/, '')})` : ''}. Latest filed: {lastQ ? qfy(lastQ) : fy(histYears[nHist - 1])}.</>} />

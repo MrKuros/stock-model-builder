@@ -2606,18 +2606,10 @@ def quarter_track(co, proj):
     FY E x quarters / 4 ("straight"). EBITDA margin is YTD against FY E, in pp. status: ahead / in_line / behind
     (overall: behind when revenue or PAT is behind, ahead when one is ahead and none behind).
     ponytail: one basis for the year (no restated quarters), and quarterly PAT is the filing's owners' share"""
-    q, hist = co.get("quarters") or {}, co["hist"]
-    ds = [_iso(d) if isinstance(d, str) else d for d in q.get("dates") or []]
-    if not proj or not ds:
+    hist = co["hist"]
+    if not proj or (y := year_quarters(co)) is None:
         return None
-    end, nxt = co["dates"][-1], projected_dates(co, 1)[0]
-    cur = [i for i, d in enumerate(ds) if end < d <= nxt]
-    if not cur:
-        return None
-    at = {(d.year, d.month): i for i, d in enumerate(ds)}
-    ly = [at.get((ds[i].year - 1, ds[i].month)) for i in cur]
-    rows = q.get("rows") or {}
-    total = lambda k, ix: None if any(i is None for i in ix) or any(rows.get(k, [None] * len(ds))[i] is None for i in ix)         else sum(rows[k][i] for i in ix)  # noqa: E731
+    ds, cur, ly, end, nxt, total = y
     k, f = len(cur), proj[0]
     fy_e = {"revenue": f["revenue"], "op_profit": f["ebitda"], "pat": f["pat"]}
     lines, basis = [], "seasonal"
@@ -2629,8 +2621,7 @@ def quarter_track(co, proj):
             fm = f["ebitda"] / f["revenue"] if f["revenue"] else None
             gap = None if m is None or fm is None else m - fm
             lines.append({"key": key, "label": label, "ytd": m, "need": fm, "fy": fm, "gap": gap, "yoy": None,
-                          "fy_growth": None, "status": None if gap is None else
-                          "in_line" if abs(gap) <= tol + 1e-12 else "ahead" if gap > 0 else "behind"})
+                          "fy_growth": None, "status": q_status(gap, tol)})
             continue
         fy_key = "revenue" if key == "revenue" else "pat"
         last_fy = hist[-1][fy_key]
@@ -2642,10 +2633,37 @@ def quarter_track(co, proj):
         lines.append({"key": key, "label": label, "ytd": ytd, "need": need, "fy": need / share if share else None,
                       "gap": gap, "yoy": ytd / prev - 1 if ytd is not None and prev and prev > 0 else None,
                       "fy_growth": f[fy_key] / last_fy - 1 if last_fy > 0 else None,
-                      "status": None if gap is None else "in_line" if abs(gap) <= tol + 1e-12 else "ahead" if gap > 0 else "behind"})
+                      "status": q_status(gap, tol)})
     st = {x["key"]: x["status"] for x in lines}
-    main = [st["revenue"], st["pat"]]
-    d = ds[cur[-1]]
+    return track_head(ds, cur, end, nxt, basis, lines, [st["revenue"], st["pat"]])
+
+
+def year_quarters(co):
+    """The quarters filed in the first forecast year: (quarter dates, their indices, the same quarters a year earlier
+    (None where not kept), the last year end, the forecast year end, total(key, indices) -> sum or None), or None."""
+    q = co.get("quarters") or {}
+    ds = [_iso(d) if isinstance(d, str) else d for d in q.get("dates") or []]
+    end, nxt = co["dates"][-1], projected_dates(co, 1)[0]
+    cur = [i for i, d in enumerate(ds) if end < d <= nxt]
+    if not cur:
+        return None
+    at = {(d.year, d.month): i for i, d in enumerate(ds)}
+    ly = [at.get((ds[i].year - 1, ds[i].month)) for i in cur]
+    rows = q.get("rows") or {}
+    total = lambda k, ix: None if any(i is None for i in ix) or any(rows.get(k, [None] * len(ds))[i] is None for i in ix) \
+        else sum(rows[k][i] for i in ix)  # noqa: E731
+    return ds, cur, ly, end, nxt, total
+
+
+def q_status(gap, tol, sign=1):
+    """in_line within tol, else ahead / behind; sign -1 where higher is worse (a lender's provisions, credit cost)."""
+    return None if gap is None else "in_line" if abs(gap) <= tol + 1e-12 else "ahead" if gap * sign > 0 else "behind"
+
+
+def track_head(ds, cur, end, nxt, basis, lines, main):
+    """quarter_track's answer: the period and the overall status from the main lines (behind when one is behind, ahead
+    when one is ahead and none behind)."""
+    d, k = ds[cur[-1]], len(cur)
     return {"year": fy(nxt), "through": d.date().isoformat(), "quarter": f"Q{min(4, max(1, round((d - end).days / 91.3)))} {fy(nxt)}",
             "period": Q_PERIOD.get(k, f"{k}Q"), "quarters": k, "basis": basis, "lines": lines,
             "status": None if all(x is None for x in main) else "behind" if "behind" in main

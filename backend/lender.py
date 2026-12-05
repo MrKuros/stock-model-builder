@@ -186,17 +186,66 @@ def quarter_ratios(co):
     if not q or not q.get("dates"):
         return None
     rows = q["rows"]
-    bal = {k: _balances(co, k) for k in ("total_assets", "advances")}
-
-    def ann(key, b):
-        out = []
-        for d, v in zip(q["dates"], rows.get(key) or []):
-            pts = [x for e, x in bal[b] if e <= d][-2:]
-            out.append(_div(4 * v, sum(pts) / 2) if v is not None and len(pts) == 2 else None)
-        return out
+    ann = lambda key, b: [_div(4 * v, a) if None not in (v, a) else None  # noqa: E731
+                          for v, a in zip(rows.get(key) or [], q_averages(co, b))]
     return {"nim": ann("nii", "total_assets"), "credit_cost": ann("provisions", "advances"),
             "cost_income": [_div(o, t) if None not in (o, t) else None
                             for o, t in zip(rows.get("opex") or [], rows.get("total_income") or [])]}
+
+
+def q_averages(co, key):
+    """Per quarter: the average of the latest balance sheet on or before its end and the one before it, or None."""
+    bal = _balances(co, key)
+    out = []
+    for d in co["quarters"]["dates"]:
+        pts = [x for e, x in bal if e <= d][-2:]
+        out.append(sum(pts) / 2 if len(pts) == 2 else None)
+    return out
+
+
+# quarterly tracking (model.quarter_track for a lender): (key, label, tolerance, sign). Flows are the year so far as a
+# share of the FY E figure: NII 2% as revenue, PPOP and PAT 5% as PAT, provisions 10% (lumpy quarter to quarter).
+# Ratios are the latest quarter's (quarter_ratios, annualised) against FY E, with TRACK's tolerances; GNPA against the
+# last year end (the model doesn't forecast it), 25 bps (GNPA_UP's low tier). sign -1: higher is worse.
+Q_FLOWS = (("nii", "NII", 0.02, 1), ("ppop", "PPOP", 0.05, 1), ("provisions", "Provisions", 0.10, -1),
+           ("pat", "PAT", 0.05, 1))
+Q_RATIOS = (("nim", "NIM", 0.0015, 1), ("credit_cost", "Credit cost", 0.0025, -1),
+            ("cost_income", "Cost-to-income", 0.02, -1), ("gnpa_pct", "GNPA %", 0.0025, -1))
+
+
+def quarter_track(co, proj):
+    """The quarters filed in the first forecast year against the base case for that year, in model.quarter_track's
+    shape: flows (NII, PPOP, provisions, PAT) summed and set against FY E x the share of last year the same quarters
+    made (seasonal) or quarters / 4 (straight); ratios (NIM, credit cost, cost-to-income) the latest quarter's against
+    FY E; GNPA % the latest quarter end's against the last year end. Each line's status reads ahead when it is better
+    for profit (provisions under, NIM over). Overall: from NII and PAT. None before a quarter of the year is filed."""
+    hist = co["hist"]
+    if not proj or (y := model.year_quarters(co)) is None:
+        return None
+    ds, cur, ly, end, nxt, total = y
+    f, k, last, lines, basis = proj[0], len(cur), hist[-1], [], "seasonal"
+    for key, label, tol, sign in Q_FLOWS:
+        ytd, prev, last_fy = total(key, cur), total(key, ly), last.get(key)
+        seasonal = prev is not None and prev > 0 and last_fy is not None and last_fy > 0
+        basis = basis if seasonal else "straight"
+        share = prev / last_fy if seasonal else k / 4
+        need = f[key] * share
+        gap = ytd / need - 1 if ytd is not None and need > 0 else None
+        lines.append({"key": key, "label": label, "ytd": ytd, "need": need, "fy": f[key], "gap": gap,
+                      "yoy": ytd / prev - 1 if ytd is not None and prev and prev > 0 else None,
+                      "fy_growth": f[key] / last_fy - 1 if last_fy and last_fy > 0 else None,
+                      "status": model.q_status(gap, tol, sign)})
+    r, rows, i = quarter_ratios(co) or {}, (co.get("quarters") or {}).get("rows") or {}, cur[-1]
+    for key, label, tol, sign in Q_RATIOS:
+        gnpa = key == "gnpa_pct"
+        now = (rows.get(key) or [None] * len(ds))[i] if gnpa else (r.get(key) or [None] * len(ds))[i]
+        want = last.get(key) if gnpa else f[key]
+        gap = None if now is None or want is None else now - want
+        lines.append({"key": key, "label": label, "ytd": now, "need": want, "fy": want, "gap": gap, "yoy": None,
+                      "fy_growth": None, "status": model.q_status(gap, tol, sign),
+                      **({"vs": labels(co["dates"])[-1]} if gnpa else {})})
+    st = {x["key"]: x["status"] for x in lines}
+    return model.track_head(ds, cur, end, nxt, basis, lines, [st["nii"], st["pat"]])
 
 
 def export_row(h):
@@ -971,12 +1020,64 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
     cell = lambda k, j: f"Model!{get_column_letter(2 + j)}{rows[k]}"  # noqa: E731
     vref = _valuation_sheet(wb, co, n, v, cell, headers[nh:], formats, head_fill)
     model._intrinsic_sheet(wb, n, nh, headers[nh:], cell, vref, lambda j: cell("equity", j), formats, head_fill)
+    if (co.get("quarters") or {}).get("dates"):
+        _quarters_sheet(wb, co, formats, head_fill)
     if peers:
         model._peers_sheet(wb, peers, at or model.datetime.now(), formats, PEERS)
     buf = io.BytesIO()
     model.polish(wb)
     wb.save(buf)
     return buf.getvalue()
+
+
+Q_FORMULA = {"nii": "={int_earned}-{int_expended}", "total_income": "={nii}+{other_income}", "ppop": "={total_income}-{opex}",
+             # quarter_ratios: annualised on the average of the last two balance sheets (rows below, as values)
+             "nim": '=IF(AND(ISNUMBER({nii}),N({avg_assets})>0),4*{nii}/{avg_assets},"")',
+             "credit_cost": '=IF(AND(ISNUMBER({provisions}),N({avg_advances})>0),4*{provisions}/{avg_advances},"")',
+             "cost_income": '=IF(AND(ISNUMBER({opex}),N({total_income})<>0),{opex}/{total_income},"")'}
+Q_EXTRA = [("RATIOS (annualised)", None, "head"),
+           ("Average total assets (last two balance sheets)", "avg_assets", "num"),
+           ("Average advances (last two balance sheets)", "avg_advances", "num"),
+           ("NIM (NII x 4 / average total assets)", "nim", "pct"),
+           ("Credit cost (provisions x 4 / average advances)", "credit_cost", "pct"),
+           ("Cost-to-income (opex / net total income)", "cost_income", "pct")]
+
+
+def _quarters_sheet(wb, co, formats, head_fill):
+    """'Quarters' sheet: a lender's quarters as filed (Q_LAYOUT; ink), NII, net total income and PPOP as formulas of
+    the filed lines, and quarter_ratios' NIM, credit cost and cost-to-income as formulas on the averages they use."""
+    q = co["quarters"]
+    qs = wb.create_sheet("Quarters")
+    qs["A1"] = ("Quarterly results as filed, Rs crore (the quarter's own figures; a fourth quarter is the year less its first "
+                "three). Balances, asset quality and capital at the quarter end; blank where not filed (an NBFC files no "
+                "GNPA or capital ratio in its quarterly results).")
+    qs["A1"].font = Font(italic=True, color="808080")
+    top, nq = model.Q_TOP, len(q["dates"])
+    qs.cell(top, 1, "Rs crore").font = Font(bold=True)
+    for j, d in enumerate(q["dates"]):
+        qs.cell(top, 2 + j, f"{d:%b %Y}").font = Font(bold=True)
+    layout = [*Q_LAYOUT, ("", None, None), *Q_EXTRA]
+    rows = {key: top + 1 + i for i, (_, key, _) in enumerate(layout) if key}
+    vals = {**q["rows"], "avg_assets": q_averages(co, "total_assets"), "avg_advances": q_averages(co, "advances")}
+    for i, (label, key, kind) in enumerate(layout):
+        r = top + 1 + i
+        qs.cell(r, 1, label).font = Font(bold=kind == "head" or key in ("ppop", "pat"))
+        if kind == "head":
+            for j in range(nq + 1):
+                qs.cell(r, 1 + j).fill = head_fill
+        if not key:
+            continue
+        for j in range(nq):
+            x = get_column_letter(2 + j)
+            c = qs.cell(r, 2 + j)
+            f = Q_FORMULA.get(key)
+            c.value = f.format(**{k: f"{x}{n}" for k, n in rows.items()}) if f else (vals.get(key) or [None] * nq)[j]
+            c.number_format = formats[kind]
+            c.font = Font(bold=key in ("ppop", "pat"))
+    qs.column_dimensions["A"].width = 46
+    for j in range(nq):
+        qs.column_dimensions[get_column_letter(2 + j)].width = 12
+    qs.freeze_panes = qs.cell(top + 1, 2)
 
 
 VAL_ROWS = ("rf", "beta", "erp", "ke_build", "ke_override", "ke", "g", "price", "shares", "book", "bvps", "nnpa",

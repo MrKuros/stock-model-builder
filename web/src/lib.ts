@@ -326,7 +326,11 @@ export interface GuidanceCheck { entry: GuidanceEntry | null; checks: Check[]; s
 
 /** model.quarter_track: the quarters filed in the first forecast year against the base case's run-rate for it. */
 export type QStatus = 'ahead' | 'in_line' | 'behind'
-export interface QuarterLine { key: 'revenue' | 'ebitda_margin' | 'pat'; label: string; ytd: number | null; need: number | null; fy: number | null
+/** A lender's lines (lender.quarter_track): nii, ppop, provisions, pat; ratios nim, credit_cost, cost_income, gnpa_pct
+ * (the latest quarter's; vs: the year end GNPA is set against, as the model doesn't forecast it). */
+export type LenderQKey = 'nii' | 'ppop' | 'provisions' | 'nim' | 'credit_cost' | 'cost_income' | 'gnpa_pct'
+export interface QuarterLine { key: 'revenue' | 'ebitda_margin' | 'pat' | LenderQKey; label: string; ytd: number | null; need: number | null; fy: number | null
+  vs?: string
   gap: number | null; yoy: number | null; fy_growth: number | null; status: QStatus | null }
 export interface QuarterTrack { year: string; through: string; quarter: string; period: string; quarters: number
   basis: 'seasonal' | 'straight'; lines: QuarterLine[]; status: QStatus | null }
@@ -413,7 +417,7 @@ export interface ModelSummary {
   // 5.4: price is today's NSE price from the cache when there is one (values recomputed at it), price_saved the model's own
   price_saved?: number | null; price_at?: string | null; price_live?: boolean; results_to?: string
   // quarters filed this year against the base case's run-rate: gaps by line (revenue, PAT a share; margin in pp)
-  quarter?: (Pick<QuarterTrack, 'year' | 'quarter' | 'period' | 'status'> & Record<QuarterLine['key'], number | null>) | null
+  quarter?: (Pick<QuarterTrack, 'year' | 'quarter' | 'period' | 'status'> & Partial<Record<QuarterLine['key'], number | null>>) | null
   implied_kind?: 'roe' // a lender: implied is the market-implied steady-state RoE, growth the base case's RoE
   sector?: string | null // NSE's sector, from the last cached quote (6.3)
   industry?: string | null // NSE's industry when it was added by ticker (company.source.industry)

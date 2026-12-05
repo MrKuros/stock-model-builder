@@ -9,6 +9,7 @@ and Dec 2025 standalone and Dec 2025 consolidated; ICICI Bank Sep and Dec 2025; 
 Kotak Mahindra Bank Jun 2026), each holding the quarter and the year to date.
 Run: uv run python -m tests.test_results_feed"""
 import re
+import shutil
 import tempfile
 import unittest
 import urllib.request
@@ -19,7 +20,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend import feeds, lender, model, server, sources
-from tests.test_model import BANK_DATES, bank_company, bank_rows, bank_xml, filing_facts, filing_xml, _year_start
+from tests.test_model import BANK_DATES, BANK_QUARTERS, bank_company, bank_quarter, bank_rows, bank_xml, filing_facts, filing_xml, _year_start
 
 F = Path(__file__).parent / "fixtures"
 FEED = (F / "feeds" / "nse_topic_Integrated_Filing_Financials.xml").read_bytes()
@@ -321,6 +322,66 @@ class LenderQuarters(unittest.TestCase):
         self.assertAlmostEqual(r["cost_income"][0], rows["opex"][0] / rows["total_income"][0], 12)
         self.assertIsNone(lender.quarter_ratios({**co, "dates": [], "hist": [], "quarters": {**co["quarters"]}})["nim"][0],
                           "one balance sheet is no average")
+
+    @unittest.skipUnless(shutil.which("soffice"), "needs LibreOffice")
+    def test_excel_quarters_sheet(self):
+        """The workbook's Quarters sheet on real filings: HDFC Bank's FY2026 quarters (Q4 from the year) and Bajaj
+        Finance's (no asset quality filed: blank), recalculated by LibreOffice, equal Python."""
+        from tests.test_model import _same_lender_quarters, recalc  # noqa: PLC0415
+        base = server.Company.model_validate(lender_model()).model_dump()
+        sc = {s: {k: {"start": v, "end": None} for k, v in lender.defaults(base["hist"]).items()} for s in model.SCENARIOS}
+        with tempfile.TemporaryDirectory() as tmp:
+            for bank in ("HDFCBANK", "BAJFINANCE"):
+                with self.subTest(bank):
+                    co = {**base, "quarters": lender.filing_quarters(
+                        [lender_filing(f"{bank}_{n}_standalone") for n in ("Jun2025", "Sep2025", "Dec2025", "FY2026")])}
+                    p = Path(tmp) / bank / "model.xlsx"
+                    p.parent.mkdir()
+                    p.write_bytes(lender.to_excel(co, sc, 3))
+                    _same_lender_quarters(recalc(p, p.parent / "calc").parent["Quarters"], co)
+
+    def test_scored_against_the_forecast(self):
+        """The quarters of FY2026 so far against the base case's FY2026E: flows summed against FY E x quarters / 4 (no
+        FY2025 quarters to make it seasonal), ratios the latest quarter's against FY E, GNPA against FY2025's year end.
+        Higher provisions or credit cost read behind. Through /api/project too."""
+        co = server.Company.model_validate(lender_model()).model_dump()
+        fy26 = bank_rows()[-1]  # each quarter a quarter of the year the synthetic bank goes on to report
+        qs = [model.parse_xbrl(bank_xml(bank_quarter(fy26), d, True, datetime(d.year, d.month - 2, 1))) for d in BANK_QUARTERS]
+        co["quarters"] = lender.filing_quarters(qs)
+        d = lender.defaults(co["hist"])
+        proj = lender.project(co["hist"], d, 3)
+        t = lender.quarter_track(co, proj)
+        self.assertEqual((t["year"], t["quarter"], t["period"], t["quarters"], t["basis"]), ("FY2026", "Q3 FY2026", "9M", 3, "straight"))
+        ln = {x["key"]: x for x in t["lines"]}
+        for k in ("nii", "ppop", "provisions", "pat"):
+            want = 0.75 * proj[0][k]
+            self.assertAlmostEqual(ln[k]["need"], want, 6, k)
+            self.assertAlmostEqual(ln[k]["ytd"], sum(co["quarters"]["rows"][k]), 6, k)
+            self.assertAlmostEqual(ln[k]["gap"], ln[k]["ytd"] / want - 1, 12, k)
+        r = lender.quarter_ratios(co)
+        for k in ("nim", "credit_cost", "cost_income"):
+            self.assertAlmostEqual(ln[k]["ytd"], r[k][-1], 12, k)
+            self.assertAlmostEqual(ln[k]["need"], d[k], 12, k)
+        self.assertEqual((ln["gnpa_pct"]["ytd"], ln["gnpa_pct"]["need"], ln["gnpa_pct"]["vs"]), (0.03, co["hist"][-1]["gnpa_pct"], "FY2025"))
+        # the synthetic bank grows as the defaults say: NII and PAT on track
+        self.assertEqual((ln["nii"]["status"], ln["pat"]["status"], t["status"]), ("in_line", "in_line", "in_line"))
+        # a hot forecast: NII and PAT behind; double provisions in the quarters: provisions and credit cost behind
+        hot = lender.quarter_track(co, lender.project(co["hist"], {**d, "nim": d["nim"] * 1.3}, 3))
+        self.assertEqual(({x["key"]: x for x in hot["lines"]}["nii"]["status"], hot["status"]), ("behind", "behind"))
+        bad = [model.parse_xbrl(bank_xml({**bank_quarter(fy26), "provisions": fy26["provisions"] / 2, "pbt": fy26["pbt"] / 4 - fy26["provisions"] / 4},
+                                         e, True, datetime(e.year, e.month - 2, 1))) for e in BANK_QUARTERS]
+        b = {x["key"]: x for x in lender.quarter_track({**co, "quarters": lender.filing_quarters(bad)}, proj)["lines"]}
+        self.assertEqual((b["provisions"]["status"], b["credit_cost"]["status"]), ("behind", "behind"))
+        self.assertGreater(b["provisions"]["gap"], 0.9)
+        # before a quarter of the year is filed: nothing to score
+        self.assertIsNone(lender.quarter_track({**co, "quarters": None}, proj))
+        # /api/project answers it for a lender as for any company
+        sc = {s: {k: {"start": v, "end": None} for k, v in d.items()} for s in model.SCENARIOS}
+        body = {"company": server.Company.model_validate(co).model_dump(mode="json"), "scenarios": sc, "n": 3}
+        got = TestClient(server.app).post("/api/project", json=body)
+        self.assertEqual(got.status_code, 200, got.text)
+        self.assertEqual(got.json()["quarter"]["lines"][0]["key"], "nii")
+        self.assertEqual(got.json()["quarter"]["status"], "in_line")
 
 
 class Endpoint(unittest.TestCase):
