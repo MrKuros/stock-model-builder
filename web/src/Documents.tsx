@@ -63,7 +63,6 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
   const waiting = (parsed.forensic ?? []).filter(f => f.severity === 'not_checked' && f.needs).length
   const latestAr = annual.some(r => r.year === years[years.length - 1])
   const from = yearSources(company, years)
-  const exch = s?.exchange === 'BSE' ? 'BSE' : 'NSE', firstFiled = years.find(y => /filing/i.test(company.source?.years[y] ?? ''))
   const [gone, setGone] = useState(false)
   const [delErr, setDelErr] = useState<string | null>(null)
   const onNse = (s?.documents ?? []).filter(d => !doc.reports.some(r => r.file === fileName(d.url) || (r.kind === d.kind && d.date?.startsWith(r.year.slice(2)))))
@@ -75,7 +74,6 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
   return (
     <>
       <PageHead page="documents"
-        purpose={<>Filings and documents read for {short}, data lineage for every number, and what each missing document would unlock.</>}
         actions={doc.reports.length > 0 && (ai?.available || ai?.ask) ? <button type="button" className="btn" onClick={openAsk}>Ask the filings</button> : undefined}
         answer={<>Built from {from.map(([l, y], i) => <span key={l}>{i > 0 && (i === from.length - 1 ? ' and ' : ', ')}{l} {y}</span>)}.{' '}
           {doc.reports.length ? `${doc.reports.length} document${doc.reports.length > 1 ? 's' : ''} attached.` : 'No documents attached yet.'}</>} />
@@ -83,12 +81,6 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
       <section className="blk first" id="add" tabIndex={-1} aria-labelledby="docs-h">
         <h2 id="docs-h">Documents</h2>
         <ul className="doc-rows">
-          {from.filter(([l]) => l.startsWith('an Excel')).map(([, y]) => row(<>Excel export, {y}</>, 'Read by rules'))}
-          {from.filter(([l]) => l === 'uploaded financial statements').map(([, y]) => row(<>Uploaded financial statements, {y}</>, 'Read by rules; figures checked by you at import'))}
-          {from.filter(([l]) => l === LOCAL).map(([, y]) => row(<>Older years, {y}</>, <>{firstFiled ? `${exch} filings start ${fy(firstFiled)}; earlier` : 'Earlier'} years
-            from the 10-yr Excel export · read by rules</>))}
-          {s?.exchange === 'SEC' && row(<>SEC 10-K filings, {from.find(f => f[0] === 'SEC 10-K filings')?.[1] ?? 'none'}</>, 'Read by rules; US$ million')}
-          {s?.symbol && row(<>{s.exchange === 'BSE' ? 'BSE' : 'NSE'} annual results filings, {from.find(f => f[0] === `${s.exchange === 'BSE' ? 'BSE' : 'NSE'} filings`)?.[1] ?? 'none'}</>, 'Read by rules')}
           {doc.filings.length > 0 && row(<>Results filings kept with the model ({doc.filings.length})</>, 'Read by rules',
             <a href="#filings" onClick={() => { const d = document.getElementById('filings') as HTMLDetailsElement | null; if (d) d.open = true }}>Review</a>)}
           {[...annual, ...talk].sort((a, b) => b.year.localeCompare(a.year)).map(r => <li key={r.id}>
@@ -101,9 +93,7 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
           {!talk.length && row(<>Call transcripts and presentations</>, HOSTED ? 'Attach for page search and cited management-guidance checks' : 'Missing: lets AI propose forecast drivers from management guidance, with quotes', undefined, true)}
         </ul>
         <ListedDocs docs={onNse} years={years} ai={ai} slug={slug} onReports={onReports} />
-        {ai && (ai.available || ai.ask) && <p className="small doc-ask">{doc.reports.length > 0
-          ? <><button type="button" className="link" onClick={openAsk}>Ask a question about these documents</button>, answered from their pages with citations.</>
-          : 'Attach a document below to ask questions about it in Ask the filings, answered from its pages with citations.'}</p>}
+        {ai && (ai.available || ai.ask) && !doc.reports.length && <p className="small doc-ask">Attach a document below to ask questions about it in Ask the filings, answered from its pages with citations.</p>}
         {(annual.length > 1 || talk.filter(r => r.kind === 'transcript').length > 1) && <p className="small doc-ask">
           <a href={href('what-changed')}>What changed</a>: compare two of these documents of the same kind, such as this year’s and last year’s annual report.</p>}
         <div className="attach">
@@ -145,11 +135,12 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
         {!ai ? <p className="small muted">Checking…</p> : ai.available
           ? <Notice kind="success" title="On">AI can read the documents above, explain red flags, propose drivers and draft the research note. Every
             number it returns is a proposal, rule-checked and used only after your approval. The model never depends on it.</Notice>
-          : HOSTED ? <Notice title={ai.ask ? 'Ask the filings is on; AI reading and drafting aren’t available on this shared site' : 'AI isn’t available on this shared site'}>
-              {ai.ask && 'Ask the filings answers questions from the best-matching pages of your attached documents; rules check every quote and number before an answer is shown. '}
-              Everything else on these pages is computed by rules: valuation, forecast, ratios, forensic checks, statements and the Excel export.
-              Attached PDF text can be searched, and cited management guidance checked against its source. The research note,
-              annual-report reading and driver suggestions need AI drafting, which this site doesn’t offer.</Notice>
+          : HOSTED ? <><Notice title={ai.ask ? 'Ask the filings is on; AI reading and drafting aren’t available on this shared site' : 'AI isn’t available on this shared site'}>
+              Everything else is computed by rules: valuation, forecast, ratios, forensic checks, statements and the Excel export.</Notice>
+              <details className="fold"><summary>What works here without AI</summary><p className="small">
+                {ai.ask && 'Ask the filings answers questions from the best-matching pages of your attached documents; rules check every quote and number before an answer is shown. '}
+                Attached PDF text can be searched, and cited management guidance checked against its source. The research note,
+                annual-report reading and driver suggestions need AI drafting, which this site doesn’t offer.</p></details></>
           : <Notice title="Off">Set <code>LLM_CMD</code> to a command that reads a prompt and prints a reply (the README shows examples), then
               restart the app, to let AI read documents and draft the note. Everything else is computed by rules; the model never depends on AI.</Notice>}
         {HOSTED && <p className="small muted">Clearing this site’s browser data removes its local model library and document text. Other devices and visitors cannot see or recover it; download the model when you want to keep or share your work.</p>}
@@ -278,7 +269,7 @@ function WhereFrom({ parsed, doc, onCompany }: { parsed: Parsed; doc: ModelDoc; 
   return (
     <>
       <ul className="from-list">
-        {yearSources(company, years).map(([l, y]) => <li key={l}><b>{y}</b>: {l}{l === 'NSE filings' || l === 'BSE filings' ? ` (annual results, ${s?.basis ?? 'consolidated'}), read by rules` : l === 'SEC 10-K filings' ? ' (US-GAAP figures in US$ million, consolidated), read by rules' : ', read by rules'}.</li>)}
+        {yearSources(company, years).map(([l, y]) => <li key={l}><b>{y}</b>: {l}{l === 'NSE filings' || l === 'BSE filings' ? ` (annual results, ${s?.basis ?? 'consolidated'}), read by rules` : l === 'SEC 10-K filings' ? ' (US-GAAP figures in US$ million, consolidated), read by rules' : l === 'uploaded financial statements' ? ', read by rules; figures checked by you at import' : ', read by rules'}.</li>)}
         {s?.missing.map(m => <li key={m} className="miss">Not available: {m}.</li>)}
         <li>CMP and share count: {doc.valuation.price != null ? 'entered by you' : s?.symbol ? `NSE, checked ${ago(s.price_at)}` : s?.exchange === 'SEC' ? `CMP from Yahoo Finance, checked ${ago(s.price_at)}; shares from the SEC filings` : s?.exchange !== 'Uploaded statements' ? 'from the Excel export'
           : company.market?.price == null ? 'no CMP yet; enter one on DCF valuation' : 'from the import (typed, or read from the file); not a live quote'}.</li>

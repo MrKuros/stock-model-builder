@@ -80,11 +80,9 @@ export default function AskPage({ parsed, doc, setDoc, slug }: Props) {
   const [open, setOpen] = useState<Cite | null>(null)
   return (
     <>
-      <PageHead label="Data · Ask the filings" title="Ask the filings"
-        purpose={<>Questions answered from this model’s financial statements and the documents attached to it, with page citations. Rules check that
-          every quote is on its page and every number is printed there. Answers never change the model.</>}
-        answer={<>The financial statements{doc.reports.length ? <> and {doc.reports.length} document{doc.reports.length > 1 ? 's' : ''} ({pages.toLocaleString('en-IN')} pages)</> : ''} searchable
-            {ai && !ai.available && !ai.ask ? ' (AI off: keyword search only)' : ''}.{list.length ? ` ${ok} of ${list.length} question${list.length > 1 ? 's' : ''} answered.` : ''}</>} />
+      <PageHead page="ask"
+        answer={<>The financial statements{doc.reports.length ? <> and {doc.reports.length} document{doc.reports.length > 1 ? 's' : ''} ({pages.toLocaleString('en-IN')} pages)</> : ''} searchable.
+          {list.length ? ` ${ok} of ${list.length} question${list.length > 1 ? 's' : ''} answered.` : ''}</>} />
       <section className="blk first" aria-labelledby="ask-h">
         <h2 id="ask-h" className="sr">Ask a question</h2>
         <AskBox parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} answers={answers} onOpen={setOpen} suggest />
@@ -313,7 +311,7 @@ export function AskDock({ parsed, doc, setDoc, slug }: Props) {
           <h2 id={`${id}-h`}>Ask the filings</h2>
           <button type="button" className="tbtn ask-x" onClick={close} aria-label="Close Ask the filings">Close</button>
         </div>
-        <p className="small muted">Answers come only from the financial statements{doc.reports.length ? ` and ${doc.reports.length === 1 ? 'the attached document' : `the ${doc.reports.length} attached documents`}` : ''}, with page citations checked by rules. Answers never change the model.</p>
+        <p className="small muted">From the financial statements{doc.reports.length ? ` and ${doc.reports.length === 1 ? 'the attached document' : `the ${doc.reports.length} attached documents`}` : ''} only, with page citations checked by rules. They never change the model.</p>
         <AskBox parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} answers={answers} onOpen={setCite} suggest />
         {n > 0 && <p className="small"><a href={href('ask', 'asked')} onClick={() => setOpen(false)}>All {n} question{n === 1 ? '' : 's'} asked</a></p>}
         {!doc.reports.length && <details className="fold ask-add"><summary>Add the annual report for policy, segments and guidance</summary>

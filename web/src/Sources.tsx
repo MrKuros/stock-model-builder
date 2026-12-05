@@ -265,19 +265,26 @@ export default function Sources({
 
   const status = <>{error && <p className="error" role="alert">{error}</p>}<p className="src-note" role="status">{note}</p></>
   const mine = proposals.filter(p => (p.kind === 'mapping') === (part === 'filings') && p.kind !== 'assumption') // assumptions: Forecast
+  // waiting ones in view; decided ones (approved notes show above as notes) one click away, still undoable
+  const waiting = mine.filter(p => p.status === 'proposed'), decided = mine.filter(p => p.status !== 'proposed')
+  const item = (p: Proposal) => <ProposalItem key={p.id} p={p} busy={!!busy} onDecide={(x, st) => { decide(x, st); head.current?.focus() }} />
   const props = mine.length > 0 && <>
-    <h3 className="src-sub">{part === 'filings' ? 'Suggested mappings' : 'What was read, for you to approve'}</h3>
-    <ul className="src-list" aria-label="Proposals">{mine.map(p => <ProposalItem key={p.id} p={p} busy={!!busy} onDecide={decide} />)}</ul>
+    {waiting.length > 0 && <><h3 className="src-sub">{part === 'filings' ? 'Suggested mappings' : WAITING}</h3>
+      <ul className="src-list" aria-label="Proposals">{waiting.map(item)}</ul></>}
+    {decided.length > 0 && <details className="fold"><summary>{part === 'filings' ? 'Mappings decided' : 'Decided from the annual reports'} ({decided.length})</summary>
+      <ul className="src-list" aria-label="Decided proposals">{decided.map(item)}</ul></details>}
   </>
   if (part === 'reports') return (
     <div className="sources">
       <h3 ref={head} tabIndex={-1} className="sr">Reading the annual reports</h3>
-      <p className="muted small">Rules pick a few pages per topic (segments, debt maturity, capex, possible bills, dealings with
-        insiders, pledges, the auditor, a business that left, operating numbers); AI reads them and quotes each figure; rules check
-        the quotes and tie the sums to the statements; you approve. An approved capex figure becomes that year’s capex.
-        Transcripts and presentations are read only when the forecast asks AI to suggest inputs.
-        {company.kind === 'lender' && <> For a bank or NBFC, rules alone (no AI) also read GNPA, NNPA, provision coverage and
-          capital adequacy (CRAR) from the RBI disclosures in the notes.</>}</p>
+      <p className="muted small">Rules pick the pages, AI reads them and quotes each figure, rules check the quotes; you approve.</p>
+      <details className="fold"><summary>How this works</summary>
+        <p className="small">Rules pick a few pages per topic (segments, debt maturity, capex, possible bills, dealings with
+          insiders, pledges, the auditor, a business that left, operating numbers); AI reads them and quotes each figure; rules check
+          the quotes and tie the sums to the statements. An approved capex figure becomes that year’s capex.
+          Transcripts and presentations are read only when the forecast asks AI to suggest inputs.
+          {company.kind === 'lender' && <> For a bank or NBFC, rules alone (no AI) also read GNPA, NNPA, provision coverage and
+            capital adequacy (CRAR) from the RBI disclosures in the notes.</>}</p></details>
       {status}
       {reports.filter(r => years.includes(r.year) && isAnnual(r)).sort((a, b) => b.year.localeCompare(a.year)).map(r => (
         <div key={r.id} className="src-item"><h4>{r.year} annual report <span className="muted small">{r.file} · {r.pages} pages</span></h4>
@@ -295,11 +302,10 @@ export default function Sources({
   return (
     <div className="sources">
       <h3 ref={head} tabIndex={-1} className="sr">Filings, line by line</h3>
-      <p className="muted small">
-        Results filings from the exchanges (XBRL: the machine-readable results file on NSE or BSE), read by fixed rules and
-        checked against the reported figures. An annual filing whose revenue matches adds that year’s trade payables, lease
-        liabilities and cash-flow capex to the model; the totals don’t move. Other filings are kept for reference.
-      </p>
+      <p className="muted small">Results filings (XBRL) from NSE or BSE, read by fixed rules and checked against the reported figures.</p>
+      <details className="fold"><summary>How this works</summary>
+        <p className="small">XBRL is the machine-readable results file on NSE or BSE. An annual filing whose revenue matches adds that year’s
+          trade payables, lease liabilities and cash-flow capex to the model; the totals don’t move. Other filings are kept for reference.</p></details>
       <label className={`drop drop-small ${over ? 'is-over' : ''}`} aria-busy={!!busy}
         onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
         onDrop={e => { e.preventDefault(); setOver(false); attach(e.dataTransfer.files[0]) }}>
@@ -378,6 +384,7 @@ export default function Sources({
   )
 }
 
+const WAITING = 'What was read, for you to approve'
 const PROP_STATUS: Record<Proposal['status'], string> = { proposed: 'Waiting for you', approved: 'Approved', rejected: 'Rejected' }
 
 /** One proposal: what was read, where from, the rule checks, and the decision. */
@@ -626,7 +633,7 @@ function ReadAssetQuality({ report, company, filings, onProposals }: {
       onProposals(ps => addProposal(ps, p))
       setMsg(p.status === 'rejected'
         ? { text: `The rules rejected it: ${p.checks.filter(c => c.pass === false).map(c => c.detail).join(' ')}`, bad: true }
-        : { text: `Read ${aqWords(p.value as ArValue)} from PDF page${(p.pages ?? []).length > 1 ? 's' : ''} ${(p.pages ?? []).join(', ')}. Check it under “What was read, for you to approve”; nothing is used until you approve it.` })
+        : { text: `Read ${aqWords(p.value as ArValue)} from PDF page${(p.pages ?? []).length > 1 ? 's' : ''} ${(p.pages ?? []).join(', ')}. Check it under “${WAITING}”; nothing is used until you approve it.` })
     } catch (e) { setMsg({ text: (e as Error).message, bad: true }) } finally { setBusy(false) }
   }
   const id = `aq-${report.id}`
@@ -671,7 +678,7 @@ function ReadNotes({ report, company, filings, ai, onProposals }: {
       } catch (e) { bad.push(`${TOPICS[t]}: ${(e as Error).message}`) }
     }
     setBusy(null)
-    setMsg({ text: [done.length ? `Read ${done.join(', ')}. Check them under “What AI read, for you to approve”; nothing is used until you approve it.` : '',
+    setMsg({ text: [done.length ? `Read ${done.join(', ')}. Check them under “${WAITING}”; nothing is used until you approve it.` : '',
       ...bad].filter(Boolean).join(' '), bad: !done.length })
   }
   const id = `notes-${report.id}`

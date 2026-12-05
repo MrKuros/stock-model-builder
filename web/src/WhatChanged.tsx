@@ -79,14 +79,12 @@ export function WhatChangedPage({ parsed, doc, setDoc }: { parsed: Parsed; doc: 
     : null
 
   return <>
-    <PageHead page="what-changed" loading={!!busy && !data}
-      purpose={<>Two of {parsed.company.name}’s documents side by side: what management says now that it didn’t before, what it stopped saying, and which figures moved.</>}
-      answer={answer} />
+    <PageHead page="what-changed" loading={!!busy && !data} answer={answer} />
 
     {!kinds.length ? <section className="blk first" aria-labelledby={`${id}-add`}>
       <h2 id={`${id}-add`} className="sr">Attach documents</h2>
       <EmptyState title={docs.length ? `${docs.length === 1 ? 'One document is' : 'The documents are'} attached, but no two are of the same kind.` : 'No documents attached yet.'}>
-        Attach this year’s and last year’s annual report, or the last two call transcripts. Rules then list every new, dropped and changed sentence with its pages.
+        Rules then list every new, dropped and changed sentence, with its pages.
       </EmptyState>
       <AttachReport years={parsed.years} ai={ai} onReports={f => setDoc(d => ({ ...d, reports: f(d.reports) }))} />
     </section> : <>
@@ -169,7 +167,7 @@ export function WhatChangedPage({ parsed, doc, setDoc }: { parsed: Parsed; doc: 
       </>}
     </>}
     <PageText cite={open} onClose={() => setOpen(null)} />
-    <Next lead="Attach more documents to compare other years, or ask the filings a question.">
-      <a className="btn" href={href('documents', 'add')}>Attach documents</a> <a className="btn" href={href('ask')}>Ask the filings</a></Next>
+    <Next lead={kinds.length ? <>Ask the filings a question, or <a href={href('documents', 'add')}>attach more documents</a> to compare other years.</> : 'Ask the filings a question meanwhile.'}>
+      <a className="btn" href={href('ask')}>Ask the filings</a></Next>
   </>
 }
