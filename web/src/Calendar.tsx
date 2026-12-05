@@ -39,7 +39,7 @@ export function CalendarPanel({ models }: { models: ModelSummary[] }) {
       <div className="today-head"><h2 id="cal-h">Coming up: ex-dates and board meetings</h2></div>
       <p className="small muted">{c && !c.site_api
         ? 'From BSE’s published feed of corporate actions going ex today. This shared site doesn’t read the exchanges’ calendars ahead; the app on your computer lists the next 60 days.'
-        : `The next ${c?.days ?? 60} days, from NSE’s lists as each company’s Events or Dividends page last read them. The ex-date is the first day a share trades without its dividend: buy before it to get the dividend.`}</p>
+        : `The next ${c?.days ?? 60} days, from NSE’s lists. Buy before the ex-date to get the dividend.`}</p>
       {error && <Notice kind="error">{error}</Notice>}
       {c?.problems.length ? <p className="small muted">Not available just now: {c.problems.join(' ')}</p> : null}
       {c && !c.items.length && <p className="small">Nothing coming up in {c.site_api ? `the next ${c.days} days` : 'today’s feed'} for your companies{c.site_api && c.unread.length ? ' whose lists have been read' : ''}.</p>}

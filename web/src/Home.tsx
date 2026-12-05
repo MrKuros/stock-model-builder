@@ -36,7 +36,7 @@ interface Props {
 
 const SORTS = { cheap: 'Base FV upside', flags: 'Most red flags', changed: 'Recently changed', name: 'A–Z' } as const
 type Sort = keyof typeof SORTS
-type Chip = 'all' | VerdictKind | 'results' | 'draft'
+type Chip = 'all' | VerdictKind | 'results' | 'draft' | 'flags'
 const PREFS = 'financial-model:coverage' // the sort and chip you last chose, this browser only
 function pref<T extends string>(key: 'sort' | 'filter', ok: readonly T[], dflt: T): T {
   try { const v = JSON.parse(localStorage.getItem(PREFS) ?? '{}')[key]; return ok.includes(v) ? v : dflt } catch { return dflt }
@@ -44,16 +44,16 @@ function pref<T extends string>(key: 'sort' | 'filter', ok: readonly T[], dflt: 
 const CHIPS: [Chip, (n: number) => string][] = [
   ['cheap', n => `${n} below bear FV`], ['range', n => `${n} within FV range`],
   ['dear', n => `${n} above bull FV`], ['fix', n => `${n} valuation${n === 1 ? '' : 's'} unavailable`],
-  ['results', n => `${n} new result${n === 1 ? '' : 's'}`], ['draft', n => `${n} not reviewed`],
+  ['results', n => `${n} new result${n === 1 ? '' : 's'}`], ['flags', n => `${n} with red flags`], ['draft', n => `${n} not reviewed`],
 ]
 const kindOf = (m: ModelSummary) => verdict(m.price, m.values).kind
-const matches = (c: Chip, m: ModelSummary) => c === 'all' ? true : c === 'results' ? !!m.new_results?.length : c === 'draft' ? !m.reviewed_at : kindOf(m) === c
+const matches = (c: Chip, m: ModelSummary) => c === 'all' ? true : c === 'results' ? !!m.new_results?.length : c === 'draft' ? !m.reviewed_at : c === 'flags' ? (m.flags ?? 0) > 0 : kindOf(m) === c
 
 /** Coverage: each company with CMP against fair value on one shared scale, the filter chips, prices, Check all,
  * sort; the watchlist below. With no company yet it is the first-run screen. */
 export default function Home({ models, error, build, onAdd, onWatch, watch, setWatch, watchMsg, onDeleted, onChecked, onReload }: Props) {
   const [sort, setSort] = useState<Sort>(() => pref('sort', Object.keys(SORTS) as Sort[], 'cheap'))
-  const [chip, setChip] = useState<Chip>(() => pref('filter', ['all', 'cheap', 'range', 'dear', 'fix', 'none', 'results', 'draft'], 'all'))
+  const [chip, setChip] = useState<Chip>(() => pref('filter', ['all', 'cheap', 'range', 'dear', 'fix', 'none', 'results', 'flags', 'draft'], 'all'))
   useEffect(() => { try { localStorage.setItem(PREFS, JSON.stringify({ sort, filter: chip })) } catch { /* private window */ } }, [sort, chip])
   const [view, setView] = useState<View>(() => readView(location.search)) // tag, list, sector and grouping: in the address
   const [picked, setPicked] = useState<Set<string>>(() => new Set()) // companies picked for a change to all of them
@@ -99,9 +99,6 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
   )
 
   const latest = latestOf(models)
-  const reviewed = latest.filter(m => !!m.reviewed_at).length
-  const newResults = latest.filter(m => !!m.new_results?.length).length
-  const flagged = latest.filter(m => (m.flags ?? 0) > 0).length
   const scope = filterRows(latest, book, view, ix.members) // the tag, list, index, sector or industry chosen; the chips count within it
   const count = (c: Chip) => scope.filter(m => matches(c, m)).length
   const shown = scope.filter(m => matches(chip, m))
@@ -135,21 +132,14 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
     <main id="main" className="page coverage-page" tabIndex={-1}>
       <div className="home-head">
         <div>
-          <p className="label">Library</p>
           <h1 id="page-h" tabIndex={-1} className="h1">Coverage</h1>
-          <p className="purpose">Monitor valuation, implied expectations and reporting changes across your coverage universe.</p>
+          <p className="purpose">Your {latest.length} {latest.length === 1 ? 'company' : 'companies'}: price against fair value, new results and red flags.</p>
+          <Prices models={latest} watch={watch?.watch ?? []} onDone={onReload} />
         </div>
         <a className="primary big" href="/add">Add company</a>
       </div>
 
-      <dl className="coverage-overview" aria-label="Coverage overview">
-        <div><dt>Companies covered</dt><dd className="num">{latest.length}</dd></div>
-        <div><dt>Reviewed models</dt><dd className="num">{reviewed}<span className="small"> / {latest.length}</span></dd></div>
-        <div><dt>New results</dt><dd className="num">{newResults}</dd></div>
-        <div><dt>Companies with flags</dt><dd className="num">{flagged}</dd></div>
-      </dl>
-
-      <div className="chips" role="group" aria-label="Filter">
+      <div className="chips" role="group" aria-label="Show only">
         <button type="button" className="chip-b" aria-pressed={chip === 'all'} onClick={() => setChip('all')}>All {scope.length}</button>
         {CHIPS.map(([c, words]) => {
           const k = count(c)
@@ -159,17 +149,8 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
 
       <section className="cov-box" aria-labelledby="library-head">
         <h2 id="library-head" ref={head} tabIndex={-1} className="sr">Companies, {shown.length} shown</h2>
-        <div className="coverage-section-head"><p><b>Company monitor</b><span className="small">{shown.length} of {latest.length} companies{what ? ` ${what}` : ''}</span></p>
-          <span className="small muted">CMP and fair value · Rs/share</span></div>
-        <div className="cov-tools">
-          <Prices models={latest} watch={watch?.watch ?? []} onDone={onReload} />
-          {latest.some(m => m.symbol) && <CheckAll n={latest.filter(m => m.symbol).length} models={latest} onSaved={onChecked} />}
-          {latest.some(m => m.symbol) && <AutoChecks />}
-          <label className="sort">Sort <select className="sel" value={sort} onChange={e => setSort(e.target.value as Sort)}>
-            {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        </div>
-        <div className="cov-tools cov-org" role="group" aria-label="Filter, group and download">
-          <label>Tag, list or index <select className="sel" value={pickOf(view)} onChange={e => setView(v => ({ ...v, ...pickTo(e.target.value) }))}>
+        <div className="cov-tools cov-org" role="group" aria-label="Filter and sort">
+          <label>Show <select className="sel" value={pickOf(view)} onChange={e => setView(v => ({ ...v, ...pickTo(e.target.value) }))}>
             <option value="">All companies</option><PickOptions b={book} value={pickOf(view)} indices /></select></label>
           {(secs.length > 0 || view.sector || view.industry) && <label>Sector <select className="sel" value={view.industry ? `i:${view.industry}` : view.sector ? `s:${view.sector}` : ''}
             onChange={e => { const x = e.target.value; setView(v => ({ ...v, sector: x.startsWith('s:') ? x.slice(2) : '', industry: x.startsWith('i:') ? x.slice(2) : '' })) }}>
@@ -178,11 +159,18 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
             {view.industry && !secs.some(([, is]) => is.includes(view.industry)) && <option value={`i:${view.industry}`}>{view.industry} (none now)</option>}
             {secs.map(([s, is]) => <optgroup key={s} label={s}>{s !== NO_SECTOR && <option value={`s:${s}`}>All of {s}</option>}
               {is.map(i => <option key={i} value={`i:${i}`}>{i}</option>)}</optgroup>)}</select></label>}
-          <label>Group by <select className="sel" value={view.group} onChange={e => setView(v => ({ ...v, group: e.target.value as View['group'] }))}>
-            <option value="none">None</option><option value="tag">Tag</option><option value="sector">NSE sector</option></select></label>
-          <button type="button" className="link" onClick={() => setPicked(allPicked ? new Set() : new Set([...picked, ...shown.map(m => slugOf(m.id))]))}
-            disabled={!shown.length}>{allPicked ? 'Unpick all' : `Pick all ${shown.length} shown`}</button>
-          <button type="button" className="btn" onClick={download} disabled={!shown.length}>{DL}Download CSV</button>
+          <label>Sort <select className="sel" value={sort} onChange={e => setSort(e.target.value as Sort)}>
+            {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <details className="cov-more">
+            <summary>More</summary>
+            <div className="cov-more-body">
+              <label>Group by <select className="sel" value={view.group} onChange={e => setView(v => ({ ...v, group: e.target.value as View['group'] }))}>
+                <option value="none">None</option><option value="tag">Tag</option><option value="sector">NSE sector</option></select></label>
+              <button type="button" className="btn" onClick={download} disabled={!shown.length}>{DL}Download CSV</button>
+              {latest.some(m => m.symbol) && <AutoChecks />}
+            </div>
+          </details>
+          {latest.some(m => m.symbol) && <CheckAll n={latest.filter(m => m.symbol).length} models={latest} onSaved={onChecked} />}
         </div>
         {book?.damaged && <Notice kind="error">tags.json in the models folder is damaged, so your tags and lists aren’t shown and nothing will be saved over it. Move the file away (or fix it) and reload.</Notice>}
         {ix.note && <p className="small muted" role="status">{ix.note}</p>}
@@ -201,7 +189,10 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
           <AddAlert many={pickedRows.map(targetOf)} label="Add an alert to each" />
           <button type="button" className="link" onClick={() => setPicked(new Set())}>Clear picks</button>
         </div>}
-        <ScaleKey />
+        <div className="cov-count small muted"><span>{shown.length} of {latest.length} companies{what ? ` ${what}` : ''}</span>
+          <button type="button" className="link" onClick={() => setPicked(allPicked ? new Set() : new Set([...picked, ...shown.map(m => slugOf(m.id))]))}
+            disabled={!shown.length}>{allPicked ? 'Unpick all' : `Pick all ${shown.length} shown`}</button>
+          <ScaleKey /></div>
         <div className="cov-head" aria-hidden="true"><span>Company / expectations</span><ScaleHead /><span>Valuation</span><span>Risk / reporting</span></div>
         {shown.length === 0
           ? <p className="pad-s">No company matches. <button type="button" className="link" onClick={() => { setChip('all'); setView(v => ({ ...v, tag: '', list: '', index: '', sector: '', industry: '' })) }}>Show all {latest.length}</button></p>
@@ -243,7 +234,7 @@ function Row({ m, hist, versions, onDelete, tags, onTag, picked, onPick, onTaggi
   const slug = slugOf(m.id)
   const v = m.values
   const g = gap(m.price, v?.base)
-  const state = `${m.symbol || m.ticker || 'Uploaded statements'} · ${m.reviewed_at ? 'Reviewed' : 'Review pending'}`
+  const state = `${m.symbol || m.ticker || 'Uploaded statements'}${m.reviewed_at ? ' · reviewed' : ''}`
   const signs = m.flags ?? 0
   return (
     <li className="cov-row">
@@ -264,15 +255,14 @@ function Row({ m, hist, versions, onDelete, tags, onTag, picked, onPick, onTaggi
               : <a className="btn" href={pathOf(slug, 'valuation', '', null, 'how')}>Details</a>}</div>
         : <div className="c-scale"><Scale price={m.price} bear={v.bear} base={v.base} bull={v.bull} /><Spark pts={hist} /></div>}
       <div className="c-vd">
-        <Verdict price={m.price} values={v} words={false} />
-        {v?.base != null && <span className="c-num">Base FV <b className="num ours">Rs {rs(v.base)}</b> · {m.price != null ? <>CMP <b className="num mkt">Rs {rs(m.price)}</b></>
-          : <a href={pathOf(slug, 'valuation', '', null, 'v-price')}>Enter CMP</a>}{g ? ` · ${g}` : ''}</span>}
+        <span className="c-vd-top"><Verdict price={m.price} values={v} words={false} />{g && <b className="c-gap">{g}</b>}</span>
+        {v?.base != null && <span className="c-num">FV <b className="num ours">Rs {rs(v.base)}</b> · {m.price != null ? <>CMP <b className="num mkt">Rs {rs(m.price)}</b></>
+          : <a href={pathOf(slug, 'valuation', '', null, 'v-price')}>Enter CMP</a>}</span>}
         <PriceNote m={m} />
-        {m.eod?.close != null && <span className="small muted" title="NSE’s official closing price, from its published end-of-day file">NSE close Rs {px(m.eod.close)} on {when(m.eod.date)}</span>}
       </div>
       <div className="c-look">
         <a href={pathOf(slug, 'risks')} className={signs ? 'warn' : undefined}>{m.flags == null ? 'Red flags' : signs ? `${signs} red flag${signs > 1 ? 's' : ''}` : 'No red flags'}</a>
-        {m.results_to && <span>Results to {qfy(m.results_to)}{m.new_results?.length ? <b> · new results</b> : null}</span>}
+        {m.results_to && !m.quarter?.status && <span>Results to {qfy(m.results_to)}</span>}
         {m.quarter?.status && <a href={pathOf(slug, 'tracking', '', null, 'quarter')} className={m.quarter.status === 'behind' ? 'warn' : undefined}
           title={quarterWords({ ...m.quarter, rev: m.quarter.revenue, pat: m.quarter.pat })}>
           {m.quarter.period} {fy(m.quarter.year)}: {Q_WORD[m.quarter.status].toLowerCase()}</a>}
@@ -294,24 +284,23 @@ function subtotal(g: Group): string {
     g.flags ? `${g.flags} red flag${g.flags === 1 ? '' : 's'}${n > 1 ? ` in ${g.flagged}` : ''}` : 'no red flags'].join(' · ')
 }
 
-/** "Implied revenue growth 13.5% vs 5.8% base case." */
+/** "Price implies 13.5% revenue growth; your base case 5.8%." */
 function assumes(m: ModelSummary): ReactNode {
-  const ours = m.growth != null ? <> vs <span className="num">{fmt(m.growth, 'pct')}</span> base case</> : null
+  const ours = m.growth != null ? <>; your base case <span className="num">{fmt(m.growth, 'pct')}</span></> : null
   if (m.price == null) return 'No CMP yet.'
   if (m.implied_kind === 'roe') return m.implied == null ? <>No implied RoE.</>
-    : <>Implied RoE <b className="num">{fmt(m.implied, 'pct')}</b>{ours}.</>
-  if (m.implied == null) return <>Implied growth outside −30% to +80%{ours}.</>
-  return <>Implied revenue growth <b className="num">{fmt(m.implied, 'pct')}</b>{ours}.</>
+    : <>Price implies RoE of <b className="num">{fmt(m.implied, 'pct')}</b>{ours}.</>
+  if (m.implied == null) return <>Price implies growth outside −30% to +80%{ours}.</>
+  return <>Price implies <b className="num">{fmt(m.implied, 'pct')}</b> revenue growth{ours}.</>
 }
 
-/** Where CMP came from when it isn't the one saved in the model. */
+/** Where CMP came from, in one short line: saved or live (and how far it moved since the save), and NSE's official close. */
 function PriceNote({ m }: { m: ModelSummary }) {
   if (!m.symbol && !m.ticker) return null
-  if (!m.price_live) return <span className="small muted">CMP as saved, {ago(m.price_at)}</span>
-  const moved = m.price_saved && m.price != null ? m.price / m.price_saved - 1 : null
-  return moved != null && Math.abs(moved) >= 0.005
-    ? <span className="small muted">Live CMP, {signed(moved, 'pct')} since the model was saved</span>
-    : null
+  const moved = m.price_live && m.price_saved && m.price != null ? m.price / m.price_saved - 1 : null
+  const live = !m.price_live ? `CMP as saved, ${ago(m.price_at)}` : moved != null && Math.abs(moved) >= 0.005 ? `Live, ${signed(moved, 'pct')} since saved` : null
+  const close = m.eod?.close != null ? `NSE close Rs ${px(m.eod.close)} (${when(m.eod.date).replace(/ \d{4}$/, '')})` : null
+  return live || close ? <span className="small muted">{[live, close].filter(Boolean).join(' · ')}</span> : null
 }
 
 /** Scheduled checks: prices and new results for every company added by ticker, on app start and once a day while
@@ -378,7 +367,7 @@ function CheckAll({ n, models, onSaved }: { n: number; models: ModelSummary[]; o
           ? `; couldn’t reach NSE for ${failed.map(r => r.company).join(', ')}${kept ? `, the list shows results as of ${clock(kept)}` : ''}` : ''}.{failed.length ? <> <button type="button" className="link" onClick={run}>Try again</button></> : null}</>
         : state === 'stopped' ? `Stopped after ${done} of ${n}${found.length ? `; ${found.length} saved with new results` : ''}. The rest weren’t checked.`
         : state === 'failed' ? <>Couldn’t reach NSE at {at}: {error} The list shows results as of {lastSaved ? clock(lastSaved) : 'the last save'}. <button type="button" className="link" onClick={run}>Try again</button></>
-        : `Polls NSE for the ${n === 1 ? 'company' : `${n} companies`} added by ticker and adds any new results; assumptions are kept.`}</span>
+        : <span className="sr">Polls NSE for the {n === 1 ? 'company' : `${n} companies`} added by ticker and adds any new results; assumptions are kept.</span>}</span>
     </div>
   )
 }

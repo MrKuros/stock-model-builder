@@ -3,7 +3,6 @@ import { api, clock, postJson, rs, type ModelSummary, type Watched, type WatchLi
 import { ago, streamFetch } from './Fetch'
 import { Menu } from './Shell'
 import { AddAlert, watchTarget } from './Alerts'
-import { EmptyState } from './ui/EmptyState'
 
 const FRESH = 15 * 60_000 // a price this recent isn't asked for again (the server's cache says the same)
 const DEMO = import.meta.env.VITE_DEMO === '1'
@@ -112,9 +111,7 @@ export function WatchSection({ list, models, onChange }: { list: WatchList | nul
   return (
     <section aria-labelledby="watch-head" className="watching" id="watching" tabIndex={-1}>
       <h2 id="watch-head" ref={head} tabIndex={-1}>Watchlist <span className="cnt">price only, not modelled</span></h2>
-      {!rows.length ? <EmptyState title="Watch a ticker’s price before you model it"
-          action={<a className="btn" href="/add">Find a company</a>}>
-          On Add company, search a name or NSE symbol and choose Watch price. Its CMP shows here, and Build model is one click away.</EmptyState>
+      {!rows.length ? <p className="small muted">Nothing watched. To follow a price before you model it, <a href="/add">find a company</a> and choose Watch price.</p>
       : <><p className="purpose">Build a model for fair value and forensic checks.</p>
       <ul className="watch-list">{rows.map(w => (
         <li key={w.symbol}>

@@ -212,8 +212,7 @@ export function AlertsSection({ models, watch }: { models: ModelSummary[]; watch
       </div>
       {v?.damaged && <Notice kind="error">alerts.json in the models folder is damaged, so no alert is checked. Move it away to start a new list.</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
-      {!all.length && <p className="small muted">No alerts yet. Set one for a price, a fair value, new results, a filing, a rating
-        downgrade or a promoter selling: use Add alert here, on a company’s Summary, or on a watched ticker.</p>}
+      {!all.length && <p className="small muted">None set. Alert on a price, fair value, new results, a filing, a rating cut or promoter selling.</p>}
       {fired.length > 0 && <ul className="today-list">{fired.map(a => {
         const e = evidence(a)
         return <li key={a.id}>

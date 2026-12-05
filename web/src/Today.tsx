@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api, money, postJson, type ModelSummary } from './lib'
 import { Notice } from './ui/Notice'
 import { alertRows, checkAlerts } from './Alerts'
@@ -21,6 +21,14 @@ const TOPICS = {
   corporate_action: 'Dividend, split or bonus', shareholding: 'Shareholding pattern', voting: 'AGM / voting results',
   related_party: 'Related-party deals', buyback: 'Buyback update', deviation: 'Use of issue money (deviation statement)',
   pledge_reason: 'Why promoter shares were pledged',
+}
+
+/** A list's first five items, the rest one click away. */
+function More({ n, children }: { n: number; children: ReactNode[] }) {
+  return <>
+    <ul className="today-list">{children.slice(0, 5)}</ul>
+    {n > 5 && <details className="fold today-more"><summary>{n - 5} more</summary><ul className="today-list">{children.slice(5)}</ul></details>}
+  </>
 }
 
 const when = (iso: string | null) => iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : ''
@@ -57,19 +65,17 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
         <h2 id="today-h">Today in your companies</h2>
         <button type="button" className="link small" disabled={busy} onClick={load}>{busy ? 'Checking…' : 'Check again'}</button>
       </div>
-      <p className="small muted">From what NSE and BSE publish: their latest announcements, what NSE lists by kind of filing (results, annual
-        reports, dividends and more, from the last 30 days) and NSE’s bulk and block deals of the last session.
-        Credit-rating filings come first. Each links to the original filing.</p>
+      <p className="small muted">The latest NSE and BSE filings, last 30 days by kind, and yesterday’s large deals, each linked to the original.</p>
       {error && <Notice kind="error">{error}</Notice>}
       {t?.problems.length ? <p className="small muted">Not available just now: {t.problems.join(' ')}</p> : null}
       {quiet && <p className="small">No new filings or large deals in your {companies.length} compan{companies.length === 1 ? 'y' : 'ies'} in the exchanges’ latest feeds.</p>}
       {t && t.announcements.length > 0 && <div className="today-block">
         <h3>Filings <span className="small muted">{t.announcements.length}</span></h3>
-        <ul className="today-list">{t.announcements.slice(0, 20).map((a, i) => <li key={i}>
+        <More n={Math.min(t.announcements.length, 20)}>{t.announcements.slice(0, 20).map((a, i) => <li key={i}>
           <span className="today-meta"><span className="tag">{a.exchange}</span>{a.rating && <span className="tag flag" title="A credit-rating filing">Rating</span>}{when(a.published)}</span>
           <span><b>{a.company}</b>{a.subject ? ` · ${a.subject}` : ''}<span className="small muted today-text">{a.text}</span></span>
           {a.link && <a className="small" href={a.link} target="_blank" rel="noopener noreferrer">Filing</a>}
-        </li>)}</ul>
+        </li>)}</More>
       </div>}
       {filed.length > 0 && <div className="today-block">
         <h3>Filed with NSE, by kind <span className="small muted">{filed.length}</span></h3>

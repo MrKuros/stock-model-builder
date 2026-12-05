@@ -266,6 +266,10 @@ const LIBRARY: [Top | 'watching', string, string][] = [['home', 'Coverage', '/']
 const library = (count: number | null, watching: number | null) => LIBRARY.filter(([k]) => !(HOSTED && k === 'watching'))
   .map(([k, label, href]) => ({ k, label, href, n: k === 'home' ? count : k === 'watching' ? watching : null }))
 
+/** The rail in three groups: your own work, tools across your companies, and the whole market. */
+const RAIL_GROUPS: [string, string[]][] = [['Your work', ['home', 'watching', 'portfolio', 'add']],
+  ['Research', ['screens', 'compare', 'search']], ['Market', ['market', 'indices', 'insiders', 'ipos', 'funds', 'economy']]]
+
 /** The library pages in the phone's bottom bar; the rest are in the ⋯ menu on top (PhoneTop). */
 const IN_BAR: string[] = ['home', 'watching', 'portfolio', 'screens', 'add']
 
@@ -277,13 +281,13 @@ export function HomeRail({ here, count, watching = null, foot }: { here: Top; co
       <GoTo />
       <AlertBell className="bell rail-bell" />
       <nav className="rail-nav" aria-label="Library">
-        <div className="rail-g">
-          <p className="rail-gh">Library</p>
-          <ul>{library(count, watching).map(it => (
+        {RAIL_GROUPS.map(([name, ks]) => <div key={name} className="rail-g">
+          <p className="rail-gh">{name}</p>
+          <ul>{library(count, watching).filter(it => ks.includes(it.k)).sort((x, y) => ks.indexOf(x.k) - ks.indexOf(y.k)).map(it => (
             <li key={it.k}><a href={it.href} aria-current={here === it.k ? 'page' : undefined}>
               <span className="rail-link-label">{ICON[it.k === 'home' ? 'companies' : it.k]}<span>{it.label}</span></span>{it.n != null && <span className="rn">{it.n}</span>}</a></li>))}
           </ul>
-        </div>
+        </div>)}
       </nav>
       <div className="side-foot">{foot}<KeysFoot /></div>
     </div>
