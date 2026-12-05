@@ -313,6 +313,16 @@ def check_top_pages(browser, url):
             else:
                 size = browser.script("return [innerWidth, document.documentElement.scrollWidth]")
                 assert max(size) <= width + 1, (path, size)
+    # a file picker hidden in its button-styled label (Portfolio's upload): Tab to it and the label shows the focus
+    browser.navigate(url + "/portfolio")
+    wait_for("portfolio upload", lambda: browser.script(
+        "const d = document.querySelector('.pf-paste'); if (d) { d.open = true; d.querySelector('summary').focus() } return !!d"))
+    tab = {"actions": [{"type": "key", "id": "k", "actions": [{"type": "keyDown", "value": ""}, {"type": "keyUp", "value": ""}]}]}
+    for _ in range(3):
+        browser.command("POST", "/actions", tab)
+        if browser.script("return document.activeElement?.type") == "file":
+            break
+    assert browser.script("return getComputedStyle(document.activeElement.closest('label')).outlineStyle") == "solid", "no visible focus"
     errors = [r for r in browser.command("POST", "/log", {"type": "browser"})
               if r.get("level") == "SEVERE" and "status of 503" not in r["message"]]
     assert not errors, f"Browser console errors on the library pages: {errors}"

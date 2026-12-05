@@ -8,6 +8,8 @@ a { color: var(--ours); }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+/* a file picker hidden inside its button-styled label: the label shows the focus the input can't */
+label:has(> input[type="file"].sr:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .num { font-family: var(--num); letter-spacing: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ours { color: var(--ours); }
 .mkt { color: var(--market); }
