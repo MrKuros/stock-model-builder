@@ -62,8 +62,7 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
   return (
     <main id="main" className="page cmp-page" tabIndex={-1}>
       <PageHead label="Library" title="Compare companies"
-        purpose={<>Put two to five companies from your library side by side: valuation, growth, returns, balance sheet, risk and shareholding, with the better value on each row
-          marked. Rules only, from each company’s saved model; analysis, not a recommendation.</>}
+        purpose={<>Two to five companies from your library side by side, the better value on each row marked.</>}
         loading={models == null} answer={answer}
         next={cos.length > 1 ? <button type="button" className="btn" onClick={download}>{DL}Download for Excel (CSV)</button> : <a className="btn" href="/add">Add company</a>} />
       {error && <p className="notice-bar inline bad" role="alert">{error}</p>}
@@ -93,13 +92,15 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
               })}
             </table>
           </TableWrap>
-          <p className="small-note">The best value on a row is shaded and marked “best” for screen readers; ties all count, and a row with one value or no better
+          <details className="fold"><summary>How the table is read</summary>
+          <p className="small">Rules only, from each company’s saved model; analysis, not a recommendation. The best value on a row is shaded and marked “best” for screen readers; ties all count, and a row with one value or no better
             direction (a price, RSI) marks none. Reported figures are each company’s last reported year (a bank’s or NBFC’s revenue is its total income). P/E, EV/EBITDA
             and P/B at CMP on that year; a multiple on a loss reads –. Dividend yield: dividends paid in that year over today’s market cap. Interest cover: profit before
             interest and tax over interest. Altman’s Z (manufacturers) and Z’’ (others) use different scales, so they are ranked only against the same kind.
             Technicals from the daily prices saved with each model. Shareholding: the latest quarter’s filing read on each company’s Shareholding page (stakes as %
             of all shares, pledge as % of the promoter holding, change against the same quarter a year earlier, in percentage points); “Not read yet” links that page. More on each company’s Ownership page:{' '}
             {cos.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<a href={pathOf(slugOf(c.id), 'ownership')}>{names[i]}</a></span>)}.</p>
+          </details>
         </section>
         <Charts cos={cos} names={names} chart={chart} setChart={setChart} />
       </>}

@@ -109,3 +109,5 @@ td.pf-look a.warn { color: var(--flag); }
 .mf, .mf-card, .mf-compare { grid-template-columns: minmax(0, 1fr); } /* the chart and tables fit a phone, scrolling inside */
 .mf-find input.field-in { border: 0; box-shadow: none; padding-left: 0; }
 #ret-h ~ .dt-cap { margin-top: 18px; }
+.pf-how { margin-top: 10px; }
+.pf-how > summary { cursor: pointer; color: var(--ours); }

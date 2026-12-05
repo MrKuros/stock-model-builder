@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import MutualFunds from './MutualFunds'
+import MutualFunds, { Words } from './MutualFunds'
 import { api, money, type ModelSummary } from './lib'
 import { PageHead, latestOf } from './Shell'
 import { Notice } from './ui/Notice'
@@ -56,27 +56,28 @@ export default function Funds({ models }: { models: ModelSummary[] | null }) {
     shares: e.rows.reduce((t, r) => t + (r.s.quantity ?? 0), 0) })).sort((a, b) => b.value - a.value)
   return (
     <main id="main" className="page funds-page" tabIndex={-1}>
-      <PageHead label="Library" title="Mutual funds" purpose={<>Any scheme’s NAV and returns against its benchmark and category, up to four side by side, and which schemes
-        hold the companies you cover, from the monthly portfolio files fund houses publish.</>} />
+      <PageHead label="Library" title="Mutual funds" purpose={<>Any scheme’s NAV and returns against its benchmark and category, and which schemes hold the companies you cover.</>} />
       <MutualFunds kept={kept} />
 
       <section className="pane funds-up" aria-labelledby="fu-h">
         <h2 id="fu-h">Fund holdings: add a fund house’s monthly portfolio</h2>
-        <p className="small">Download the month’s portfolio disclosure from the fund house’s website (SEBI requires each to publish one,
-          usually a spreadsheet with a sheet per scheme; AMFI’s portfolio-disclosure page links to them all), then add it here. Any fund house’s
-          format is read: schemes, ISINs, quantities, market values and % of NAV.</p>
+        <p className="small">Add the month’s portfolio file from the fund house’s website to see which schemes hold your companies.</p>
         <label className="drop compact" aria-busy={!!busy}>
           <input ref={input} type="file" multiple accept=".xlsx,.xls" className="sr" disabled={!!busy}
             onChange={e => { void upload([...e.target.files ?? []]); e.target.value = '' }} />
           <strong>{busy ?? 'Choose portfolio files (.xlsx)'}</strong>
         </label>
-        <p className="small muted"><a href="https://www.amfiindia.com/" target="_blank" rel="noopener noreferrer">AMFI</a> (its portfolio disclosure page links every fund house’s files).
-          Kept in this browser: the holdings of the {latest.length} compan{latest.length === 1 ? 'y' : 'ies'} in your library, and each scheme’s ten largest holdings for its card above.</p>
         {error && <Notice kind="error" alert>{error}</Notice>}
         {kept.length > 0 && <ul className="funds-kept">{kept.map(k => <li key={`${k.fund_house}${k.month}`}>
           <span><b>{label(k)}</b> <span className="small muted">{k.schemes} schemes, {k.holdings.toLocaleString('en-IN')} holdings read · {k.holders.length} of your companies held · {k.file}</span>
             {k.note && <span className="small muted"> · {k.note}</span>}</span>
           <button type="button" className="link small" onClick={() => remove(k)}>Remove</button></li>)}</ul>}
+        <details className="pf-how small"><summary>Where to get the file, and what is kept</summary>
+          <p className="small">SEBI requires each fund house to publish its portfolio every month, usually a spreadsheet with a sheet per scheme;{' '}
+            <a href="https://www.amfiindia.com/" target="_blank" rel="noopener noreferrer">AMFI</a>’s portfolio disclosure page links every fund house’s files.
+            Any fund house’s format is read: schemes, ISINs, quantities, market values and % of NAV.</p>
+          <p className="small">Kept in this browser: the holdings of the {latest.length} compan{latest.length === 1 ? 'y' : 'ies'} in your library, and each scheme’s ten largest holdings for its card above.</p>
+        </details>
       </section>
 
       {kept.length > 0 && <section aria-labelledby="fh-h">
@@ -105,6 +106,7 @@ export default function Funds({ models }: { models: ModelSummary[] | null }) {
             </table>
           </TableWrap>}
       </section>}
+      <Words />
     </main>
   )
 }

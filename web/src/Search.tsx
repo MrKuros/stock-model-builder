@@ -117,8 +117,7 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
   return (
     <main id="main" className="page srch-page" tabIndex={-1}>
       <PageHead label="Library" title="Search filings" loading={!lib && !error} answer={answerLine}
-        purpose={<>Search the annual reports, call transcripts and investor presentations attached to every company in your library at once. Pages that
-          use all your words come first, and rarer words count for more. A search finds what was said; it is not a recommendation.</>} />
+        purpose={<>Search the annual reports, call transcripts and presentations attached to every company in your library at once.</>} />
       {error && <p className="notice-bar inline bad" role="alert">{error}</p>}
 
       {lib && !docs ? <EmptyState title="Attach documents to search them."
@@ -190,6 +189,8 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
             </li>
           })}</ol>
         </section>}
+        {groups.length > 0 && <details className="fold"><summary>How results are ordered</summary>
+          <p className="small">Pages that use all your words come first, and rarer words count for more. A search finds what was said; it is not a recommendation.</p></details>}
         {got && got.missing.length > 0 && <p className="small muted">Not searched (the document’s text is no longer on this {HOSTED ? 'browser' : 'computer'}; attach it
           again): {got.missing.join('; ')}.</p>}
       </div>

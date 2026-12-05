@@ -87,7 +87,6 @@ export default function MutualFunds({ kept }: { kept: Kept[] }) {
     <Notice kind="info">AMFI publishes every scheme’s NAV for investors, and its terms allow that data for personal use only. So this
       online app doesn’t read it. Run the app on your computer to search schemes, see returns and compare them, or look a scheme up
       on <a href={AMFI} target="_blank" rel="noopener noreferrer">amfiindia.com</a> (Net Asset Value menu). Fund portfolio files still work below.</Notice>
-    <Words />
   </section>
 
   const card = open ? got[open] : undefined
@@ -108,7 +107,7 @@ export default function MutualFunds({ kept }: { kept: Kept[] }) {
         <button type="button" className="chip-b mf-cmp" aria-pressed={compare.includes(s.code)} disabled={!compare.includes(s.code) && compare.length >= 4}
           onClick={() => toggle(s.code)}>{compare.includes(s.code) ? 'In comparison' : 'Compare'}</button>
       </li>)}</ul>}
-      <p className="small muted">NAVs from AMFI (the Association of Mutual Funds in India), read when you ask and kept a few days at most: <a href={AMFI} target="_blank" rel="noopener noreferrer">amfiindia.com</a>.</p>
+      <p className="small muted">NAVs from <a href={AMFI} target="_blank" rel="noopener noreferrer">AMFI</a> (the Association of Mutual Funds in India), kept a few days at most.</p>
     </section>
 
     {open && <section className="pane mf-card" aria-labelledby={`${id}-card-h`} id={`${id}-card`} tabIndex={-1}>
@@ -119,7 +118,6 @@ export default function MutualFunds({ kept }: { kept: Kept[] }) {
     </section>}
 
     {compare.length > 0 && <Compare codes={compare} got={got} onRemove={toggle} onOpen={c => setOpen(c)} />}
-    <Words />
   </>
 }
 
@@ -237,10 +235,10 @@ function Compare({ codes, got, onRemove, onOpen }: { codes: string[]; got: Recor
   </section>
 }
 
-/** The words on this page, in plain English. */
-function Words() {
-  return <details className="pane mf-words">
-    <summary><b>What these words mean</b></summary>
+/** The words on this page, in plain English (Funds puts it at the end of the page). */
+export function Words() {
+  return <details className="fold mf-words">
+    <summary>What these words mean</summary>
     <dl>
       <dt>NAV (net asset value)</dt><dd>The value of one unit of a scheme: everything the fund owns, less what it owes, divided by the units. Fund houses work it out every working day.</dd>
       <dt>Direct and Regular plans</dt><dd>The same fund with the same holdings. Direct is bought from the fund house itself; Regular through a distributor, who is paid from the fund’s yearly fee. So the Regular plan’s NAV grows a little slower.</dd>

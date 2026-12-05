@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { DL, PageHead, slugOf } from './Shell'
+import { DL, Menu, PageHead, slugOf } from './Shell'
 import { pathOf, placed } from './route'
 import { api, fmt, money, postJson, properName, rs, signed, type ModelSummary } from './lib'
 import { METRICS, OPS, PRESETS, colKey, metric, notRead, run, tradesNotRead, type Condition, type Group, type Hit, type Metric, type Screen } from './screens'
@@ -106,8 +106,7 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
   return (
     <main id="main" className="page screens" tabIndex={-1}>
       <PageHead label="Library" title="Screens"
-        purpose={<>Find companies in your library by reported lines, margins, returns, leverage, growth, valuation at <T k="cmp" /> and price technicals (moving averages, RSI, 52-week range) and shareholding (promoter stake, pledge, FPI, DII and mutual fund stakes), combined with
-          AND and OR. {HOSTED ? 'Saved screens stay in this browser.' : <>Saved screens are kept in <code>models/screens.json</code>.</>} Rules only; analysis, not a recommendation.</>}
+        purpose={<>Find companies in your library by reported figures, valuation at <T k="cmp" />, price technicals and shareholding, combined with AND and OR.</>}
         loading={models == null} answer={answer}
         next={<a className="btn" href="/add">Add company</a>} />
       {error && <p className="notice-bar inline bad" role="alert">{error}</p>}
@@ -126,14 +125,13 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
         })}</ul>
       </section>
 
-      <section className="blk" aria-labelledby="scr-saved-h">
+      {(loadErr || list.length > 0) && <section className="blk" aria-labelledby="scr-saved-h">
         <h2 id="scr-saved-h">Your screens <span className="cnt">{list.length}</span></h2>
         {loadErr ? <p className="bad" role="alert">Couldn’t load saved screens: {loadErr} <button type="button" className="link" onClick={load}>Try again</button></p>
-          : !list.length ? <p className="small muted">None saved yet. Build one below (or start from a ready-made screen) and press Save.</p>
           : <ul className="scr-saved">{list.map(s => <li key={s.id}>
               <button type="button" className="btn" aria-pressed={draft.id === s.id} onClick={() => { setDraft(structuredClone(s)); setMsg(null) }}>{s.name}</button>
               <span className="small muted">{run(s, rows).filter(h => h.pass).length} pass · {s.groups.flatMap(g => g.conditions).map(words).join(s.join === 'or' || s.groups.some(g => g.join === 'or') ? '; ' : ' and ')}</span></li>)}</ul>}
-      </section>
+      </section>}
 
       <section className="blk scr-build" aria-labelledby="scr-b-h">
         <h2 id="scr-b-h">Conditions</h2>
@@ -154,8 +152,8 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
             <select id="scr-join" className="sel" value={draft.join} onChange={e => setDraft(d => ({ ...d, join: e.target.value as 'and' | 'or' }))}>
               <option value="and">All groups (AND)</option><option value="or">Any group (OR)</option></select></div>}
         </div>
-        {draft.groups.map((g, gi) => <fieldset key={gi} className="scr-group">
-          <legend>{draft.groups.length > 1 ? <>Group {gi + 1}{gi > 0 && <span className="scr-join"> {draft.join === 'or' ? 'OR' : 'AND'}</span>}</> : 'Conditions'}</legend>
+        {draft.groups.map((g, gi) => <fieldset key={gi} className={draft.groups.length > 1 ? 'scr-group' : 'scr-group one'}>
+          <legend className={draft.groups.length > 1 ? undefined : 'sr'}>{draft.groups.length > 1 ? <>Group {gi + 1}{gi > 0 && <span className="scr-join"> {draft.join === 'or' ? 'OR' : 'AND'}</span>}</> : 'Conditions'}</legend>
           {g.conditions.length > 1 && <label className="scr-gjoin">Pass <select className="sel" value={g.join} onChange={e => setGroup(gi, x => ({ ...x, join: e.target.value as 'and' | 'or' }))}>
             <option value="and">all of these (AND)</option><option value="or">any of these (OR)</option></select></label>}
           <ol className="scr-conds">{g.conditions.map((c, ci) => <Cond key={ci} c={c} n={ci + 1} uid={`${gi}-${ci}`} join={ci ? g.join : null}
@@ -169,12 +167,13 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
           <button type="button" className="btn" onClick={() => setDraft(d => ({ ...d, groups: [...d.groups, { join: 'and', conditions: [blank()] }] }))} disabled={draft.groups.length >= 10}>+ Group</button>
           <span className="scr-save">
             <button type="button" className="primary" onClick={() => saveIt(false)}>{mine ? 'Save' : 'Save screen'}</button>
-            {mine && <button type="button" className="btn" onClick={() => saveIt(true)}>Save as new</button>}
-            {mine && <button type="button" className="btn" onClick={remove}>Delete</button>}
-            <button type="button" className="link" onClick={() => { setDraft({ id: '', name: 'New screen', join: 'and', year: null, groups: [{ join: 'and', conditions: [blank()] }] }); setMsg(null) }}>Start over</button>
+            <Menu label="More: save as new, delete, start over" items={[
+              ...mine ? [{ label: 'Save as new', onClick: () => void saveIt(true) }] : [],
+              { label: 'Start over', onClick: () => { setDraft({ id: '', name: 'New screen', join: 'and', year: null, groups: [{ join: 'and', conditions: [blank()] }] }); setMsg(null) } },
+              ...mine ? [{ label: `Delete “${mine.name}”`, onClick: remove, danger: true }] : []]} />
           </span>
         </div>
-        {msg && <p className="small" role="status">{msg}</p>}
+        {msg ? <p className="small" role="status">{msg}</p> : saved && !list.length && <p className="small muted">Saved screens are listed above the conditions.</p>}
       </section>
 
       <section className="blk" aria-labelledby="scr-r-h">
@@ -214,7 +213,9 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
               {trades && (HOSTED ? <>insider trades are read only by the app on your computer</>
                 : <>insider trades not read yet: <a href="/insiders">Refresh all on Insiders &amp; deals</a></>)}</span></li>
           })}</ul></details>}
-        <p className="small-note">Each company is read at its latest saved version: reported figures for {yearOk ?? 'its latest reported year'} (consolidated where filed;
+        <details className="fold"><summary>How screens read each company</summary>
+        <p className="small">{HOSTED ? 'Saved screens stay in this browser.' : <>Saved screens are kept in <code>models/screens.json</code>.</>} Rules only; analysis, not a recommendation.</p>
+        <p className="small">Each company is read at its latest saved version: reported figures for {yearOk ?? 'its latest reported year'} (consolidated where filed;
           ROE, ROCE and net debt/EBITDA as the model computes them), CMP and bear/base/bull fair values as on Coverage, and P/E, EV/EBITDA and P/B at CMP on the last
           reported year. A CAGR needs both ends positive; “years grew” counts the years with growth in the window; CFO/PAT is cumulative over the window.
           Technicals (moving averages, RSI, crosses, 52-week range, relative strength against the Nifty 50, traded value)
@@ -226,6 +227,7 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
           Promoter net buying is the promoters’ purchases less their sales in NSE’s insider-trade filings (<T k="pit">SEBI PIT</T>), as last read on this computer
           ({HOSTED ? 'the online app doesn’t read them' : <>Refresh all on <a href="/insiders">Insiders &amp; deals</a>, or a company’s Events page</>}); % of all shares uses the share count in those filings.
           A company without a value for a condition fails it. EBITDA, ROCE, debt and net cash are not tested for banks and NBFCs.</p>
+        </details>
       </section>
     </main>
   )

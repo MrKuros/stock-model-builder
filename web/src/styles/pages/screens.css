@@ -41,3 +41,7 @@
   .scr-m { flex: 1 1 100%; width: 100%; min-width: 0; }
   .scr-j:empty { display: none; }
 }
+/* one group: its conditions sit straight under the Conditions heading, no box around them */
+.scr-group.one { border: 0; padding: 0; }
+.scr-cards { gap: 8px; }
+.scr-card { padding: 10px 12px; gap: 2px; }
