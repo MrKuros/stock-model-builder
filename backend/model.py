@@ -343,7 +343,8 @@ def _not_lender(hist):
     oca = statistics.median(h["other_ca"] / h["revenue"] for h in rev)
     if all(not h["receivables"] and not h["inventory"] for h in hist) or (ir > 0.3 and wc < 0.05) or oca > 2.0:
         raise Lender("Looks like an insurer (no receivables or inventory, little interest). Banks and NBFCs use the "
-                     "lender template; insurers aren’t supported: premiums, reserves and embedded value need their own model.")
+                     "lender template. An insurer's export isn't read: add it by its NSE ticker, which builds the insurer "
+                     "template from its results filings.")
 
 
 def _quarters(rows):
@@ -640,8 +641,12 @@ def parse_xbrl(file, mappings=None, company=None):
         raise ValueError("Not an XBRL instance (the file's root isn't <xbrl>). Download the XBRL link of a financial "
                          "results filing from NSE or BSE.")
     tags = {**(mappings or {}), **XBRL_TAGS}  # an approved mapping never overrides a standard element
+    from backend import insurer  # noqa: PLC0415  insurer imports this module
+    ins = insurer.tags({_local(e.tag) for e in root})
     if any(_local(e.tag) == "InterestEarned" for e in root):  # a bank's or NBFC's results (lender.filing_row)
         tags.update(LENDER_TAGS)
+    elif ins:  # an insurer's results, life or general (insurer.filing_row); they also file ReservesAndSurplus
+        tags.update(ins)
     elif any(_local(e.tag) == "ReservesAndSurplus" for e in root):  # the older results format (SCHEDULE3_TAGS)
         tags.update(SCHEDULE3_TAGS)
     blank = lambda: {"start": None, "end": None, "instant": False, "basis": None, "dims": False}  # noqa: E731
@@ -728,7 +733,7 @@ def parse_xbrl(file, mappings=None, company=None):
                 skipped_cash = True
                 continue
             ok = c["end"] in (None, end)  # the _WEB files tag the year's cash flow with the quarter's context
-        elif key in XBRL_STOCKS or (key is None and c["instant"]):
+        elif key in XBRL_STOCKS or (ins and key in insurer.STOCKS) or (key is None and c["instant"]):
             ok = c["end"] in (None, end)  # undefined instant contexts (OneI) are the filing's balance sheet date
         else:
             ok = (c["start"], c["end"]) == (start, end)
@@ -737,6 +742,8 @@ def parse_xbrl(file, mappings=None, company=None):
         scale = _xbrl_scale(uid, units.get(uid, []))
         if key in LENDER_RATIOS:  # a fraction; a filer that types 19.96 for 19.96% is read as 0.1996
             scale = ("money", 0.01 if abs(v) > 1 else 1.0)  # ponytail: a real ratio above 100% would read as 1/100th
+        elif ins and key in insurer.RATIOS:  # as filed: insurer.times and insurer.frac read the filer's form
+            scale = ("money", 1.0)
         if key and scale and (scale[0] == "share") == (key in XBRL_PER_SHARE):
             val = round(v * scale[1], 6)
             fs, sn = (facts, seen) if tag in XBRL_TAGS else (mapped, mseen)

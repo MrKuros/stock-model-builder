@@ -364,6 +364,12 @@ TOPICS = {
              "printed (\"employees\", \"%\", \"Rs crore\", \"tonnes\", \"MW\")",
              (("order book", 4), ("attrition", 4), ("headcount", 4), ("constant currency", 4), ("capacity utilisation", 4),
               ("capacity utilization", 4), ("sales volume", 3), ("employees", 2), ("customers", 2), ("tonnes", 2))),
+    # a life insurer's embedded value and VNB: no filing has them; an approved note feeds the valuation (insurer.kpis)
+    "insurer": ("Embedded value and new business", "for a life insurer, the embedded value (EV) at the year end, "
+                "labelled \"Embedded value\", and the value of new business written in the year, labelled \"Value of new "
+                "business\", each as printed for the company (Indian EV, not a peer's or a segment's)",
+                (("embedded value", 4), ("value of new business", 4), ("vnb margin", 4), ("new business margin", 3),
+                 ("vnb", 3), ("annualised premium", 1), ("ape", 1))),
 }
 MIXED = {"kpis"}  # topics whose items each carry their own unit, kept as printed (no conversion to Rs crore)
 SIGNED = {"segments", "moved_out"}  # amounts kept with their sign (a loss-making business moved out has negative EBITDA)

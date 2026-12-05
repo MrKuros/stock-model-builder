@@ -2099,7 +2099,7 @@ def ar_notes_check(server, root, co, data):
         plan = client.post("/api/notes/plan", json=body).json()
         assert {t: x["pages"] for t, x in plan["topics"].items()} == {
             "segments": [2], "maturity": [3], "capex": [4], "contingent": [5], "related": [6], "pledge": [7], "exceptional": [],
-        "auditor": [8], "moved_out": [9], "kpis": [10]}, plan
+        "auditor": [8], "moved_out": [9], "kpis": [10], "insurer": []}, plan
         pages = ai.pdf_pages(pdf)
         end = datetime(2025, 3, 31).date()
         want = len(ai.note_prompt("segments", "FY2025", end, [(2, ai.page_text(pages[1]))]))
@@ -3421,10 +3421,10 @@ def net_check(server, co):
         lines = lambda sym: [json.loads(x) for x in client.post("/api/nse/fetch", json={"symbol": sym}).text.splitlines()]  # noqa: E731
         e = lines("ZZQQX")[-1]
         assert e["final"] and not e["lender"] and "no company with the symbol" in e["error"], e
-        # an insurer stops at the quote: no filings asked for, and no "upload an Excel export" (it won't work either)
+        # an insurer isn't stopped at the quote any more: its results filings are listed next (insurer.py)
         n = len(calls)
         e = lines("HDFCLIFE")[-1]
-        assert e["lender"] and e["final"] and "Life Insurance" in e["error"] and len(calls) == n + 1, (e, calls[n:])
+        assert not e["lender"] and any("financial-results" in u or "integrated-filing" in u for u in calls[n:]), (e, calls[n:])
         assert not server.LENDER.search("Insurance Distributors") and not server.LENDER.search("Exchange and Data Platform")
         # a filing that comes back as a block page: said, not kept, asked again next time
         e = lines("BADX")
@@ -4359,8 +4359,8 @@ def lender_api_check(server):
         c = server.nse()
         c.opener, c.gap = _fake_socket(net, calls, online)(), 0.0
         lines = lambda sym: [json.loads(x) for x in client.post("/api/nse/fetch", json={"symbol": sym, "documents": False}).text.splitlines()]  # noqa: E731
-        e = lines("TLIFE")[-1]
-        assert e["lender"] and e["final"] and "insurer" in e["error"], e
+        e = lines("TLIFE")[-1]  # an insurer isn't refused: it goes on to its filings (insurer.py; none recorded here)
+        assert not e["lender"] and "insurer" not in e["error"], e
         ev = lines("TBANK")
         p = next(x["company"] for x in ev if "company" in x)
         co = p["company"]

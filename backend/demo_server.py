@@ -22,7 +22,6 @@ from starlette.concurrency import run_in_threadpool
 
 from backend import ai
 from backend import guidance
-from backend import lender
 from backend import model
 from backend import pdf_ai
 from backend import server
@@ -784,7 +783,7 @@ def peer_metrics(req: PeerMetricsRequest):
     market = req.company.market
     price = req.price if req.price is not None else req.valuation.price if req.valuation and req.valuation.price is not None else market.price
     shares = req.shares if req.shares is not None else req.valuation.shares if req.valuation and req.valuation.shares is not None else market.shares
-    eng = lender if req.company.kind == "lender" else model
+    eng = server.book(req.company) if req.company.kind == "lender" else model
     ntm = None
     if req.scenarios and eng is model:
         try:  # the peer's own base case, one year ahead; an unusable saved forecast just leaves NTM out

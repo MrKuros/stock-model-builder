@@ -536,7 +536,6 @@ def ratios(hist):
 
 CET1_FLOOR = (0.12, 0.15)  # bank (CET1 filed): RBI's 8% (5.5% + 2.5% buffer) plus a 4 pp management cushion;
 # NBFC (none filed): RBI's 15% CRAR, read against equity / advances
-INSURER = "Insurers (life and general) aren’t supported: premiums, reserves and embedded value need their own model."
 
 
 def defaults(hist, years=3, exclude=(), labels_=None):
@@ -670,19 +669,21 @@ TRACK_LINES = (("advances", "Advances"), ("nii", "NII"), ("ppop", "PPOP"),
                ("provisions", "Provisions"), ("pat", "PAT"))
 
 
-def forecast_record(co, a, proj):
-    """The lender base forecast before new annual results replace its reported history."""
+def forecast_record(co, a, proj, drivers=TRACK, lines=TRACK_LINES):
+    """The lender base forecast before new annual results replace its reported history (an insurer passes its own
+    drivers and lines)."""
     dates = model.projected_dates(co, len(proj))
     return {"last": labels(co["dates"])[-1], "dates": [d.isoformat()[:10] for d in dates],
-            "years": [fy(d) for d in dates], "drivers": {k: list(a[k]) for k, _, _ in TRACK if k in a},
-            "lines": {k: [r.get(k) for r in proj] for k, _ in TRACK_LINES}}
+            "years": [fy(d) for d in dates], "drivers": {k: list(a[k]) for k, _, _ in drivers if k in a},
+            "lines": {k: [r.get(k) for r in proj] for k, _ in lines}}
 
 
-def track(records, co):
-    """Score saved lender forecasts against the same reported year-end months; missing disclosures stay unscored."""
+def track(records, co, spec=TRACK, lines_=TRACK_LINES, ratios_=None):
+    """Score saved lender forecasts against the same reported year-end months; missing disclosures stay unscored. An
+    insurer passes its own drivers, lines and ratios."""
     hist, labs = co["hist"], labels(co["dates"])
-    actual, at = ratios(hist), {str(d)[:7]: i for i, d in enumerate(co["dates"])}
-    tally, out = {k: [0, 0] for k, _, _ in TRACK}, []
+    actual, at = (ratios_ or ratios)(hist), {str(d)[:7]: i for i, d in enumerate(co["dates"])}
+    tally, out = {k: [0, 0] for k, _, _ in spec}, []
     for rec in records:
         years = []
         for j, end in enumerate(rec.get("dates") or []):
@@ -690,7 +691,7 @@ def track(records, co):
             if i is None:
                 continue
             drivers = []
-            for k, label, tol in TRACK:
+            for k, label, tol in spec:
                 forecast, value = model._at(rec, "drivers", k, j), actual[i].get(k)
                 if forecast is None or value is None or not math.isfinite(value):
                     continue
@@ -702,11 +703,11 @@ def track(records, co):
                                 if abs(forecast) > 1e-9 else None, "hit": hit, "tol": tol})
             lines = [{"key": k, "label": label, "forecast": forecast, "actual": value,
                       "err": (value - forecast) / abs(forecast) if abs(forecast) > 1e-9 else None}
-                     for k, label in TRACK_LINES if (forecast := model._at(rec, "lines", k, j)) is not None
+                     for k, label in lines_ if (forecast := model._at(rec, "lines", k, j)) is not None
                      and (value := hist[i].get(k)) is not None and math.isfinite(value)]
             years.append({"year": labs[i], "drivers": drivers, "lines": lines})
         out.append({"last": rec.get("last"), "made_at": rec.get("made_at"), "years": years})
-    names = {k: label for k, label, _ in TRACK}
+    names = {k: label for k, label, _ in spec}
     return {"records": out, "hit_rate": [{"key": k, "label": names[k], "hits": hits, "scored": n}
                                          for k, (hits, n) in tally.items() if n]}
 
@@ -1045,14 +1046,52 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
     Scenarios sheet by the selector in B3), and a Valuation sheet: residual income, P/B, justified P/B, implied
     RoE and the Ke x RoE grid, all formulas. Mirrors project() and valuation()."""
     wb = openpyxl.Workbook()
+
+    def hist_value(key, h, r, x):  # a reported cell: a formula for a derived line, else the figure or its ratio
+        if key == "total_liab" and h["deposits"] is None:
+            return f"={x('equity')}+{x('borrowings')}+{x('other_liab')}"
+        if f := HIST_FORMULA.get(key):
+            return f.format(**{k: x(k) for k in ("int_earned", "int_expended", "nii", "other_income", "share_cap",
+                                                   "reserves", "equity", "deposits", "borrowings", "other_liab",
+                                                   "total_assets", "total_liab")})
+        return h[key] if key in h else r.get(key)
+    note = ("Rs crore. Lender template: NIM and fee income on average total assets, credit cost on average advances; "
+            "equity is raised at year end when CET1 (net worth / RWA) would fall under the floor. Blue = typed input or reported "
+            "figure, black = formula, green = link to another sheet (the drivers, from the Scenarios sheet as B3 picks).")
+    cell, headers, formats, head_fill = model_sheet(wb, co, scenarios, n, active, LAYOUT, DRIVERS, ratios(co["hist"]),
+                                                    hist_value, _proj, note, {"pat", "total_liab", "total_assets", "equity"})
+    nh = len(co["hist"])
+    ex = {s: expand(scenarios[s], n) for s in SCENARIOS}
+    v = valuation({s: project(co["hist"], ex[s], n) for s in SCENARIOS}, co["hist"], val, co.get("market"))
+    vref = _valuation_sheet(wb, co, n, v, cell, headers[nh:], formats, head_fill)
+    model._intrinsic_sheet(wb, n, nh, headers[nh:], cell, vref, lambda j: cell("equity", j), formats, head_fill)
+    if (co.get("quarters") or {}).get("dates"):
+        _quarters_sheet(wb, co, formats, head_fill)
+    return finish(wb, peers, at, formats, PEERS)
+
+
+def finish(wb, peers, at, formats, cols):
+    """The workbook's bytes, with the peers sheet when there are peers."""
+    if peers:
+        model._peers_sheet(wb, peers, at or model.datetime.now(), formats, cols)
+    buf = io.BytesIO()
+    model.polish(wb)
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def model_sheet(wb, co, scenarios, n, active, layout, drivers, hist_r, hist_value, proj, note, totals):
+    """The 'Model' sheet both financial templates share (lender, insurer): reported years as values (hist_value(key,
+    row, its ratios, x) -> the cell), projected years as live formulas (proj(key, x, base) -> a formula or None), the
+    drivers from the Scenarios sheet as the selector in B3 picks. x(key, prev) -> a cell in this column (or the one
+    before); base(key) -> the last reported year's cell. -> (cell(key, j) -> 'Model!..' ref, headers, formats,
+    head_fill)."""
     ws = wb.active
     ws.title = "Model"
     ws["A1"] = co["name"]
     ws["A1"].data_type = "s"
     ws["A1"].font = Font(bold=True, size=14)
-    ws["A2"] = ("Rs crore. Lender template: NIM and fee income on average total assets, credit cost on average advances; "
-                "equity is raised at year end when CET1 (net worth / RWA) would fall under the floor. Blue = typed input or reported "
-                "figure, black = formula, green = link to another sheet (the drivers, from the Scenarios sheet as B3 picks).")
+    ws["A2"] = note
     ws["A2"].font = Font(italic=True, color="808080")
     ws["A3"] = "Scenario (1 = base, 2 = bull, 3 = bear)"
     ws["B3"] = SCENARIOS.index(active) + 1
@@ -1062,14 +1101,13 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
                           error="Enter 1 (base), 2 (bull) or 3 (bear).")
     ws.add_data_validation(pick)
     pick.add("B3")
-    top, nh = 4, len(co["hist"])
-    rows = {key: top + 1 + i for i, (_, key, _) in enumerate(LAYOUT) if key}
+    top, nh, keys = 4, len(co["hist"]), {k for k, _, _ in drivers}
+    rows = {key: top + 1 + i for i, (_, key, _) in enumerate(layout) if key}
     headers = labels(co["dates"]) + [fy(d, True) for d in model.projected_dates(co, n)]
     bold, head_fill = Font(bold=True), PatternFill("solid", fgColor="DDE4EE")
     formats = {"pct": "0.00%;(0.00%)", "days": "0", "num": "#,##0.0;(#,##0.0);-", "chk": "#,##0.00;(#,##0.00);-",
                "x": '0.0"x";(0.0"x")'}
-    src = model._scenario_sheet(wb, scenarios, n, headers[nh:], formats, head_fill, DRIVERS)
-    hist_r = ratios(co["hist"])
+    src = model._scenario_sheet(wb, scenarios, n, headers[nh:], formats, head_fill, drivers)
     ws.cell(top, 1, "Rs crore").font = bold
     for j, h in enumerate(headers):
         c = ws.cell(top, 2 + j, h)
@@ -1078,8 +1116,7 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
             c.fill = PatternFill("solid", fgColor="FFF2CC")
     last_col = get_column_letter(1 + nh)
     base = lambda k: f"${last_col}${rows[k]}"  # noqa: E731
-    totals = {"pat", "total_liab", "total_assets", "equity"}
-    for i, (label, key, kind) in enumerate(LAYOUT):
+    for i, (label, key, kind) in enumerate(layout):
         r = top + 1 + i
         ws.cell(r, 1, label)
         if kind == "head":
@@ -1093,42 +1130,19 @@ def to_excel(co, scenarios, n=5, active="base", val=None, peers=None, at=None):
             x = lambda k, p=0, col=col, prev=prev: f"{prev if p else col}{rows[k]}"  # noqa: E731
             cell = ws.cell(r, 2 + j)
             if j < nh:
-                h = co["hist"][j]
-                f = HIST_FORMULA.get(key)
-                if f and not (key == "total_liab" and h["deposits"] is None):
-                    cell.value = f.format(**{k: x(k) for k in ("int_earned", "int_expended", "nii", "other_income",
-                                                                "share_cap", "reserves", "equity", "deposits",
-                                                                "borrowings", "other_liab", "total_assets", "total_liab")})
-                elif key in h:
-                    cell.value = h[key]
-                elif key in hist_r[j]:
-                    cell.value = hist_r[j][key]
-                if key == "total_liab" and h["deposits"] is None:
-                    cell.value = f"={x('equity')}+{x('borrowings')}+{x('other_liab')}"
-            elif key in KEYS:
+                cell.value = hist_value(key, co["hist"][j], hist_r[j], x)
+            elif key in keys:
                 cell.value = f"=CHOOSE($B$3,{','.join(src(s, key, j - nh) for s in SCENARIOS)})"
             else:
-                cell.value = _proj(key, x, base)
+                cell.value = proj(key, x, base)
             cell.number_format = formats[kind]
-            cell.font = Font(bold=key in totals, color="008000" if j >= nh and key in KEYS else None)
+            cell.font = Font(bold=key in totals, color="008000" if j >= nh and key in keys else None)
         ws.cell(r, 1).font = Font(bold=key in totals)
     ws.column_dimensions["A"].width = 40
     for j in range(len(headers)):
         ws.column_dimensions[get_column_letter(2 + j)].width = 12
     ws.freeze_panes = ws.cell(top + 1, 2)
-    ex = {s: expand(scenarios[s], n) for s in SCENARIOS}
-    v = valuation({s: project(co["hist"], ex[s], n) for s in SCENARIOS}, co["hist"], val, co.get("market"))
-    cell = lambda k, j: f"Model!{get_column_letter(2 + j)}{rows[k]}"  # noqa: E731
-    vref = _valuation_sheet(wb, co, n, v, cell, headers[nh:], formats, head_fill)
-    model._intrinsic_sheet(wb, n, nh, headers[nh:], cell, vref, lambda j: cell("equity", j), formats, head_fill)
-    if (co.get("quarters") or {}).get("dates"):
-        _quarters_sheet(wb, co, formats, head_fill)
-    if peers:
-        model._peers_sheet(wb, peers, at or model.datetime.now(), formats, PEERS)
-    buf = io.BytesIO()
-    model.polish(wb)
-    wb.save(buf)
-    return buf.getvalue()
+    return (lambda k, j: f"Model!{get_column_letter(2 + j)}{rows[k]}"), headers, formats, head_fill
 
 
 Q_FORMULA = {"nii": "={int_earned}-{int_expended}", "total_income": "={nii}+{other_income}", "ppop": "={total_income}-{opex}",
@@ -1186,15 +1200,19 @@ VAL_ROWS = ("rf", "beta", "erp", "ke_build", "ke_override", "ke", "g", "price", 
             "per_share", "upside", "justified_pb", "fv_jpb", "implied_roe", "grid")
 
 
-def _valuation_sheet(wb, co, n, v, at, years, formats, head_fill):
-    """'Valuation' sheet: residual income of the scenario Model!B3 picks, as formulas. at(key, j) -> Model ref."""
+WHY_RI = "No FCFF DCF: a lender's debt is its raw material."
+
+
+def _valuation_sheet(wb, co, n, v, at, years, formats, head_fill, npa=True, why=WHY_RI):
+    """'Valuation' sheet: residual income of the scenario Model!B3 picks, as formulas. at(key, j) -> Model ref.
+    npa=False leaves out the net NPA rows (an insurer has none); why: the line on why there's no FCFF DCF."""
     inp, nh = v["inputs"], len(co["hist"])
     vs = wb.create_sheet("Valuation")
     vs["A1"] = "Residual income valuation, for the scenario picked in Model!B3"
     vs["A1"].font = Font(bold=True, size=14)
     vs["A2"] = (f"From the {labels(co['dates'])[-1]} book. Value = book + PV of (PAT - Ke x opening book) + PV of "
-                "terminal RI = (steady-state RoE - Ke) x final book / (Ke - g). No FCFF DCF: a lender's debt is its "
-                "raw material. Rs crore; per share in Rs. Blue = typed input or reported figure, black = formula, green = link to another sheet.")
+                f"terminal RI = (steady-state RoE - Ke) x final book / (Ke - g). {why} "
+                "Rs crore; per share in Rs. Blue = typed input or reported figure, black = formula, green = link to another sheet.")
     vs["A2"].font = Font(italic=True, color="808080")
     blue, bold = Font(color="0000FF"), Font(bold=True)
     ref, r = {}, 4
@@ -1224,11 +1242,13 @@ def _valuation_sheet(wb, co, n, v, at, years, formats, head_fill):
     put("book", f"Net worth, {labels(co['dates'])[-1]}", f"={at('equity', nh - 1)}")
     has = lambda k: f"ISNUMBER({ref[k]})"  # noqa: E731
     put("bvps", "Book value per share (BVPS)", f"=IF({has('shares')},{ref['book']}/{ref['shares']},\"\")", "#,##0.00")
-    put("nnpa", "Net NPA (blank = not filed)", co["hist"][-1].get("nnpa"))
-    put("abvps", "Adjusted BVPS (book less net NPA)",
-        f"=IF(AND({has('shares')},{has('nnpa')}),({ref['book']}-{ref['nnpa']})/{ref['shares']},\"\")", "#,##0.00")
+    if npa:
+        put("nnpa", "Net NPA (blank = not filed)", co["hist"][-1].get("nnpa"))
+        put("abvps", "Adjusted BVPS (book less net NPA)",
+            f"=IF(AND({has('shares')},{has('nnpa')}),({ref['book']}-{ref['nnpa']})/{ref['shares']},\"\")", "#,##0.00")
     put("pb", "P/B at CMP", f"=IFERROR(IF(AND({has('price')},{ref['bvps']}>0),{ref['price']}/{ref['bvps']},\"\"),\"\")", "x")
-    put("pabv", "P/ABV at CMP", f"=IFERROR(IF(AND({has('price')},{ref['abvps']}>0),{ref['price']}/{ref['abvps']},\"\"),\"\")", "x")
+    if npa:
+        put("pabv", "P/ABV at CMP", f"=IFERROR(IF(AND({has('price')},{ref['abvps']}>0),{ref['price']}/{ref['abvps']},\"\"),\"\")", "x")
     r += 1
     vs.cell(r, 1, "Rs crore").font = bold
     for j, y in enumerate(years):

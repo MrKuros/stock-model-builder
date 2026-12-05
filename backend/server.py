@@ -28,6 +28,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, 
 
 from backend import ai
 from backend import lender
+from backend import insurer
 from backend import deals
 from backend import fund
 from backend import lbo
@@ -197,7 +198,7 @@ class Company(BaseModel):
         if len(self.hist) < 2 or len(self.dates) != len(self.hist):
             raise ValueError("company needs at least two reported years, with one date per year")
         for i, row in enumerate(self.hist):
-            bad = [k for k in (lender.REQUIRED if self.kind else REQUIRED)
+            bad = [k for k in (book(self).REQUIRED if self.kind else REQUIRED)
                    if not isinstance(row.get(k), float) or not math.isfinite(row[k])]
             if bad:
                 raise ValueError(f"company.hist[{i}] is missing numbers for {', '.join(bad)}")
@@ -452,10 +453,17 @@ LENDER_LIMITS = {"adv_growth": (-1.0, None, "advances would turn negative"), "ta
                  "adv_assets": (None, 1.0, "advances are part of total assets, so other assets would turn negative")}
 
 
-def _limit_error(s, a, lender_):
-    """The first driver in scenario s's paths a ({key: DriverPath}) outside LIMITS, as an analyst-readable message."""
-    labels = {k: label for k, label, _ in (lender.DRIVERS if lender_ else model.DRIVERS)}
-    for k, (lo, hi, why) in (LENDER_LIMITS if lender_ else LIMITS).items():
+def book(co):
+    """The template a bank, NBFC or insurer runs on (Company.kind "lender"): insurer.LIFE or insurer.GENERAL for an
+    insurer's years (they carry premiums), else lender.py. Each has lender.py's names: DRIVERS, project, valuation..."""
+    return insurer.engine(co["hist"] if isinstance(co, dict) else co.hist) or lender
+
+
+def _limit_error(s, a, eng):
+    """The first driver in scenario s's paths a ({key: DriverPath}) outside LIMITS, as an analyst-readable message.
+    eng: the financial template (book) or None for the operating model."""
+    labels = {k: label for k, label, _ in (eng.DRIVERS if eng else model.DRIVERS)}
+    for k, (lo, hi, why) in ((LENDER_LIMITS if eng is lender else eng.LIMITS) if eng else LIMITS).items():
         p = a.get(k)
         years = [(f"forecast year {t + 1}", x) for t, x in enumerate(p.path)] if p and p.path else []
         for when, x in (("first forecast year", p and p.start), ("last forecast year", p and p.end), *years):
@@ -543,9 +551,10 @@ class ModelRequest(BaseModel):
 
     def upgraded(self):
         """The company with what the attached filings and approved capex notes add (model.upgrade), as the engine uses it.
-        A lender's filings are its years already: only approved asset-quality notes add (lender.with_ar)."""
+        A lender's filings are its years already: only approved asset-quality notes add (lender.with_ar). A life
+        insurer's years take the EV and VNB you typed or approved (insurer.with_kpis); each is a no-op for the other."""
         if self.company.kind:
-            return lender.with_ar(self.company.model_dump(), self.notes)
+            return insurer.with_kpis(lender.with_ar(self.company.model_dump(), self.notes), self.notes)
         return upgraded(self.company.model_dump(), [f.model_dump() for f in self.filings], self.notes)
 
     @property
@@ -558,17 +567,18 @@ class ModelRequest(BaseModel):
         if len(self.scenarios) != len(model.SCENARIOS):
             raise HTTPException(422, f"Need all three scenarios: {list(model.SCENARIOS)}")
         for s, a in self.scenarios.items():
-            missing = {k for k, _, _ in (lender.DRIVERS if self.lender else model.DRIVERS)} - a.keys()
+            eng = book(self.company) if self.lender else None
+            missing = {k for k, _, _ in (eng.DRIVERS if eng else model.DRIVERS)} - a.keys()
             if missing:
                 raise HTTPException(422, f"Missing assumptions in {s}: {sorted(missing)}")
-            if why := _limit_error(s, a, self.lender):
+            if why := _limit_error(s, a, eng):
                 raise HTTPException(422, why)
         sc = {s: {k: v.model_dump() for k, v in a.items()} for s, a in self.scenarios.items()}
         return self.upgraded(), sc, self.n
 
     def projection(self):
         co, sc, n = self.args()
-        run = lender.project if self.lender else model.project
+        run = book(co).project if self.lender else model.project
         out = {}
         for s in model.SCENARIOS:
             try:
@@ -618,7 +628,7 @@ class ModelRequest(BaseModel):
         if not (self.peers and self.peers.rows):
             return None
         m, v = co.get("market") or {}, self.valuation
-        eng = lender if self.lender else model
+        eng = book(co) if self.lender else model
         own = {"name": co["name"], "symbol": self.peers.symbol or (co.get("source") or {}).get("symbol"),
                "year": model.labels(co["dates"])[-1],
                "metrics": eng.peer_metrics(co["hist"], v.price or m.get("price"), v.shares or m.get("shares"), **({"ntm": ntm} if eng is model else {}))}
@@ -626,7 +636,7 @@ class ModelRequest(BaseModel):
 
     def dcf(self, co, sc, n, out):
         ex = {s: model.expand(sc[s], n) for s in model.SCENARIOS}
-        v = (lender.valuation(out, co["hist"], self.valuation.model_dump(), co["market"], inputs=ex, note=True)
+        v = (book(co).valuation(out, co["hist"], self.valuation.model_dump(), co["market"], inputs=ex, note=True)
              if self.lender else
              model.valuation(out, co["hist"], self.valuation.model_dump(), ex["base"], co["market"], inputs=ex, note=True,
                              ttm_now=model.ttm_after(co)))
@@ -715,27 +725,31 @@ def upgraded(co, filings=(), notes=None):
 
 
 def _lender_payload(co, excluded=(), notes=None):
-    """_company_payload for a bank or NBFC (lender.py): the same keys, lender content."""
-    # "company" stays as parsed, for the document; the rest reads the years with approved asset-quality notes added
+    """_company_payload for a bank, NBFC or insurer (lender.py, insurer.py): the same keys, its template's content.
+    An insurer's says "insurer": "life" | "general"; a life insurer's years carry the EV and VNB from the notes."""
+    # "company" stays as parsed (a life insurer's with its EV and VNB, for Statements); the rest reads the years with
+    # approved asset-quality notes added (a lender's; nothing for an insurer)
+    co = insurer.with_kpis(co, notes)
+    eng = book(co)
     labels, h, q = model.labels(co["dates"]), lender.with_ar(co, notes)["hist"], co.get("quarters")
-    radar = lender.forensic(h, labels, notes)
-    checks = lender.data_checks(co)
+    radar = eng.forensic(h, labels, notes)
+    checks = eng.data_checks(co)
     return {
-        "kind": "lender",
+        "kind": "lender", "insurer": insurer.kind_of(h),
         "company": {"name": co["name"], "kind": "lender", "dates": [d.isoformat() for d in co["dates"]], "hist": co["hist"],
                     "market": co.get("market") or Market().model_dump(),
                     "quarters": q and {"dates": [d.isoformat() for d in q["dates"]], "rows": q["rows"]},
                     "source": co.get("source"), "pl_only": None},
         # ponytail: no TTM for a lender (its ratios don't sum); the quarters' annualised NIM, credit cost, cost-to-income
-        "ttm": None, "ttm_prev": None, "q_ratios": lender.quarter_ratios(co), "years": labels, "hist": h, "sources": None,
-        "ratios": lender.ratios(h),
-        "defaults": lender.defaults(h, exclude=set(excluded), labels_=labels), "default_ends": {},
-        "default_notes": lender.default_notes(h, exclude=set(excluded), labels_=labels),
-        "checks": checks, "share_gap": None, "oneoffs": lender.oneoffs(h, labels),
+        "ttm": None, "ttm_prev": None, "q_ratios": eng.quarter_ratios(co), "years": labels, "hist": h, "sources": None,
+        "ratios": eng.ratios(h),
+        "defaults": eng.defaults(h, exclude=set(excluded), labels_=labels), "default_ends": {},
+        "default_notes": eng.default_notes(h, exclude=set(excluded), labels_=labels),
+        "checks": checks, "share_gap": None, "oneoffs": eng.oneoffs(h, labels),
         "forensic": radar, "rule_checks": model.rule_checks(h, labels, [], checks, notes, radar),
-        "key_numbers": lender.key_numbers(h, labels),
-        "cagrs": {n: lender.cagrs(h, labels, int(n)) for n in ("3", "5")},
-        "valuation": model.VALUATION, "drivers": lender.DRIVERS, "layout": lender.LAYOUT,
+        "key_numbers": eng.key_numbers(h, labels),
+        "cagrs": {n: eng.cagrs(h, labels, int(n)) for n in ("3", "5")},
+        "valuation": model.VALUATION, "drivers": eng.DRIVERS, "layout": eng.LAYOUT,
     }
 
 
@@ -1099,6 +1113,8 @@ def report_part(req: ReportPart):
 
 NOT_FOR_LENDERS = ("Not for banks and NBFCs yet: this reads the non-financial model's lines. The lender template's "
                    "numbers, valuation and checks are all by rules.")
+INSURER_AI = ("AI drafts and written notes aren't set up for insurers yet. Their numbers, valuation and checks are all "
+              "by rules; EV and VNB can be read from the investor presentation on Documents.")
 
 
 def _no_lender(co, what=None):
@@ -1261,6 +1277,8 @@ def _draft_ctx(req):
     the drivers worth asking about (COGS % only on a COGS basis, payable days only once payables exist)."""
     co = req.company.model_dump()
     bank = co.get("kind") == "lender"
+    if insurer.kind_of(co["hist"]):
+        raise HTTPException(422, INSURER_AI)
     eng = lender if bank else model
     labels = model.labels(co["dates"])
     up = co if bank else upgraded(co, [f.model_dump() for f in req.filings], req.notes)
@@ -1669,9 +1687,10 @@ def ask(req: AskRequest):
         why = ("No page of the attached documents uses the question's words. Try other terms (order book, capex, margin)."
                if not picks else "" if req.search_only else "AI is off, so these are the pages that match your words. " + ai.NOT_SET)
         return {"hits": hits, "answer": None, "message": why, "missing": gone}
-    drivers = [(k, lb, kind) for k, lb, kind in (lender.DRIVERS if req.company.kind else model.DRIVERS) if k != "debt_change"]
+    drivers = [] if insurer.kind_of(req.company.hist) else [  # an insurer's answers propose no inputs yet (INSURER_AI)
+        (k, lb, kind) for k, lb, kind in (lender.DRIVERS if req.company.kind else model.DRIVERS) if k != "debt_change"]
     entry, reply, sent, ok = answer_pages(req.company.name, question, docs, picks, hits, drivers)
-    entry["proposal"] = _ask_proposal(req, reply, docs, sent) if ok else None
+    entry["proposal"] = _ask_proposal(req, reply, docs, sent) if ok and drivers else None
     keep_answer(req.slug, entry)
     return {"hits": hits, "answer": entry, "message": "", "missing": gone}
 
@@ -1933,7 +1952,7 @@ def notes_asset_quality(req: NotesRequest):
 def _aq_note(req):
     """read_asset_quality's proposal for the report's year, with the rule checks: the cited pages show the year end and
     the standalone notes (the model's basis), the figures make sense, and how GNPA % and PCR are worked out."""
-    if req.company.kind != "lender":
+    if req.company.kind != "lender" or insurer.kind_of(req.company.hist):
         raise HTTPException(422, "Asset quality and capital are read for banks and NBFCs only.")
     i, end = req.year()
     r, pages = req.report, req.pages()
@@ -2056,6 +2075,8 @@ def _guidance_note_context(doc, co, facts, cite):
 
 def _lender_thesis_facts(doc):
     """Lender facts and approved sources; never reuse industrial FCFF or working-capital facts."""
+    if insurer.kind_of(doc.company.hist):
+        raise HTTPException(422, INSURER_AI)
     pct = "{:.2%}".format
     co, sc, n, out = doc.projection()
     hist, labels = co["hist"], model.labels(co["dates"])
@@ -2475,7 +2496,7 @@ def project(req: ModelRequest):
                                                               v["price"] * v["shares"] if v["price"] and v["shares"] else None, v["wacc"]),
             "tracking": tracking(req, co, v),
             "analyst": req.analyst_case(co, sc),
-            "quarter": (lender if req.lender else model).quarter_track(co, out["base"])}
+            "quarter": (book(co) if req.lender else model).quarter_track(co, out["base"])}
 
 
 class MergerTargetRequest(BaseModel):
@@ -2718,7 +2739,7 @@ app.post("/api/fund")(fund_returns)
 def export(req: ModelRequest):
     co, sc, n, out = req.projection()
     safe = re.sub(r"[^\w\- ]+", "", co["name"], flags=re.ASCII).strip() or "company"  # headers are latin-1
-    return Response((lender if req.lender else model).to_excel(co, sc, n, req.active, req.valuation.model_dump(),
+    return Response((book(co) if req.lender else model).to_excel(co, sc, n, req.active, req.valuation.model_dump(),
                                                                  req.peer_table(co, out["base"][0]),
                                                                  **({} if req.lender else {"deals_in": req.deal_inputs()[0].model_dump()})),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -2872,7 +2893,7 @@ def _saved_company(name, root=None):
 # NSE's basic industries (or industries) of lenders and insurers, which this model doesn't fit. ponytail: by NSE's
 # names; not the "Financial Services" sector, which also holds exchanges, depositories, AMCs and brokers that fit.
 LENDER = re.compile(r"\bbanks?\b|non banking|housing finance|microfinance|\b(life|general) insurance\b|financial institution", re.I)
-INSURER = re.compile(r"\b(life|general) insurance\b", re.I)  # refused: lender.py models banks and NBFCs only
+INSURER = re.compile(r"\b(life|general) insurance\b", re.I)  # insurer.py, not lender.py
 
 
 def _spans(years):
@@ -2916,11 +2937,10 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
             q = sources.bse_quote(c, code)
     name = q["name"]
     kind = q.get("basic_industry") or q.get("industry") or ""
-    if INSURER.search(kind):
-        raise model.Lender(f"{name} is an insurer ({kind}). {lender.INSURER} An Excel export won’t work either.")
     # 6.1: a bank, NBFC or housing financier takes the lender template, read standalone (banks file asset quality and
-    # CET1 only there, and a consolidated bank carries its insurance arm's policyholder funds), quarters too
-    bank = bool(LENDER.search(kind))
+    # CET1 only there, and a consolidated bank carries its insurance arm's policyholder funds), quarters too. An
+    # insurer takes insurer.py's, from its standalone annual filings (from FY2025); its quarters aren't read yet
+    bank, ins = bool(LENDER.search(kind)), bool(INSURER.search(kind))
     yield {"step": f"Listing {name}’s results filings{' on BSE' if exch == 'BSE' else ''}…"}
     if exch == "BSE":  # BSE's list doesn't say the period or basis: each file is read for them below
         fs, ann, qtr, basis = sources.bse_filings(c, code, fresh, today)[:BSE_FILINGS], [], [], ""
@@ -2932,7 +2952,7 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
             cons = False
         basis = "consolidated" if cons else "standalone"
         ann = [f for f in annual if f["consolidated"] == cons][:years]
-        qtr = [f for f in fs if f["kind"] == "quarter" and f["consolidated"] == cons][:quarters]
+        qtr = [] if ins else [f for f in fs if f["kind"] == "quarter" and f["consolidated"] == cons][:quarters]
     notes, read, mappings = [], [], load_mappings(MODELS)
 
     def grab(f, label):
@@ -2973,12 +2993,12 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
             x["file"] = f"BSE {code} {model.fy(model._iso(x['period_end']))} {x['kind']} {basis}.xml"
 
     prev = (old or {}).get("source") or {}  # a refreshed model that was fetched before keeps saying where years came from
-    twin = None if old else _saved_company(name)
+    twin = None if old or ins else _saved_company(name)  # an insurer's export is refused, so it has no upload
     if twin and (twin.get("kind") == "lender") != bank:  # an upload read as the other kind of company: not its years
         twin = None
     other, whose = (old, "this model") if old else (None if separate else twin, "your earlier Excel upload")
     local = False
-    if other is None and local_source is not None:
+    if other is None and local_source is not None and not ins:
         label = getattr(local_source, "LABEL", "a local source")
         yield {"step": f"Reading older years from {label}…"}
         try:
@@ -2992,7 +3012,8 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
             notes.append(f"{label[:1].upper()}{label[1:]} couldn’t be read: "
                          f"{e if isinstance(e, (sources.Offline, ValueError)) else f'its layout looks different ({type(e).__name__})'}")
     try:
-        filed, skipped = (lender.from_filings(name, read, q, least=1 if other else 2, quarters=quarters) if bank else
+        filed, skipped = (insurer.from_filings(name, read, q, least=1 if other else 2) if ins else
+                          lender.from_filings(name, read, q, least=1 if other else 2, quarters=quarters) if bank else
                           model.from_filings(name, read, quarters + read, q, least=1 if other else 2))
         why = None
     except model.Lender:
@@ -3002,7 +3023,9 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
     listed = sources._date((q.get("listed") or "")[:11])
     yield {"step": "Putting the history together…"}
     filled, mism, merged = [], [], []
-    if filed and other and bank:
+    if filed and other and ins:
+        co, filled, mism = insurer.merge(filed, other)
+    elif filed and other and bank:
         co, filled, mism = lender.merge(filed, other)
         if filled:
             first = model.fy(filed["dates"][0])
@@ -3020,14 +3043,15 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
         co = filed
     elif other:
         co = {**other, "market": {**(other.get("market") or {}), **{k: q[k] for k in ("price", "shares", "face_value") if q[k]}},
-              "quarters": (lender if bank else model).filing_quarters(quarters + read) or other.get("quarters")}
+              "quarters": None if ins else (lender if bank else model).filing_quarters(quarters + read) or other.get("quarters")}
     else:
         more = [why]
         if listed and listed.year >= today.year - 2:
             more.append(f"{name} listed on NSE in {listed:%b %Y}, so few results are filed yet.")
         if notes:
             more.append("Some filings couldn’t be read, so trying again may help.")
-        raise ValueError(" ".join([*more, "Upload an Excel export instead."]))
+        raise ValueError(" ".join([*more, "An insurer’s Excel export isn’t read, so this waits for its next annual "
+                                          "results." if ins else "Upload an Excel export instead."]))
     notes += merged
     # older filings with a P&L but no balance sheet fill the P&L history where nothing else has those years
     co["pl_only"] = None if bank else model.pl_only(read, co["dates"]) or None
@@ -3240,8 +3264,8 @@ def _lit(req, co):
     """The warning signs lit now (red and amber rule checks): [{id, name}]."""
     labels = model.labels(co["dates"])
     if req.lender:
-        checks = model.rule_checks(co["hist"], labels, [], lender.data_checks(co), req.notes,
-                                   lender.forensic(co["hist"], labels, req.notes))
+        checks = model.rule_checks(co["hist"], labels, [], book(co).data_checks(co), req.notes,
+                                   book(co).forensic(co["hist"], labels, req.notes))
         return [{"id": c["id"], "name": c["name"]} for c in checks if c["status"] in ("red", "amber")]
     checks = model.rule_checks(co["hist"], labels, model.detect_oneoffs(co["hist"], labels),
                                model.data_checks(req.company.model_dump()), req.notes)
@@ -3254,7 +3278,7 @@ def track_record(doc: "ModelDoc", new_years=(), now=None):
     co, sc, n, out = doc.projection()
     ex = {s: model.expand(sc[s], n) for s in model.SCENARIOS}
     cover = _coverage(out, co, ex, doc.valuation.model_dump())
-    eng = lender if doc.lender else model
+    eng = book(co) if doc.lender else model
     return {**eng.forecast_record(co, ex["base"], out["base"]), "made_at": doc.saved_at,
             "recorded_at": (now or datetime.now()).isoformat(timespec="seconds"), "new_years": list(new_years),
             "values": cover["values"], "price": cover["price"], "implied": cover["implied"], "growth": cover["growth"],
@@ -3293,7 +3317,7 @@ def tracking(req, co, v):
         return None
     if req.lender:
         rec, sv = req.track[-1], v["scenarios"]
-        return {**lender.track(req.track, co), "proposals": [],
+        return {**book(co).track(req.track, co), "proposals": [],
                 "was": {k: rec.get(k) for k in ("last", "made_at", "recorded_at", "new_years", "values", "price", "implied", "flags", "note")},
                 "now": {"values": {s: sv[s]["per_share"] if (sv[s]["per_share"] or 0) > 0 else None
                                    for s in model.SCENARIOS}, "price": v["price"],
@@ -4404,7 +4428,7 @@ def peer_rows(symbols):
                 yrs.setdefault(w, []).append(y)
             yield {"row": {"symbol": sym, "name": co["name"], "year": payload["years"][-1], "price": m.get("price"),
                            "at": src["price_at"], "source": "; ".join(f"{_spans_text(v)}: {w}" for w, v in yrs.items()),
-                           "metrics": (lender if co.get("kind") == "lender" else model).peer_metrics(
+                           "metrics": (book(co) if co.get("kind") == "lender" else model).peer_metrics(
                                payload["hist"], m.get("price"), m.get("shares"))}}
         except (sources.Offline, ValueError) as e:  # fetch_company's upload advice is for adding a company, not a peer
             yield {"row": {"symbol": sym, "name": sym, "error": str(e).replace(" Upload an Excel export instead.", "")[:500]}}
@@ -4510,7 +4534,7 @@ def list_models(root=None):
         try:
             doc = load_model(model_id, root)
             co, sc, n = doc.args()
-            eng = lender if doc.lender else model
+            eng = book(co) if doc.lender else model
             ex = {s: model.expand(sc[s], n) for s in model.SCENARIOS}
             projs = {s: eng.project(co["hist"], ex[s], n) for s in model.SCENARIOS}
             last = projs[doc.active][-1]["total_income" if doc.lender else "revenue"]
@@ -4608,13 +4632,14 @@ def _coverage(projs, co, ex, val):
     or why there's no value. Only base gets the reverse DCF (about 50 runs), not the grids or the note. A lender: the
     residual-income values, and the market-implied RoE against the base case's steady-state RoE (implied_kind "roe")."""
     if co.get("kind") == "lender":
-        v = lender.valuation(projs, co["hist"], val, co["market"])
+        v = book(co).valuation(projs, co["hist"], val, co["market"])
         sv = v["scenarios"]
         pos = {s: sv[s]["per_share"] if (sv[s]["per_share"] or 0) > 0 else None for s in model.SCENARIOS}
         return {"price": v["price"], "values": pos, "implied": v["implied_roe"], "growth": sv["base"]["roe_t"],
                 "implied_kind": "roe", "lender": True, "multiples": {"pe": v["pe"], "ev_ebitda": None, "pb": v["pb"]},
                 "mcap": _mcap(v), "quality": None,
                 "why": None if pos["base"] is not None else "no share count" if not v["shares"] else
+                "no embedded value typed" if v.get("insurer") == "life" and v.get("ev0") is None else
                 "Ke doesn't clear terminal growth" if v["error"] else "equity value is negative on these inputs"}
     v = model.valuation(projs, co["hist"], val, ex["base"], co["market"], inputs={"base": ex["base"]})
     sv = v["scenarios"]
@@ -5466,6 +5491,9 @@ def with_filing(co: Company, f):
     c, f_end = co.model_dump(), model._iso(f.get("period_end") or "")
     lend, basis, q = c.get("kind") == "lender", (c.get("source") or {}).get("basis"), c.get("quarters")
     quarters = lender.filing_quarters if lend else model.filing_quarters  # a lender's quarters keep its own lines
+    eng = book(c) if lend else None
+    if eng is not lender and lend and f.get("kind") != "annual":
+        return None, "An insurer’s quarters aren’t read yet; its annual results add a year."
     if f_end is None:
         return None, "The filing doesn’t say which period it covers."
     if f.get("consolidated") is not None and basis in ("consolidated", "standalone") and f["consolidated"] != (basis == "consolidated"):
@@ -5477,10 +5505,10 @@ def with_filing(co: Company, f):
             return None, f"The model already has {model.fy(f_end)}."
         if not 330 <= (f_end - last).days <= 400:
             return None, f"The model’s last year is {model.fy(last)}, so {model.fy(f_end)} would leave a gap. Add the missing year first."
-        row = (lender.filing_row if lend else model.filing_row)(f["facts"])
-        if row is None:
+        row = (eng.filing_row if lend else model.filing_row)(f["facts"])
+        if row is None or (eng is not lender and lend and insurer.kind_of(eng.derive([row])) != eng.kind):
             return None, "The filing has no balance sheet, so its year can’t be added."
-        new = (lender.derive if lend else model._derive)([c["hist"][-1], row])[-1]  # the years before stay as they are
+        new = (eng.derive if lend else model._derive)([c["hist"][-1], row])[-1]  # the years before stay as they are
         m, src, n = c["market"], c.get("source"), len(c["dates"])
         pad = lambda xs: [*(xs or [None] * n), None]  # noqa: E731  no price or share count yet for the new year
         c.update(dates=[*c["dates"], f_end], hist=[*c["hist"], new],
