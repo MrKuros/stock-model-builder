@@ -279,6 +279,14 @@ class Endpoints(unittest.TestCase):
         self.assertEqual(len(json.loads((self.root / server.PORTFOLIO).read_text())["transactions"]), 1)
         bad = self.client.post("/api/portfolio", json={"holdings": [], "transactions": [t("2024-06-03", "TCS", "sell", 0, 1)]})
         self.assertEqual(bad.status_code, 422)
+        late = self.client.post("/api/portfolio", json={"holdings": [], "transactions": [t("2099-06-03", "TCS", "buy", 1, 1)]})
+        self.assertEqual(late.status_code, 422)
+        # a pasted tradebook names the trade that's wrong: a year typed as 2099, a price past any share's
+        rows = (FIX / "portfolio" / "zerodha_tradebook.csv").read_text().splitlines()
+        rows[1] = rows[1].replace("2023", "2099")
+        msg = self.client.post("/api/portfolio/parse", json={"text": "\n".join(rows)}).json()["detail"]
+        self.assertIn("Trade 1 (2099-", msg)
+        self.assertIn("in the future", msg)
         # damaged: never written over
         (self.root / server.PORTFOLIO).write_text("{oops")
         self.assertEqual(self.client.post("/api/portfolio", json={"holdings": [], "transactions": []}).status_code, 409)

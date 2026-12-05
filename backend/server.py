@@ -3510,6 +3510,8 @@ class Txn(BaseModel):
             raise ValueError(f"a {self.type} needs a ratio, like 1:1")
         if self.type not in ("bonus", "split") and not (self.qty > 0 and (self.price > 0 or self.type == "buy")):
             raise ValueError(f"a {self.type} needs a quantity above 0 and a price")
+        if self.type in ("buy", "sell", "dividend") and self.date > datetime.now(events.IST).date():
+            raise ValueError(f"a {self.type} dated {self.date} is in the future: check the year")
         return self
 
 
@@ -3776,10 +3778,16 @@ def portfolio_parse(req: ParseText):
     if got is not None:
         (txns, errors, skipped), hs = got, []
         if not errors:
-            try:
-                txns = [Txn.model_validate(t).model_dump(mode="json") for t in txns]
-            except ValidationError as e:
-                raise HTTPException(422, "Nothing saved. " + "; ".join(x["msg"] for x in e.errors()[:5])) from None
+            ok, bad = [], []
+            for i, t in enumerate(txns, 1):  # each trade checked alone, so a problem names its trade
+                try:
+                    ok.append(Txn.model_validate(t).model_dump(mode="json"))
+                except ValidationError as e:
+                    bad.append(f"Trade {i} ({t.get('date')} {t.get('symbol')}): " + "; ".join(
+                        f"{x['loc'][0]} {x['msg'].lower()}" if x["loc"] else x["msg"].removeprefix("Value error, ") for x in e.errors()))
+            if bad:
+                raise HTTPException(422, "Nothing saved. " + "; ".join(bad[:5]) + (f"; and {len(bad) - 5} more" if len(bad) > 5 else ""))
+            txns = ok
     else:
         (hs, errors), txns, skipped = parse_holdings(req.text), [], 0
     if errors:
