@@ -3818,7 +3818,11 @@ def sheet_text(data):
             if any(v not in (None, "") for v in r):
                 w.writerow(["" if v is None else v.date().isoformat() if isinstance(v, datetime) else v for v in r])
         texts.append(out.getvalue())
-    return next((t for t in texts if ledger.read_trades(t) is not None), texts[0] if texts else "")
+    text = next((t for t in texts if ledger.read_trades(t) is not None), texts[0] if texts else "")
+    if not text.strip():  # else the paste box stays empty with no word why
+        raise ValueError("This workbook's first sheet has nothing in it. Open the file, check it is the tradebook or holdings "
+                         "export, and upload it again (or save it as CSV).")
+    return text
 
 
 async def portfolio_sheet(file: UploadFile):

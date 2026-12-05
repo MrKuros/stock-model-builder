@@ -326,6 +326,11 @@ class Endpoints(unittest.TestCase):
         big = self.client.post("/api/portfolio/sheet", files={"file": ("bomb.xlsx", bomb.getvalue())})
         self.assertEqual(big.status_code, 422)
         self.assertIn("too large once unpacked", big.json()["detail"])
+        empty = io.BytesIO()
+        openpyxl.Workbook().save(empty)
+        r = self.client.post("/api/portfolio/sheet", files={"file": ("empty.xlsx", empty.getvalue())})
+        self.assertEqual(r.status_code, 422, "an empty workbook says so, not an empty paste box")
+        self.assertIn("nothing in it", r.json()["detail"])
         # a holdings export with a title above its header and a total under it
         hs, errors = server.parse_holdings("Holdings as on 30-06-2024\nClient,AB1234\nInstrument,Qty.,Avg. cost,LTP\n"
                                            "TCS,1,3000,3500\nINFY,2,1400,1500\nTotal,,,6500\n")

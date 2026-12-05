@@ -299,7 +299,7 @@ function Paste({ onDone }: { onDone: (p: PortfolioView) => void }) {
     <details className="fold pf-paste">
       <summary>Paste or upload CSV or Excel <span className="small muted">holdings, or a broker’s tradebook</span></summary>
       <p className="pf-file small"><label className="btn">Upload a CSV or Excel file<input type="file" accept=".csv,.txt,.xlsx,text/csv" className="sr"
-        onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setErr(null); setText(await readSheet(f).catch(x => { setErr((x as Error).message); return '' })) } }} /></label>
+        onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setErr(null); const t = await readSheet(f).catch(x => { setErr((x as Error).message); return null }); if (t?.trim()) setText(t); else if (t != null) setErr('That file is empty.') } }} /></label>
         <span className="muted">Read here, then check it and press Add.</span></p>
       <label className="sr" htmlFor="pf-csv">Holdings, one per line: symbol, quantity, average cost</label>
       <textarea id="pf-csv" className="paste" rows={6} value={text} onChange={e => setText(e.target.value)} spellCheck={false}
