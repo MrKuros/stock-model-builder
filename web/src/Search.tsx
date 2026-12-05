@@ -72,6 +72,7 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
     const words = query.trim()
     if (words.length < 2) { box.current?.focus(); return }
     ctl.current?.abort()
+    if (slugs && !slugs.length) { setGot(null); setBusy(null); return } // the tag or list has no documents: nothing to search (said below the filters)
     const c = ctl.current = new AbortController()
     setBusy(answer ? 'Reading the best pages across companies (about 30 seconds)…' : 'Searching…')
     setError(null)
@@ -94,6 +95,9 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
 
   const docs = lib ? Object.values(lib.documents).reduce((s, n) => s + n, 0) : 0
   const withDocs = lib ? Object.values(lib.documents).filter(Boolean).length : 0
+  // a tag or list picked: the headline counts its companies and documents, not the whole library's
+  const what = on.tag ? `tagged “${on.tag}”` : `in the list “${on.list}”`
+  const inDocs = inGroup.reduce((n, m) => n + (lib?.documents[slugOf(m.id)] ?? 0), 0)
   const groups: { slug: string; company: string; hits: SearchHit[] }[] = []
   for (const h of got?.hits ?? []) { // a company's pages come together, best company first
     if (groups.at(-1)?.slug !== h.slug) groups.push({ slug: h.slug, company: h.company, hits: [] })
@@ -101,6 +105,8 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
   }
   const full = groups.filter(g => got?.every[g.slug]).length
   const answerLine = !lib ? null : !docs ? <>No company in your library has documents attached yet.</>
+    : !got && group ? (inGroup.length ? <>{plural(inGroup.length, 'company', 'companies')} {what} with {plural(inDocs, 'document')} to search.</>
+      : <>No company {what} has documents attached.</>)
     : !got ? <>{plural(withDocs, 'company', 'companies')} with {plural(docs, 'document')} ({plural(lib.searched.pages, 'page')}) to search.</>
     : !groups.length ? <>No page uses those words{got.searched.companies < withDocs ? ' in the companies and documents picked' : ''}.</>
     : <><b>{plural(full, 'company', 'companies')}</b> {full === 1 ? 'uses' : 'use'} all your words{groups.length > full ? <>; {plural(groups.length - full, 'more')} use some of them</> : ''}.
@@ -154,7 +160,7 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
                   <option value="">All sectors</option>
                   {sectors.map(s => <option key={s} value={s}>{s}</option>)}</select></div>}
             </div>
-            {group && !inGroup.length && <p className="small muted" role="status">No company {on.tag ? `tagged “${on.tag}”` : `in the list “${on.list}”`} has documents attached, so there is nothing to search.</p>}
+            {group && !inGroup.length && <p className="small muted" role="status">No company {what} has documents attached, so there is nothing to search.</p>}
             {ai && !aiOn && <p className="small muted">{HOSTED ? 'AI answers are unavailable on this shared site right now, so' : <>AI is off (<code>LLM_CMD</code> isn’t set), so</>} this
               lists the pages that use your words; no answer is written.</p>}
           </form>
