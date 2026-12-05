@@ -103,7 +103,7 @@ export const PAGE_META: Record<Page, PageMeta> = {
   documents: { label: 'Documents', group: 'Sources', purpose: 'The filings read for this model, where each number came from, and what is missing.',
     about: 'Filings and documents read for this model, data lineage for every number, and what each missing document would unlock.',
     keywords: 'annual report filings sources lineage pdf audit trail documents' },
-  ask: { label: 'Ask the filings', group: 'Sources', purpose: 'Questions answered only from this model’s documents, with page citations.',
+  ask: { label: 'Ask the filings', group: 'Sources', purpose: 'Questions answered from this model’s documents and figures, with page citations.',
     about: 'Questions answered only from the documents attached to this model, with page citations.',
     keywords: 'ask question search filings citations' },
   'what-changed': { label: 'What changed', group: 'Sources', purpose: 'Two documents of one kind side by side: what was added, dropped or changed.',

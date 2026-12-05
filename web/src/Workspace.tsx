@@ -423,14 +423,14 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
       const qt = proj?.quarter
       const qline = qt && quarterWords({ ...qt, rev: qt.lines.find(l => l.key === 'revenue')?.gap ?? null, pat: qt.lines.find(l => l.key === 'pat')?.gap ?? null, lines: qt.lines })
       page = <div className="trk-page">
-        <PageHead page="tracking" purpose={`Reported results vs this model’s forecast: ${lender ? 'quarters against the current year’s run-rate on the lender lines (NII, provisions, NIM, asset quality),' : 'quarters against the current year’s run-rate,'} variance by line and driver${scored ? ', forecast hit rate, and the effect on fair value' : ''}.`}
+        <PageHead page="tracking"
           answer={scored ? <><Changed doc={doc} setDoc={setDoc} projection={proj} answerOnly />{qline ? ` ${qline}.` : ''}</>
             : qline ? <>{qline}.</>
             : <>No new results since the model was built{since ? ` (${when(since).replace(/ \d{4}$/, '')})` : ''}. Latest filed: {lastQ ? qfy(lastQ) : fy(histYears[nHist - 1])}.</>} />
-        <FeedResults company={company} doc={doc} setDoc={setDoc} onResults={onResults} />
-        <ResultsReview doc={doc} setDoc={setDoc} projection={proj} />
-        {company.quarters?.dates.length ? <VarianceSheet name={company.name} quarters={company.quarters} lender={lender ? parsed.q_ratios ?? true : undefined} /> : null}
         {qt && <QuarterCard q={qt} />}
+        {company.quarters?.dates.length ? <VarianceSheet name={company.name} quarters={company.quarters} lender={lender ? parsed.q_ratios ?? true : undefined} /> : null}
+        <ResultsReview doc={doc} setDoc={setDoc} projection={proj} />
+        <FeedResults company={company} doc={doc} setDoc={setDoc} onResults={onResults} />
         {scored
           ? <><Changed doc={doc} setDoc={setDoc} projection={proj} full />
               <section className="blk" id="by-input" tabIndex={-1}><Accuracy doc={doc} setDoc={setDoc} projection={proj} /></section>
@@ -615,8 +615,7 @@ function Versions({ versions, slug, open, name, onRestore, href }: {
   const [ask, setAsk] = useState<ModelSummary | null>(null)
   const label = (x: ModelSummary) => { const ver = x.id.split('/')[1]; return x.saved_at ? `${when(x.saved_at)}${ver.length > 10 ? `, ${clock(x.saved_at).slice(-5)}` : ''}` : ver }
   return <>
-    <PageHead page="versions" purpose={<>One saved version of the {name} model per day it changed, plus any kept on
-      a replace or restore. Open one read-only, or restore it.</>}
+    <PageHead page="versions"
       answer={versions.length <= 1 ? <>Only the current version so far. A new one is kept each day the model changes.</>
         : <>{versions.length} versions, the newest {versions[0].saved_at ? when(versions[0].saved_at) : 'today'}.</>} />
     {versions.length > 1 && <ul className="ver-list">{versions.map((x, i) => {
