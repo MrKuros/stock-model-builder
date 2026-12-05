@@ -2,7 +2,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode }
 import { Menu } from './Shell'
 import { useWidth } from './Ruler'
 import { niceTicks } from './Chart'
-import { api, fmt, money, postJson, rs, signed, type Holding, type Ledger, type PortfolioHistory, type PortfolioView, type Txn, type TxnType } from './lib'
+import { api, fmt, money, postJson, px, signed, type Holding, type Ledger, type PortfolioHistory, type PortfolioView, type Txn, type TxnType } from './lib'
 import { Notice } from './ui/Notice'
 import { TableWrap } from './ui/Table'
 
@@ -13,7 +13,7 @@ const TYPES: Record<TxnType, string> = { buy: 'Buy', sell: 'Sell', dividend: 'Di
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const day = (d: string) => `${+d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`
 const num = (s: string) => Number(s.replace(/^\s*(rs\.?|₹)/i, '').replace(/[,\s]/g, '') || 'x')
-const rsx = (v: number | null | undefined) => v == null ? '–' : `${v < 0 ? '−' : v > 0 && money(v) !== '0' ? '+' : ''}Rs ${money(Math.abs(v))}`
+const rsx = (v: number | null | undefined) => v == null ? '–' : `${money(Math.abs(v)) === '0' ? '' : v < 0 ? '−' : '+'}Rs ${money(Math.abs(v))}`
 const pct = (v: number | null | undefined) => v == null ? '–' : signed(v, 'pct')
 const ratio = (t: { type: TxnType; ratio: [number, number] | null }) => t.ratio
   ? t.type === 'bonus' ? `${t.ratio[0]} free for every ${t.ratio[1]} held` : `${t.ratio[1]} share${t.ratio[1] === 1 ? '' : 's'} became ${t.ratio[0]}` : ''
@@ -113,7 +113,7 @@ function TaxView({ l }: { l: Ledger }) {
     </TableWrap>
     <p className="small-note">Rules as of {day(r.as_of)} (Union Budget 2024) — check the latest rules: listed shares held over 12 months are long-term,
       taxed at {fmt(r.ltcg_rate, 'pct')} on gains above Rs {money(r.ltcg_exempt)} a year; short-term gains at {fmt(r.stcg_rate, 'pct')}.
-      Sales before that date: {fmt(r.before.stcg_rate, 'pct')} short-term and {fmt(r.before.ltcg_rate, 'pct')} long-term above Rs {money(r.before.ltcg_exempt)}
+      Sales before that date: {fmt(r.before.stcg_rate, 'pct')} short-term and {fmt(r.before.ltcg_rate, 'pct')} long-term above Rs {money(r.before.ltcg_exempt)}{' '}
       (this rough tax uses the rates for the year’s end). A short-term loss is set against gains first. Not shown: shares bought before
       1 Feb 2018 (their cost can be the 31 Jan 2018 price), surcharge and cess, and losses carried from other years.
       Information only, not tax advice.</p>
@@ -151,7 +151,8 @@ function ValueChart({ s }: { s: NonNullable<PortfolioHistory['series']> }) {
   </div>
 }
 
-const blank = (sym = ''): Txn => ({ date: new Date().toISOString().slice(0, 10), symbol: sym, type: 'buy', qty: 0, price: 0, charges: 0, ratio: null })
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
+const blank = (sym = ''): Txn => ({ date: today(), symbol: sym, type: 'buy', qty: 0, price: 0, charges: 0, ratio: null })
 
 /** The transactions: add, edit and delete; opening holdings given a date; bonuses and splits found in kept corporate actions. */
 export function TransactionsSection({ p, onSave, symbols }: { p: PortfolioView; onSave: SaveAll; symbols: string[] }) {
@@ -194,7 +195,7 @@ export function TransactionsSection({ p, onSave, symbols }: { p: PortfolioView; 
             <th scope="col">Charges</th><th scope="col">Amount</th><th scope="col"><span className="sr">Actions</span></th></tr></thead>
           <tbody>{order.map(([t, i]) => <tr key={i}>
             <th scope="row">{day(t.date)}</th><td>{t.symbol}</td><td>{TYPES[t.type]}{t.ratio && <span className="pf-sub">{ratio(t)}</span>}</td>
-            <td>{t.ratio ? '–' : money(t.qty)}</td><td>{t.ratio ? '–' : rs(t.price)}</td><td>{t.charges ? rs(t.charges) : '–'}</td><td>{rsx(amount(t))}</td>
+            <td>{t.ratio ? '–' : money(t.qty)}</td><td>{t.ratio ? '–' : px(t.price)}</td><td>{t.charges ? px(t.charges) : '–'}</td><td>{rsx(amount(t))}</td>
             <td><Menu label={`More for the ${t.symbol} ${t.type} on ${day(t.date)}`} items={[
               { label: 'Edit', onClick: () => setForm({ t, at: i }) },
               { label: 'Delete', danger: true, onClick: () => save(txns.filter((_, j) => j !== i),
