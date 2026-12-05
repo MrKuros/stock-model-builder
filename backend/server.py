@@ -3713,6 +3713,9 @@ def portfolio_parse(req: ParseText):
     return {"holdings": hs, "transactions": txns, "skipped": skipped, "kind": "holdings" if got is None else "transactions"}
 
 
+SHEET_UNPACKED_MAX = 60 * 1024 * 1024  # bytes an uploaded .xlsx may unpack to
+
+
 def sheet_text(data):
     """An Excel (.xlsx) export -> CSV text for the paste box: the first sheet with a tradebook in it, else the first
     sheet; dates written as 2024-04-12. ValueError when it isn't an .xlsx file."""
@@ -3721,6 +3724,11 @@ def sheet_text(data):
     if data[:2] != b"PK":
         raise ValueError("This file isn't an Excel workbook (.xlsx), or it has a password. Save an old .xls file, or one with a "
                          "password, as .xlsx without a password or as CSV first.")
+    try:  # a zip that unpacks far beyond its size (a "zip bomb") is refused before openpyxl reads it
+        if sum(i.file_size for i in zipfile.ZipFile(io.BytesIO(data)).infolist()) > SHEET_UNPACKED_MAX:
+            raise ValueError("This workbook is too large once unpacked. Export a shorter date range, or save it as CSV.")
+    except zipfile.BadZipFile as e:
+        raise ValueError(f"Couldn't read this workbook ({e}).") from None
     try:
         wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except (zipfile.BadZipFile, OSError, KeyError, ValueError) as e:

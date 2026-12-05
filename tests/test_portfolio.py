@@ -9,6 +9,7 @@ import io
 import json
 import tempfile
 import unittest
+import zipfile
 from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -311,6 +312,12 @@ class Endpoints(unittest.TestCase):
         bad = self.client.post("/api/portfolio/sheet", files={"file": ("old.xls", b"\xd0\xcf\x11\xe0 old excel")})
         self.assertEqual(bad.status_code, 422)
         self.assertIn("Save an old .xls file", bad.json()["detail"])
+        bomb = io.BytesIO()  # 70 MB of one repeated byte packs to well under 1 MB: refused before openpyxl unpacks it
+        with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("xl/sharedStrings.xml", b"a" * (70 * 1024 * 1024))
+        big = self.client.post("/api/portfolio/sheet", files={"file": ("bomb.xlsx", bomb.getvalue())})
+        self.assertEqual(big.status_code, 422)
+        self.assertIn("too large once unpacked", big.json()["detail"])
         # a holdings export with a title above its header and a total under it
         hs, errors = server.parse_holdings("Holdings as on 30-06-2024\nClient,AB1234\nInstrument,Qty.,Avg. cost,LTP\n"
                                            "TCS,1,3000,3500\nINFY,2,1400,1500\nTotal,,,6500\n")
