@@ -8,3 +8,4 @@
 .ix-table tbody th { min-width: 130px; white-space: normal; }
 .indices .blk { scroll-margin-top: 12px; }
 .ix-co td.txt { text-align: left; }
+.ix-act { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }

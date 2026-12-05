@@ -34,11 +34,12 @@ export const useEconomy = () => useCached<EconomyData>('economy', () => api<Omit
 /** One series of the answer, if it came. */
 export const ecoSeries = (d: EconomyData | null, key: EcoSeries['key']) => d?.series?.find(s => s.key === key) ?? null
 
+/** The source in one closed line, the full citation and link inside; the RBI rate's last change stays in view. */
 function Source({ s }: { s: EcoSeries }) {
-  if (s.source === 'RBI') return <p className="small muted">Source: {s.cite}.{s.latest.since && <> Last changed {day(s.latest.since)}.</>}</p>
+  if (s.source === 'RBI') return <details className="eco-src small muted"><summary>Source: RBI{s.latest.since && <> · last changed {day(s.latest.since)}</>}</summary>{s.cite}.</details>
   const bases = s.bases.length > 1 ? ` Base year ${s.bases[s.bases.length - 1].base} from ${month(s.bases[s.bases.length - 1].from)}, base ${s.bases[0].base} before.` : ''
-  return <p className="small muted">Source: MoSPI. {s.release}.{bases}{' '}
-    {s.link && <a href={s.link} target="_blank" rel="noopener noreferrer">Open on eSankhyiki</a>}</p>
+  return <details className="eco-src small muted"><summary>Source: MoSPI</summary>
+    {s.release}.{bases}{s.link && <> <a href={s.link} target="_blank" rel="noopener noreferrer">Open on eSankhyiki</a></>}</details>
 }
 
 /** Economy: India's main economic numbers from MoSPI and RBI, the latest and about ten years back, each with a plain
@@ -46,11 +47,12 @@ function Source({ s }: { s: EcoSeries }) {
 export default function Economy() {
   const data = useEconomy()
   const series = data?.series ?? []
+  const cpi = ecoSeries(data, 'cpi'), gsec = ecoSeries(data, 'gsec10'), repo = ecoSeries(data, 'repo')
   return (
     <main id="main" className="page eco-page" tabIndex={-1} aria-busy={!data}>
-      <PageHead label="Library" title="Economy" purpose={<>India’s main economic numbers, the latest and the last ten years, from MoSPI (the statistics ministry) and RBI (the
-        central bank). Two of them feed a DCF: the 10-year government bond yield as the risk-free rate, and inflation as a check on
-        terminal growth. <a href="#eco-use">How they feed a valuation</a>.</>} />
+      <PageHead label="Library" title="Economy" purpose={<>India’s main economic numbers over ten years, from MoSPI (the statistics ministry) and RBI (the central bank).</>}
+        loading={!data} answer={cpi && gsec && <>CPI inflation {pct(cpi.latest.value)} ({cpi.latest.period}); the 10-year bond yield, a DCF’s risk-free rate,
+          {' '}{pct(gsec.latest.value)} ({gsec.latest.period}){repo && <>; repo rate {pct(repo.latest.value)}</>}.</>} />
 
       {data?.error && <Notice kind="error" title="The economy figures couldn’t be read.">{data.error} Reload the page to try again.</Notice>}
       {data && !data.error && data.problems.length > 0 && <Notice kind="warn" title="Some figures are missing.">{data.problems.join(' ')}</Notice>}
@@ -70,8 +72,8 @@ export default function Economy() {
           hours; the charts show {series.some(s => s.frequency === 'quarterly') ? 'months, and quarters for GDP' : 'months'}.</p>}
       </section>
 
-      <section className="pane eco-terms" id="eco-use" aria-labelledby="eco-use-h">
-        <h2 id="eco-use-h">How they feed a valuation</h2>
+      <details className="fold eco-terms" id="eco-use">
+        <summary>How they feed a valuation</summary>
         <dl>
           <div><dt>Risk-free rate</dt><dd>A DCF starts the cost of equity from the return on a loan with no default risk. In India that is usually the
             10-year government bond yield. On a company’s Valuation page you can use today’s yield with one click.</dd></div>
@@ -80,7 +82,7 @@ export default function Economy() {
           <div><dt>Base year</dt><dd>Price and output indexes are measured against a base year. When MoSPI moves to a new base, this page uses the new
             series from its first month and the old one before.</dd></div>
         </dl>
-      </section>
+      </details>
     </main>
   )
 }

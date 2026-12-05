@@ -8,3 +8,5 @@
 .eco-terms dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 24px; margin: 0; }
 .eco-terms dt { font-weight: 700; }
 .eco-terms dd { margin: 2px 0 0; color: var(--ink-2); font-size: var(--fs-14); }
+.eco-src summary { cursor: pointer; }
+.eco-src[open] summary { margin-bottom: 4px; }

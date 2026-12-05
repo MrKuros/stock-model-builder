@@ -54,12 +54,10 @@ function IndexList() {
   const ok = d && !d.error ? d : null
   return <>
     <PageHead label="Library" title="Indices"
-      purpose={<>Every Nifty index on the last trading day: its level, the day’s change and its valuation (<T k="pe" />, <T k="pb" /> and dividend yield).
-        Open an index to see where today’s P/E sits in its own history.</>}
+      purpose={<>Every Nifty index on the last trading day with its <T k="pe" />, <T k="pb" /> and dividend yield. Open one to see its history.</>}
       loading={!d} answer={d?.error ? null : n50 && ok && <>Nifty 50 at {rs(n50.close ?? 0)} ({signed(n50.change_pct, 'pct')}) on {when(ok.date)}: P/E {val('pe', n50.pe)},
         P/B {val('pb', n50.pb)}, dividend yield {val('dy', n50.dy)}.</>} />
     {d?.error && <Notice kind="error" alert>Couldn’t read NSE’s indices file: {d.error}</Notice>}
-    <Explain />
     {ok && <>
       <nav className="chips ix-jump" aria-label="Index groups">
         {ok.groups.map(g => <a key={g.key} className="chip-b" href={`#ix-${g.key}`}>{g.label} <span className="cnt">{ok.indices.filter(r => r.group === g.key).length}</span></a>)}
@@ -68,12 +66,13 @@ function IndexList() {
       <p className="small-note">From NSE’s <a href={ok.source} target="_blank" rel="noreferrer">daily indices file of {when(ok.date)}</a> (one file each trading day,
         after the close). Groups are set by rules on each index’s name.</p>
     </>}
+    <Explain />
   </>
 }
 
 /** What an index's P/E, P/B and yield mean, in plain words. */
 function Explain() {
-  return <details className="fold" open>
+  return <details className="fold">
     <summary>What these numbers mean</summary>
     <ul className="small ix-explain">
       <li><b>P/E</b> (price to earnings): the combined market value of the index’s companies divided by their combined profit over the last four quarters.
@@ -143,7 +142,7 @@ function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | 
     <p className="ix-back"><a className="back" href="/indices">← All indices</a></p>
     <PageHead label="Indices" title={h?.name ?? name}
       purpose={<>Where today’s <T k="pe" />, <T k="pb" /> and dividend yield sit against this index’s own history, at each month end.</>}
-      loading={!h && !err} answer={pe && pe.current != null && <>P/E {val('pe', pe.current)} on {when(h!.date)}
+      loading={!h && !err} answer={pe && pe.current != null && <>{h!.close.at(-1) != null && <>Closed at {rs(h!.close.at(-1)!)}; </>}P/E {val('pe', pe.current)} on {when(h!.date)}
         {pe.percentile != null ? <>, the {nth(pe.percentile)} percentile of its month ends over {h!.years} {h!.years === 1 ? 'year' : 'years'} (median {val('pe', pe.median)}).</> : '.'}</>} />
     {err && <Notice kind="error" alert>{err}</Notice>}
     {h?.error && <Notice kind="warn">NSE stopped answering after {h.read} of {h.months + 1} files: {h.error} What was read is shown.</Notice>}
@@ -152,11 +151,6 @@ function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | 
     </div>
     {busy && !err && <p className="small muted" role="status">Reading NSE’s month-end files, one a second{h ? `: ${h.read} of about ${h.months + 1}` : ''}…</p>}
     {h && st && <>
-      <div className="card wb-hero" role="group" aria-label={`${h.name} today`}>
-        <p className="kpi"><span className="label">Close</span><b className="sm">{h.close.at(-1) == null ? '–' : rs(h.close.at(-1)!)}</b><span className="small">{when(h.date)}</span></p>
-        {(['pe', 'pb', 'dy'] as Key[]).map(k => <p key={k} className="kpi"><span className="label">{NAME[k]}</span><b className="sm">{val(k, st[k].current)}</b>
-          <span className="small">{st[k].percentile != null ? `${nth(st[k].percentile!)} percentile` : 'too few month ends'}</span></p>)}
-      </div>
       <section className="blk" aria-labelledby="ix-st-h">
         <h2 id="ix-st-h">Today against its own history</h2>
         <TableWrap label="Valuation against its history" units={`month ends, ${when(h.dates[0])} to ${when(h.date)}`}>
@@ -165,13 +159,12 @@ function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | 
               <th scope="col">Average ± 1 SD</th><th scope="col">5th–95th percentile</th><th scope="col">Low – high</th></tr></thead>
             <tbody>{(['pe', 'pb', 'dy'] as Key[]).map(k => { const s = st[k]; return <tr key={k}>
               <th scope="row" className="txt">{k === 'dy' ? NAME[k] : <T k={k} />}</th><td><b>{val(k, s.current)}</b></td>
-              <td>{s.percentile != null ? nth(s.percentile) : '–'}</td><td>{val(k, s.median)}</td>
+              <td>{s.percentile != null ? nth(s.percentile) : 'too few month ends'}</td><td>{val(k, s.median)}</td>
               <td>{s.mean != null && s.sd != null ? `${val(k, s.mean - s.sd)} – ${val(k, s.mean + s.sd)}` : '–'}</td>
               <td>{s.p5 != null ? `${val(k, s.p5)} – ${val(k, s.p95)}` : '–'}</td><td>{s.min != null ? `${val(k, s.min)} – ${val(k, s.max)}` : '–'}</td></tr> })}</tbody>
           </table>
         </TableWrap>
-        <p className="small muted">Percentile: the share of month ends at or below today. The 80th percentile means the index was cheaper than today 80% of the time
-          on P/E or P/B (for dividend yield, a high percentile means a high yield, so cheaper).</p>
+        <p className="small muted">Percentile: the share of month ends at or below today. On P/E or P/B, the 80th means it was cheaper 80% of the time (on yield, dearer).</p>
       </section>
       <Bands h={h} pick={pick} setPick={setPick} />
       <p className="small-note">From NSE’s published daily indices files: the last trading day of each month and the latest day ({h.read} files,{' '}
@@ -300,10 +293,12 @@ function Constituents({ name, models }: { name: string; models: ModelSummary[] |
     <h2 id="ix-co-h">Companies in this index</h2>
     <p className="small">{d.rows.length} companies. {yours.length ? `You model ${yours.length} of them, listed first.` : 'You model none of them yet.'}
       {' '}NSE reviews the list twice a year (March and September).</p>
-    {slugs.length > 0 && <p className="small"><a href={`/${viewSearch({ tag: '', list: '', index: d.name, sector: '', industry: '', group: 'none' })}`}>Filter your library by this index</a>
-      {' '}<span className="muted">Unlike a list, the filter reads NSE’s current list of the index, so it keeps up when NSE changes it.</span></p>}
-    {slugs.length > 0 && book && !book.damaged && <p className="small"><button type="button" className="btn" onClick={() => void keep()}>Keep as a list</button>
-      {' '}<span className="muted">Saves the ones you model as the list “{d.name}”, to filter Coverage, Screens and Search by it.</span></p>}
+    {slugs.length > 0 && <p className="small ix-act"><a className="btn" href={`/${viewSearch({ tag: '', list: '', index: d.name, sector: '', industry: '', group: 'none' })}`}>Filter your library by this index</a>
+      {book && !book.damaged && <button type="button" className="link" onClick={() => void keep()} aria-describedby="ix-keep-why">Keep as a list</button>}</p>}
+    {slugs.length > 0 && <details className="fold"><summary>Filter or list: which to use</summary>
+      <p className="small">The filter reads NSE’s current list of the index, so it keeps up when NSE changes it.</p>
+      {book && !book.damaged && <p className="small" id="ix-keep-why">Keep as a list saves the ones you model as the list “{d.name}”, to filter Coverage, Screens and Search by it.
+        It doesn’t change when NSE does: press it again after NSE changes the index.</p>}</details>}
     {msg && <p className="small" role="status">{msg}</p>}
     <TableWrap label={`Companies in ${d.name}`} units="as NSE lists them">
       <table className="deal-table ix-table ix-co">

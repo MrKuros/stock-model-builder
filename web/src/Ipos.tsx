@@ -48,15 +48,16 @@ export default function Ipos() {
   const shown = all.filter(c => (!stage || c.stage === stage) && (!words || c.company.toLowerCase().includes(words)))
   return (
     <main id="main" className="page ipo-page" tabIndex={-1} aria-busy={!data && !error}>
-      <PageHead label="Library" title="IPOs" purpose={<>Companies on their way to listing on the stock exchanges, from the offer documents they file with SEBI. Build a model
-        of one from the financial statements in its offer document. <a href="#ipo-terms">What DRHP, RHP and price band mean</a>.</>} />
-
+      <PageHead label="Library" title="IPOs" purpose={<>Companies on their way to listing, from the offer documents they file with SEBI. Model one from its offer document.</>}
+        loading={!data && !error} answer={data && all.length > 0 && <>{all.length} companies in SEBI’s lists: {count('prospectus')} with a final prospectus,
+          {' '}{count('rhp')} with a red herring prospectus and {count('drhp')} with a draft.</>} />
 
       {error && <Notice kind="error" title="SEBI’s lists couldn’t be read." action={<button type="button" className="btn" onClick={() => setTries(t => t + 1)}>Try again</button>}>{error}</Notice>}
       {data && data.problems.length > 0 && <Notice kind="warn" title="Part of the pipeline is missing.">{data.problems.join(' ')}</Notice>}
 
       <section aria-labelledby="ipo-list-h">
         <h2 id="ipo-list-h">The pipeline</h2>
+        <p className="small muted">Newest first. Model this IPO {HOSTED ? 'asks you to download the PDF from SEBI, then add it' : 'reads the offer document from SEBI'}.</p>
         <div className="ipo-filter">
           <div className="seg" role="group" aria-label="Show companies at stage">
             {(['', 'drhp', 'rhp', 'prospectus'] as const).map(s => <button key={s} type="button" aria-pressed={stage === s} onClick={() => setStage(s)}>
@@ -76,9 +77,8 @@ export default function Ipos() {
           <ul className="ipo-docs" aria-label={`${c.company}: documents on SEBI`}>{c.documents.map(d => <li key={d.link}>
             <a href={d.link} {...SEBI}>{d.document}</a> <span className="small muted">{day(d.date)}</span></li>)}</ul>
           {c.band && <p className="small">Price band Rs {c.band[0]} to Rs {c.band[1]}</p>}
-          {c.model ? <p className="ipo-act"><a className="btn" href={modelHref(c)}>Model this IPO</a>
-            <span className="small muted">{HOSTED ? 'You download the PDF from SEBI, then add it.' : 'Reads the document from SEBI.'}</span></p>
-            : <p className="small muted">Only an addendum or notice is listed here; open SEBI’s page for the main document.</p>}
+          {c.model ? <p className="ipo-act"><a className="btn" href={modelHref(c)}>Model this IPO</a></p>
+            : <p className="small muted">Only an addendum or notice is listed: open SEBI’s page for the main document.</p>}
         </li>)}</ul>}
         {data && <p className="small muted">Source: SEBI’s lists of draft offer documents, red herring prospectuses and prospectuses (the newest 25
           of each), read {clock(data.fetched)} and kept for an hour. Open the full lists on SEBI’s site:{' '}
@@ -86,8 +86,8 @@ export default function Ipos() {
           <a href={data.links.prospectus} {...SEBI}>prospectuses</a>.</p>}
       </section>
 
-      <section className="pane ipo-terms" id="ipo-terms" aria-labelledby="ipo-terms-h">
-        <h2 id="ipo-terms-h">The documents, in plain words</h2>
+      <details className="fold ipo-terms" id="ipo-terms">
+        <summary>What DRHP, RHP and price band mean</summary>
         <dl>
           <div><dt>DRHP</dt><dd>Draft red herring prospectus: the first draft of the offer document, filed with SEBI (the market regulator) for its
             comments. An “UDRHP” is an updated draft.</dd></div>
@@ -98,7 +98,7 @@ export default function Ipos() {
           <div><dt>Restated financials</dt><dd>The company’s profit and loss, balance sheet and cash flow, usually for three financial years and a
             part-year, all restated to today’s accounting policies so the years compare. “Model this IPO” reads these.</dd></div>
         </dl>
-      </section>
+      </details>
     </main>
   )
 }
