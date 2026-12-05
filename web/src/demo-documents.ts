@@ -382,7 +382,7 @@ export async function handleDemoDocumentRequest(url: URL, init: RequestInit, fal
     if (method === 'DELETE') { await put('answers', saved.filter(a => a.id !== answers[2]), answers[1]); return response({ ok: true }) }
     return response({ answers: saved })
   }
-  if (['/api/guidance/check', '/api/assumptions/check', '/api/notes/plan', '/api/notes/approve'].includes(path) && method === 'POST' && fallbackFetch) {
+  if (['/api/guidance/check', '/api/assumptions/check', '/api/notes/plan', '/api/notes/approve', '/api/notes/asset_quality'].includes(path) && method === 'POST' && fallbackFetch) {
     const body = await jsonBody(init)
     const page_text: Record<string, string[]> = {}
     const reports: Report[] = body.reports ?? (body.report ? [body.report] : [])
@@ -394,6 +394,9 @@ export async function handleDemoDocumentRequest(url: URL, init: RequestInit, fal
         const n = Number(body.item?.page) - 1
         if (report.id === body.item?.report && n >= 0 && n < pages.length) pages[n] = report.pages[n]
         page_text[report.id] = pages
+      } else if (path === '/api/notes/asset_quality' || body.proposal?.field === 'asset_quality') {
+        // rules read only the RBI disclosure pages (lender.read_asset_quality): send those, the rest blank, as a page count
+        page_text[report.id] = report.pages.map(p => (/net\s+npas?|crar|risk[\s-]+weighted/i.test(p) ? p : ''))
       } else page_text[report.id] = report.pages
     }
     body.page_text = page_text

@@ -1,6 +1,6 @@
 import { parseWorkbook } from './WorkbookReview'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import Sources, { AttachReport, TOPICS, attachDoc, useAi, withReport, type AiStatus } from './Sources'
+import Sources, { AttachReport, NOTE_TITLES, attachDoc, useAi, withReport, type AiStatus } from './Sources'
 import { fileName, listedYear, pending, type Listed } from './attach'
 import type { Upgrade } from './Model'
 import { Confirm, More, Next, PageHead } from './Shell'
@@ -363,8 +363,8 @@ function Audit({ parsed, doc, projection }: { parsed: Parsed; doc: ModelDoc; pro
           st={n.from_numbers ? 'From the numbers only' : 'Quote on page ✓ · approved'} />
       })}
       {Object.entries(doc.notes).filter(([k]) => k.startsWith('ar:')).map(([k, x]) => {
-        const n = x as { topic: string; year: string; file: string | null }
-        return <Claim key={k} kind="file" claim={<>{TOPICS[n.topic] ?? n.topic}, {n.year}</>} src={<>{n.file ?? 'the annual report'}, read by AI, quotes checked by rules</>} st="Approved by you" />
+        const n = x as { topic: string; year: string; file: string | null; ai?: boolean }
+        return <Claim key={k} kind="file" claim={<>{NOTE_TITLES[n.topic] ?? n.topic}, {n.year}</>} src={<>{n.file ?? 'the annual report'}, {n.ai === false ? 'read by rules' : 'read by AI, quotes checked by rules'}</>} st="Approved by you" />
       })}
       {rejected.map(p => {
         const fail = p.checks.find(c => c.pass === false)

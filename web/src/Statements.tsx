@@ -9,7 +9,7 @@ const TOTALS = new Set(['ebitda', 'pat', 'total_liab', 'total_assets', 'net_cf',
 
 /** The quarterly tab's inputs: the export's quarters, TTM (and a year earlier), the last reported year (and the one before). */
 export interface QuarterProps { quarters: Quarters; ttm: Ttm | null; ttmPrev: Ttm | null; year: string; last: Row; prev: Row | null }
-const OPTIONAL = new Set(['cogs', 'lease', 'payables']) // shown only when some year has them
+const OPTIONAL = new Set(['cogs', 'lease', 'payables', 'crar']) // shown only when some year has them
 import { NAMES } from './lib'
 
 /** Statements: one address per statement (/statements/profit-and-loss ...), history in ink and the active case's
@@ -19,7 +19,8 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
   const { company, years: histYears, layout } = parsed
   const lender = parsed.kind === 'lender' || company.kind === 'lender'
   // a lender's ratios tab reads the drivers as they were (parsed.ratios) beside the reported lines
-  const hist = lender ? company.hist.map((h, i) => ({ ...parsed.ratios[i], ...h })) : parsed.hist ?? company.hist
+  const hist = lender ? (parsed.hist ?? company.hist).map((h, i) => ({ ...parsed.ratios[i], ...h })) // with approved annual-report asset quality (lender.with_ar)
+    : parsed.hist ?? company.hist
   const nHist = hist.length
   const n = doc.n, active = doc.active
   const proj = projection?.scenarios[active].length === n ? projection.scenarios[active] : null

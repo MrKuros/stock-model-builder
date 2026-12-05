@@ -482,6 +482,11 @@ def notes_approve(req: NoteDecision):
     return server.notes_approve(req)
 
 
+@app.post("/api/notes/asset_quality")
+def notes_asset_quality(req: NotesRequest):  # rules only: the page text this browser read from the visitor's own report
+    return server.notes_asset_quality(req)
+
+
 @app.post("/api/merger/target")
 def merger_target(req: server.MergerTargetRequest):
     _bounded(req.company)

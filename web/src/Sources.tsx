@@ -68,6 +68,8 @@ export const TOPICS: Record<string, string> = {
   related: 'Related-party transactions', pledge: 'Promoter pledge', exceptional: 'Exceptional items', auditor: 'Auditor’s report',
   moved_out: 'Business moved out', kpis: 'Operating numbers',
 }
+/** Every annual-report note's title: the AI topics and a lender's asset quality and capital, read by rules (no AI). */
+export const NOTE_TITLES: Record<string, string> = { ...TOPICS, asset_quality: 'Asset quality & capital' }
 
 /** doc.flag_notes from the approved flag_note proposals: one per flag (decideNote keeps one approved). */
 export const withFlagNotes = (ps: Proposal[]): FlagNote[] => ps.filter(p => p.kind === 'flag_note' && p.status === 'approved')
@@ -75,12 +77,18 @@ export const withFlagNotes = (ps: Proposal[]): FlagNote[] => ps.filter(p => p.ki
     page: p.source.page ?? null, quote: p.source.quote ?? null, from_numbers: !!p.from_numbers, ai: true }))
 
 /** An annual-report note's headline value: money in Rs crore, a pledge in %, the auditor's opinion in words, exceptional items by their first line. */
-export const arHeadline = (topic: string, v: ArValue) => (topic === 'pledge' ? `${fmt(v.total / 100, 'pct')} pledged`
+export const arHeadline = (topic: string, v: ArValue) => (topic === 'asset_quality' ? aqWords(v)
+  : topic === 'pledge' ? `${fmt(v.total / 100, 'pct')} pledged`
   : topic === 'auditor' ? `${v.opinion ?? '–'} opinion, ${v.auditor ?? '–'}${v.changed ? ', changed' : ''}`
   : topic === 'exceptional' ? `${v.rows[0]?.label ?? '–'} Rs ${v.rows[0]?.amount != null ? money(v.rows[0].amount) : '–'} cr` // a profit and its charges: no sum
   : topic === 'moved_out' ? `revenue Rs ${money(v.total)} cr leaves the group`
   : topic === 'kpis' ? `${v.rows.length} operating number${v.rows.length === 1 ? '' : 's'}` // mixed units: no sum
   : `Rs ${money(v.total)} cr`)
+
+/** "GNPA 4.58%, NNPA 2.33%, PCR 50.3%, CRAR 20.40%": a lender's asset quality and capital as read. */
+const aqWords = (v: ArValue) => (['gnpa_pct', 'nnpa_pct', 'pcr', 'crar'] as const)
+  .filter(k => v.figures?.[k] != null).map(k => `${AQ_WORD[k]} ${fmt(v.figures![k], 'pct')}`).join(', ') || 'nothing read'
+const AQ_WORD = { gnpa_pct: 'GNPA', nnpa_pct: 'NNPA', pcr: 'PCR', crar: 'CRAR' }
 
 /** notes with the one-off and annual-report entries rebuilt from the approved proposals (one per year, or per topic
  * and year). The server reads "ar:capex:<year>" for the capex history, so the two must never disagree. */
@@ -95,7 +103,7 @@ export function withNotes(notes: Record<string, unknown>, ps: Proposal[]): Recor
       } satisfies OneOffNote
     } else if (p.kind === 'ar_note') {
       out[`ar:${p.field}:${p.period}`] = {
-        ...(p.value as ArValue), proposal: p.id, topic: p.field, year: p.period ?? '', file: p.source.file, ai: true,
+        ...(p.value as ArValue), proposal: p.id, topic: p.field, year: p.period ?? '', file: p.source.file, ai: p.ai,
       } satisfies ArNote
     }
   }
@@ -209,8 +217,9 @@ export default function Sources({
         const report = reports.find(r => r.id === p.report)
         const r = await api<Proposal>('/api/notes/approve', postJson({ company, filings, report, proposal: p }))
         onProposals(ps => decideNote(ps.map(x => (x.id === p.id ? r : x)), r, 'approved'))
-        setNote(`Approved: ${TOPICS[p.field] ?? p.field} ${p.period}, from ${p.source.file}.` +
-          (p.field === 'moved_out' ? (p.period === years[years.length - 1]
+        setNote(`Approved: ${NOTE_TITLES[p.field] ?? p.field} ${p.period}, from ${p.source.file}.` +
+          (p.field === 'asset_quality' ? ` They now fill ${p.period}’s asset quality and capital where the results filing gives none.`
+            : p.field === 'moved_out' ? (p.period === years[years.length - 1]
             ? ` The forecast now grows from ${p.period} revenue without it; the Forecast page offers the new margin default.`
             : ` Kept for the record: only a ${years[years.length - 1]} note changes the forecast.`)
             : p.field === 'kpis' ? ' They show on the Summary and never change a number.'
@@ -256,7 +265,7 @@ export default function Sources({
   const status = <>{error && <p className="error" role="alert">{error}</p>}<p className="src-note" role="status">{note}</p></>
   const mine = proposals.filter(p => (p.kind === 'mapping') === (part === 'filings') && p.kind !== 'assumption') // assumptions: Forecast
   const props = mine.length > 0 && <>
-    <h3 className="src-sub">{part === 'filings' ? 'Suggested mappings' : 'What AI read, for you to approve'}</h3>
+    <h3 className="src-sub">{part === 'filings' ? 'Suggested mappings' : 'What was read, for you to approve'}</h3>
     <ul className="src-list" aria-label="Proposals">{mine.map(p => <ProposalItem key={p.id} p={p} busy={!!busy} onDecide={decide} />)}</ul>
   </>
   if (part === 'reports') return (
@@ -265,15 +274,18 @@ export default function Sources({
       <p className="muted small">Rules pick a few pages per topic (segments, debt maturity, capex, possible bills, dealings with
         insiders, pledges, the auditor, a business that left, operating numbers); AI reads them and quotes each figure; rules check
         the quotes and tie the sums to the statements; you approve. An approved capex figure becomes that year’s capex.
-        Transcripts and presentations are read only when the forecast asks AI to suggest inputs.</p>
+        Transcripts and presentations are read only when the forecast asks AI to suggest inputs.
+        {company.kind === 'lender' && <> For a bank or NBFC, rules alone (no AI) also read GNPA, NNPA, provision coverage and
+          capital adequacy (CRAR) from the RBI disclosures in the notes.</>}</p>
       {status}
       {reports.filter(r => years.includes(r.year) && isAnnual(r)).sort((a, b) => b.year.localeCompare(a.year)).map(r => (
         <div key={r.id} className="src-item"><h4>{r.year} annual report <span className="muted small">{r.file} · {r.pages} pages</span></h4>
+          {company.kind === 'lender' && <ReadAssetQuality report={r} company={company} filings={filings} onProposals={onProposals} />}
           <ReadNotes report={r} company={company} filings={filings} ai={ai} onProposals={onProposals} /></div>))}
       {!reports.some(isAnnual) && <p className="small-note">No annual report attached yet: attach one under Documents above.</p>}
       {arNotes.length > 0 && <section className="src-notes" aria-labelledby="src-notes-head">
         <h3 id="src-notes-head" className="src-sub">Approved from the annual reports</h3>
-        <p className="muted small"><span className="prop-ai">AI-read</span>, checked by rules and approved by you. Rs crore.</p>
+        <p className="muted small"><span className="prop-ai">AI-read</span> (asset quality and capital: rules only), checked by rules and approved by you. Rs crore.</p>
         {arNotes.map(n => <ArNoteView key={`${n.topic}:${n.year}`} n={n} sources={sources} />)}
       </section>}
       {props}
@@ -377,13 +389,13 @@ export function ProposalItem({ p, busy, onDecide, as: H = 'h4', title }: {
   const ar = p.kind === 'ar_note' ? p.value as ArValue : null
   // the source, value and status make each button's name unique among same-year proposals kept for the record
   const what = (note ? `the explanation of ${flag ? `the ${title ?? p.field} flag` : p.period}, ${p.from_numbers ? 'from the numbers'
-    : `from ${p.source.file} page ${p.source.page}`}` : ar ? `${TOPICS[p.field] ?? p.field} ${p.period}, ${arHeadline(p.field, ar)}, ${p.source.file}`
+    : `from ${p.source.file} page ${p.source.page}`}` : ar ? `${NOTE_TITLES[p.field] ?? p.field} ${p.period}, ${arHeadline(p.field, ar)}, ${p.source.file}`
     : `${p.source.tag ?? label(p.field)} as ${label(p.field)}, ${p.source.file}`)
     + (p.status === 'proposed' ? '' : `, ${PROP_STATUS[p.status].toLowerCase()}`)
   return (
     <li className={`src-item prop is-${p.status}`}>
       <div className="src-head">
-        <H>{flag ? <>Why the {(title ?? p.field).toLowerCase()} flag lit</> : note ? <>Why {p.period} was unusual</> : ar ? <>{TOPICS[p.field] ?? p.field} · {p.period}:{' '}
+        <H>{flag ? <>Why the {(title ?? p.field).toLowerCase()} flag lit</> : note ? <>Why {p.period} was unusual</> : ar ? <>{NOTE_TITLES[p.field] ?? p.field} · {p.period}:{' '}
           <span className="prop-value">{arHeadline(p.field, ar)}</span></> : <>{label(p.field)}{p.period && <> · {/^\d{4}-\d\d-\d\d$/.test(p.period)
           ? day(p.period) : p.period}</>}: <span className="prop-value">{show(p)}</span></>}</H>
         <span className="prop-status">{PROP_STATUS[p.status]}</span>
@@ -395,7 +407,7 @@ export function ProposalItem({ p, busy, onDecide, as: H = 'h4', title }: {
         {p.source.tag && <>, tag {p.source.tag}</>}
       </p>
       {note && <p className="prop-summary">{String(p.value)}</p>}
-      {ar ? <ArRows v={ar} pct={p.field === 'pledge'} caption={`${TOPICS[p.field] ?? p.field}, ${p.period}, as read`} />
+      {ar ? <ArRows v={ar} pct={p.field === 'pledge'} caption={`${NOTE_TITLES[p.field] ?? p.field}, ${p.period}, as read`} />
         : p.source.quote && <blockquote className="prop-quote">“{p.source.quote}”</blockquote>}
       {p.reasoning && <p className="small">{note ? <span className="muted">Flagged: </span>
         : p.ai && !ar && <span className="muted">AI’s reasoning: </span>}{p.reasoning}</p>}
@@ -450,7 +462,7 @@ const pct = (a: number, b: number | undefined) => (b ? `${(100 * a / b).toFixed(
 
 /** An approved annual-report note, drawn for its topic: segment mix, maturity ladder, claims vs net worth... */
 function ArNoteView({ n, sources }: { n: ArNote; sources?: Used }) {
-  const title = TOPICS[n.topic] ?? n.topic
+  const title = NOTE_TITLES[n.topic] ?? n.topic
   const rows = n.rows.filter(r => r.amount != null) as (ArNote['rows'][number] & { amount: number })[]
   const max = Math.max(...rows.map(r => Math.abs(r.amount)), 1)
   const cite = (r: { page: number; quote: string }) => <span className="muted">p. {r.page}<span className="visually-hidden">: {r.quote}</span></span>
@@ -484,7 +496,11 @@ function ArNoteView({ n, sources }: { n: ArNote; sources?: Used }) {
             <td>{pct(r.amount, n.against?.value)}</td><td>{cite(r)}</td></tr>)}</tbody>
         </table></div>
       )}
-      {n.topic === 'kpis' ? <>
+      {n.topic === 'asset_quality' ? <>
+        <p className="small ar-sum"><b>{aqWords(n)}</b>, on RBI’s NPA rules (standalone). Read by rules, no AI; they fill {n.year} where
+          the results filing gives none (an NBFC’s), for the GNPA, coverage and capital checks.</p>
+        <KpiRows v={n} caption={`${title}, ${n.year}, as printed`} />
+      </> : n.topic === 'kpis' ? <>
         <p className="small ar-sum">Shown on the Summary with these quotes. They never change a number in the model.</p>
         <KpiRows v={n} caption={`${title}, ${n.year}`} />
       </> : n.topic === 'moved_out' ? <>
@@ -591,6 +607,34 @@ export function AttachReport({ years, ai, onReports }: {
       {HOSTED && <p className="small muted">PDFs are read in this browser for page search and source checks; scanned pages are recognised locally, which can take a while for long scans. Document text stays with this browser’s library.</p>}
       <p className={`src-note ${msg?.bad ? 'is-bad' : ''}`} role="status">{msg?.text}</p>
     </>
+  )
+}
+
+/** A lender's GNPA, NNPA, PCR and CRAR from one annual report, by rules (no AI): one proposal, with each figure's page. */
+function ReadAssetQuality({ report, company, filings, onProposals }: {
+  report: Report; company: Company; filings: Filing[]; onProposals: (f: (ps: Proposal[]) => Proposal[]) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null)
+  const read = async () => {
+    if (busy) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const p = await api<Proposal>('/api/notes/asset_quality', postJson({ company, filings, report }))
+      onProposals(ps => addProposal(ps, p))
+      setMsg(p.status === 'rejected'
+        ? { text: `The rules rejected it: ${p.checks.filter(c => c.pass === false).map(c => c.detail).join(' ')}`, bad: true }
+        : { text: `Read ${aqWords(p.value as ArValue)} from PDF page${(p.pages ?? []).length > 1 ? 's' : ''} ${(p.pages ?? []).join(', ')}. Check it under “What was read, for you to approve”; nothing is used until you approve it.` })
+    } catch (e) { setMsg({ text: (e as Error).message, bad: true }) } finally { setBusy(false) }
+  }
+  const id = `aq-${report.id}`
+  return (
+    <div className="prop-ask">
+      <button type="button" onClick={read} aria-disabled={busy} aria-describedby={id}>Read asset quality and capital</button>
+      <span className="muted small" id={id} aria-busy={busy}>{busy ? 'Reading the RBI disclosures…' : 'Rules only, no AI: net NPAs to net advances, the NPA movement and CRAR.'}</span>
+      <p className={`src-note ${msg?.bad ? 'is-bad' : ''}`} role="status">{msg?.text}</p>
+    </div>
   )
 }
 

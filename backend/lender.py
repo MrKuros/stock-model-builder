@@ -6,6 +6,7 @@ NIM here is NII / average total assets (not interest-earning assets: the filings
 reads in one unit: NIM + fee & other income - opex - credit cost - tax = RoA, and RoE = RoA x leverage."""
 import io
 import math
+import re
 import statistics
 
 import openpyxl
@@ -53,7 +54,8 @@ LAYOUT = [  # (label, key, kind); the Statements page and the Excel Model sheet
     ("Total assets", "total_assets", "num"),
     ("", None, None),
     ("CAPITAL", None, "head"),
-    ("Risk-weighted assets (proxy)", "rwa", "num"), ("CET1 / CRAR (as filed)", "cet1", "pct"), ("Equity raised", "raised", "num"),
+    ("Risk-weighted assets (proxy)", "rwa", "num"), ("CET1 / CRAR (as filed)", "cet1", "pct"),
+    ("CRAR (annual report, NBFC)", "crar", "pct"), ("Equity raised", "raised", "num"),
     ("", None, None),
     ("ASSET QUALITY (reported)", None, "head"),
     ("Gross NPA", "gnpa", "num"), ("Net NPA", "nnpa", "num"), ("GNPA %", "gnpa_pct", "pct"), ("NNPA %", "nnpa_pct", "pct"),
@@ -246,6 +248,97 @@ def quarter_track(co, proj):
                       **({"vs": labels(co["dates"])[-1]} if gnpa else {})})
     st = {x["key"]: x["status"] for x in lines}
     return model.track_head(ds, cur, end, nxt, basis, lines, [st["nii"], st["pat"]])
+
+
+# ---------- asset quality and capital from an annual report (rules, no AI) ----------
+# An NBFC's results XBRL files no GNPA, NNPA or capital ratio. Its annual report prints them in the notes RBI asks of
+# every NBFC (the Master Direction on financial statements: "Capital" and "Movement of NPAs"), in one wording across
+# companies; the standalone notes come before the consolidated ones.
+AQ_NNPA = re.compile(r"net\s+npas?\W{0,2}\s+to\s+net\s+advances", re.I)
+AQ_CRAR = re.compile(r"\bcrar\s*\(\s*%\s*\)|\btotal\s*\(\s*%\s*\)", re.I)  # "Total (%)" only under risk-weighted assets
+AQ_RWA = re.compile(r"risk[\s-]+weighted\s+assets", re.I)
+AQ_GROSS = re.compile(r"movement\s+of\s+(?:gross\s+npas?|npas?\W{0,2}\s*\(\s*gross\s*\))", re.I)
+AQ_NET = re.compile(r"movement\s+of\s+net\s+npas?", re.I)
+AQ_CLOSE = re.compile(r"closing\s+balance", re.I)
+AQ_NUM = re.compile(r"(?<![\w.])\(?(\d[\d,]*(?:\.\d+)?)\)?%?")
+AQ_UNIT = re.compile(r"\bin\s+(crores?|lakhs?|millions?)\b", re.I)
+AQ_KEYS = ("gnpa_pct", "nnpa_pct", "pcr", "crar")  # what an approved note fills in a year with none filed
+
+
+def _after(line, m):
+    """The numbers printed after a label on a layout line: [(value, end column)]. Text further right (the other column
+    of a two-column page) holds no number before the second one."""
+    return [(float(x.group(1).replace(",", "")), x.end()) for x in AQ_NUM.finditer(line, m.end())][:2]
+
+
+def _year_col(lines, i, at, year):
+    """Which of two printed numbers is the year's: 0 unless the nearest header above, right of column `at`, prints the
+    year before first."""
+    for ln in reversed(lines[max(0, i - 25):i]):
+        a = [x.start() for x in re.finditer(rf"\b{year}\b", ln) if x.start() >= at]
+        b = [x.start() for x in re.finditer(rf"\b{year - 1}\b", ln) if x.start() >= at]
+        if a and b:
+            return int(b[0] < a[0])
+    return 0
+
+
+def read_asset_quality(pages, year):
+    """A lender's asset quality and capital at a year end, read by rules from its annual report: the first "Net NPAs to
+    net advances (%)", the closing gross and net NPAs printed under it, and the first "CRAR (%)" (or "Total (%)" under
+    risk-weighted assets). pages: [(reading order, layout text)]; year: the year end's calendar year (2026 for FY2026).
+    GNPA % is worked out on the gross advances the RBI ratio uses: gross NPAs / (net NPAs / NNPA % + gross NPAs - net
+    NPAs); PCR = 1 - net / gross NPAs (both on RBI's NPA rules, which can differ from the Stage 3 figures a company
+    headlines). -> {"rows": [{label, key, amount, unit, page, quote}], "figures": {gnpa_pct, nnpa_pct, pcr, crar:
+    fractions or None}}, or None when neither the NPA nor the capital note is printed."""
+    got = {}
+
+    def row(key, label, value, unit, page, line, m, end):
+        got[key] = {"label": label, "key": key, "amount": value, "unit": unit, "page": page,
+                    "quote": " ".join(line[m.start():end].split())}
+
+    for n, p in enumerate(pages, 1):
+        lines = p[1].splitlines()
+        u = AQ_UNIT.search(p[1])
+        unit = u.group(1).lower().rstrip("s") if u else "as printed"
+        for i, ln in enumerate(lines):
+            if "nnpa" not in got and (m := AQ_NNPA.search(ln)) and (xs := _after(ln, m)) and xs[0][0] < 100:
+                v, _ = xs[_year_col(lines, i, m.end(), year) if len(xs) > 1 else 0]
+                row("nnpa", "Net NPAs to net advances", v, "%", n, ln, m, xs[-1][1])
+                for key, head, label in (("gross", AQ_GROSS, "Gross NPAs, closing balance"),
+                                         ("net", AQ_NET, "Net NPAs, closing balance")):
+                    h = next(((j, x) for j in range(i + 1, min(i + 30, len(lines))) if (x := head.search(lines[j]))), None)
+                    # the closing balance in the movement's own column: a two-column page prints another table beside it
+                    c = h and next(((j, x) for j in range(h[0] + 1, min(h[0] + 12, len(lines)))
+                                    if (x := AQ_CLOSE.search(lines[j])) and abs(x.start() - h[1].start()) <= 30), None)
+                    if c and (ys := _after(lines[c[0]], c[1])):
+                        v2, _ = ys[_year_col(lines, c[0], c[1].end(), year) if len(ys) > 1 else 0]
+                        row(key, label, v2, unit, n, lines[c[0]], c[1], ys[-1][1])
+            if "crar" not in got and (m := AQ_CRAR.search(ln)) and (
+                    "crar" in m.group(0).lower() or any(AQ_RWA.search(x) for x in lines[max(0, i - 8):i])) \
+                    and (xs := _after(ln, m)) and 1 < xs[0][0] < 100:
+                v, _ = xs[_year_col(lines, i, m.end(), year) if len(xs) > 1 else 0]
+                row("crar", "CRAR (capital to risk-weighted assets)", v, "%", n, ln, m, xs[-1][1])
+        if "nnpa" in got and "crar" in got:
+            break
+    if not got:
+        return None
+    nn, g, ne = (got.get(k, {}).get("amount") for k in ("nnpa", "gross", "net"))
+    fig = {"nnpa_pct": None if nn is None else round(nn / 100, 6),  # printed to 2 decimals of a percent
+           "crar": round(got["crar"]["amount"] / 100, 6) if "crar" in got else None,
+           "pcr": 1 - ne / g if g and ne is not None and 0 <= ne <= g else None,
+           "gnpa_pct": g / (ne / (nn / 100) + g - ne) if nn and g and ne and 0 < ne <= g else None}
+    return {"rows": [got[k] for k in ("nnpa", "gross", "net", "crar") if k in got], "figures": fig}
+
+
+def with_ar(co, notes):
+    """co with each year's GNPA %, NNPA %, PCR and CRAR from an approved annual-report note (notes "ar:asset_quality:
+    FY2026", read_asset_quality's figures) where its results filing gives none (an NBFC's). The filed figure wins."""
+    hist = []
+    for y, h in zip(labels(co["dates"]), co["hist"]):
+        f = ((notes or {}).get(f"ar:asset_quality:{y}") or {}).get("figures") or {}
+        hist.append({**h, **{k: float(f[k]) for k in AQ_KEYS if h.get(k) is None
+                             and isinstance(f.get(k), (int, float)) and 0 <= f[k] <= 1}})
+    return {**co, "hist": hist}
 
 
 def export_row(h):
@@ -725,6 +818,7 @@ NIM_DOWN = (0.005, 0.0025, 0.0015)  # NIM down over 2 years
 SPREAD_DOWN = (0.005, 0.0025)  # yield on assets less cost of funds, down over 2 years
 CD_HIGH = (1.05, 0.95)  # credit-deposit ratio (banks): loans running past deposits
 CET1_LOW = (0.09, 0.11, 0.125)  # CET1: under 9% high, 11% medium, 12.5% low
+CRAR_LOW = (0.15, 0.165, 0.18)  # an NBFC's CRAR: under RBI's 15% minimum high, 16.5% medium, 18% low
 OI_SHARE = (0.50, 0.40)  # fee & other income / net total income: treasury gains and one-offs make profit less steady
 
 
@@ -746,7 +840,8 @@ def forensic(hist, labels_, notes=None):
     if len(have) < 3:
         add("gnpa", "Gross NPAs rising", "not_checked", None, None, [x for x, _ in have],
             "GNPA not filed" if not have else "Needs 3 years of GNPA",
-            "Banks file GNPA in their results; NBFCs don't in XBRL, and the annual report's asset-quality note isn't read for it yet.",
+            "Banks file GNPA in their results; NBFCs don't in XBRL. Attach each year's annual report and read its asset "
+            "quality and capital (Documents).",
             rule)
     else:
         (y0, a), (y1, b) = have[-3], have[-1]
@@ -761,7 +856,7 @@ def forensic(hist, labels_, notes=None):
     if len(have) < 3:
         add("pcr", "Provision coverage falling", "not_checked", None, None, [x for x, _ in have],
             "PCR not filed" if not have else "Needs 3 years of GNPA and NNPA",
-            "Needs gross and net NPAs, which banks file in their results.", rule)
+            "Needs gross and net NPAs: banks file them in their results, an NBFC in its annual report (read it under Documents).", rule)
     else:
         (y0, a), (y1, b) = have[-3], have[-1]
         sev = model._worst(model._sev(a - b, PCR_DOWN), model._sev(b, PCR_LEVEL, below=True))
@@ -823,9 +918,15 @@ def forensic(hist, labels_, notes=None):
     # capital
     rule = (f"CET1 ratio as filed: under {pc(CET1_LOW[2])} low, {pc(CET1_LOW[1])} medium, {pc(CET1_LOW[0])} high (RBI "
             "minimum 8% incl. buffer). Some banks (HDFC Bank, Kotak) file total CRAR in this field, which reads higher")
-    if last.get("cet1") is None:
+    if last.get("cet1") is None and last.get("crar") is not None:  # an NBFC: CRAR from its annual report
+        c1 = last["crar"]
+        add("capital", "Thin capital", model._sev(c1, CRAR_LOW, below=True), c1, CRAR_LOW[1], [y],
+            f"CRAR {pc(c1)} in {y}", f"Capital was {pc(c1)} of risk-weighted assets in {y}, from the annual report.",
+            f"NBFC CRAR: under {pc(CRAR_LOW[2])} low, {pc(CRAR_LOW[1])} medium, {pc(CRAR_LOW[0])} high (RBI minimum 15%)")
+    elif last.get("cet1") is None:
         add("capital", "Thin capital", "not_checked", None, None, [], "CET1 not filed",
-            "Banks file CET1 in their results; NBFCs file capital adequacy (CRAR) only in the annual report, which isn't read for it yet.", rule)
+            "Banks file CET1 in their results; NBFCs file capital adequacy (CRAR) only in the annual report. Attach it "
+            "and read its asset quality and capital (Documents).", rule)
     else:
         c1 = last["cet1"]
         add("capital", "Thin capital", model._sev(c1, CET1_LOW, below=True), c1, CET1_LOW[1], [y],

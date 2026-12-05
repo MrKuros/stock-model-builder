@@ -216,9 +216,11 @@ export interface ArValue {
   rows: ArRow[]; total: number; against: { label: string; value: number } | null
   // the auditor topic: words checked against the quotes (rows carry the quotes, amounts null)
   auditor?: string; opinion?: 'unmodified' | 'qualified' | 'adverse' | 'disclaimer'; changed?: boolean
+  // a lender's asset quality and capital (topic asset_quality, read by rules): fractions, null where not printed
+  figures?: Record<'gnpa_pct' | 'nnpa_pct' | 'pcr' | 'crar', number | null>
 }
 /** An approved annual-report note, notes[`ar:${topic}:${year}`]. AI-read, rule-checked, approved by you. */
-export interface ArNote extends ArValue { proposal: string; topic: string; year: string; file: string | null; ai: true }
+export interface ArNote extends ArValue { proposal: string; topic: string; year: string; file: string | null; ai: boolean } // ai false: read by rules
 /** POST /api/notes/plan: the pages rules pick per topic and the exact prompt size, before anything is sent. */
 export interface NotesPlan { topics: Record<string, { title: string; pages: number[]; chars: number }>; chars: number }
 /** An attached PDF (POST /api/report); its page text stays on the server. Notes, one-offs and flags read only annual

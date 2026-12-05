@@ -540,9 +540,9 @@ class ModelRequest(BaseModel):
 
     def upgraded(self):
         """The company with what the attached filings and approved capex notes add (model.upgrade), as the engine uses it.
-        A lender's filings are its years already: nothing to add."""
+        A lender's filings are its years already: only approved asset-quality notes add (lender.with_ar)."""
         if self.company.kind:
-            return self.company.model_dump()
+            return lender.with_ar(self.company.model_dump(), self.notes)
         return upgraded(self.company.model_dump(), [f.model_dump() for f in self.filings], self.notes)
 
     @property
@@ -713,12 +713,13 @@ def upgraded(co, filings=(), notes=None):
 
 def _lender_payload(co, excluded=(), notes=None):
     """_company_payload for a bank or NBFC (lender.py): the same keys, lender content."""
-    labels, h, q = model.labels(co["dates"]), co["hist"], co.get("quarters")
+    # "company" stays as parsed, for the document; the rest reads the years with approved asset-quality notes added
+    labels, h, q = model.labels(co["dates"]), lender.with_ar(co, notes)["hist"], co.get("quarters")
     radar = lender.forensic(h, labels, notes)
     checks = lender.data_checks(co)
     return {
         "kind": "lender",
-        "company": {"name": co["name"], "kind": "lender", "dates": [d.isoformat() for d in co["dates"]], "hist": h,
+        "company": {"name": co["name"], "kind": "lender", "dates": [d.isoformat() for d in co["dates"]], "hist": co["hist"],
                     "market": co.get("market") or Market().model_dump(),
                     "quarters": q and {"dates": [d.isoformat() for d in q["dates"]], "rows": q["rows"]},
                     "source": co.get("source"), "pl_only": None},
@@ -1917,6 +1918,65 @@ def notes_extract(req: NotesRequest):
     return _ar_note(req, topic, reply, sent, pages)
 
 
+@app.post("/api/notes/asset_quality")
+def notes_asset_quality(req: NotesRequest):
+    """A bank's or NBFC's GNPA %, NNPA %, PCR and CRAR at the report's year end, read by rules from its annual report
+    (lender.read_asset_quality; no AI). An ar_note proposal with each figure's page and quote; approving it fills the
+    year where the results filing has none (an NBFC's). Nothing is used until you approve it."""
+    return _aq_note(req)
+
+
+def _aq_note(req):
+    """read_asset_quality's proposal for the report's year, with the rule checks: the cited pages show the year end and
+    the standalone notes (the model's basis), the figures make sense, and how GNPA % and PCR are worked out."""
+    if req.company.kind != "lender":
+        raise HTTPException(422, "Asset quality and capital are read for banks and NBFCs only.")
+    i, end = req.year()
+    r, pages = req.report, req.pages()
+    got = lender.read_asset_quality(pages, end.year)
+    if got is None:
+        raise HTTPException(422, f"No page of {r.file} prints net NPAs to net advances (%) or CRAR (%), the RBI disclosures "
+                                 "this reads. Is it the company's annual report?")
+    rows, f = got["rows"], got["figures"]
+    cited = sorted({x["page"] for x in rows})
+    text = {n: ai.norm(pages[n - 1][0] + " " + pages[n - 1][1]) for n in cited}
+    yr = ai.year_re(end)
+    cons = [n for n in cited if "standalone" not in text[n] and "consolidated" in text[n]]
+    amt = {x["key"]: x["amount"] for x in rows}
+    filed = [k for k in lender.AQ_KEYS if req.company.hist[i].get(k) is not None]
+    pc = "{:.2%}".format
+    checks = [
+        {"name": "Year", "pass": all(yr.search(text[n]) for n in cited),
+         "detail": f"PDF page{'s' if len(cited) > 1 else ''} {', '.join(map(str, cited))} "
+                   + ("show" if all(yr.search(text[n]) for n in cited) else "don’t all show") + f" the year to {end:%d %b %Y}."},
+        {"name": "Standalone", "pass": False if cons else True if all("standalone" in text[n] for n in cited) else None,
+         "detail": f"Page {', '.join(map(str, cons))} is in the consolidated notes; the model is standalone." if cons
+         else "The cited pages are the standalone notes, the model’s basis." if all("standalone" in text[n] for n in cited)
+         else "The pages don’t say standalone or consolidated; the standalone notes come first in an annual report."},
+        {"name": "Makes sense", "pass": (f["crar"] is None or 0.05 <= f["crar"] <= 1) and ("gross" not in amt or "net" not in amt
+                                                                                           or 0 <= amt["net"] <= amt["gross"]),
+         "detail": "CRAR between 5% and 100%; net NPAs no more than gross NPAs."},
+        {"name": "Worked out", "pass": None,
+         "detail": "GNPA % = gross NPAs / gross advances, where gross advances = net NPAs / NNPA % + gross NPAs − net NPAs "
+                   "(the provisions held against them); PCR = 1 − net / gross NPAs. These follow RBI’s NPA rules, so they can "
+                   "differ from the Stage 3 figures a company headlines." if f["gnpa_pct"] is not None
+         else "GNPA % and PCR need the closing gross and net NPAs, which weren’t found beside the ratio."},
+    ]
+    if filed:
+        checks.append({"name": "Filed already", "pass": None, "detail": f"The {r.year} results filing gives "
+                       f"{', '.join(filed)}; the filed figures stay and only the missing ones are taken from here."})
+    shown = ", ".join(f"{w} {pc(f[k])}" for k, w in (("gnpa_pct", "GNPA"), ("nnpa_pct", "NNPA"), ("pcr", "PCR"),
+                                                     ("crar", "CRAR")) if f[k] is not None)
+    key = f"ar:asset_quality:{r.id}:{json.dumps(f, sort_keys=True)}"
+    return {"id": hashlib.sha1(key.encode()).hexdigest()[:12], "kind": "ar_note", "field": "asset_quality",
+            "value": {"rows": rows, "total": 0.0, "against": None, "figures": f},  # total: not a sum (ArValue's shape)
+            "unit": "%", "period": r.year, "source": {"file": r.file, "page": rows[0]["page"], "quote": rows[0]["quote"], "tag": None},
+            "report": r.id, "pages": cited,
+            "reasoning": f"{shown}, read by rules from the RBI disclosures on PDF page{'s' if len(cited) > 1 else ''} "
+                         f"{', '.join(map(str, cited))}.",
+            "checks": checks, "status": "proposed" if all(c["pass"] is not False for c in checks) else "rejected", "ai": False}
+
+
 class NoteDecision(NotesRequest):
     report: Report | None = None
     proposal: dict
@@ -1927,6 +1987,15 @@ def notes_approve(req: NoteDecision):
     """Re-run the rules on the saved reply against the stored page text (no LLM call); approve only if all pass."""
     p = req.proposal
     rep = req.report if req.report and req.report.id == p.get("report") else None
+    if p.get("kind") == "ar_note" and p.get("field") == "asset_quality" and rep is not None:  # rules only: read it again
+        req.report = rep
+        again = _aq_note(req)
+        if again["value"]["figures"] != (p.get("value") or {}).get("figures"):
+            raise HTTPException(422, f"{rep.file} reads differently now; read its asset quality and capital again.")
+        failed = [c["detail"] for c in again["checks"] if c["pass"] is False]
+        if failed:
+            raise HTTPException(422, "The rules reject this note: " + " ".join(failed))
+        return dict(again, id=p.get("id", again["id"]), status="approved")
     if (p.get("kind") != "ar_note" or rep is None or not isinstance(p.get("reply"), dict) or p.get("field") not in ai.TOPICS
             or ai.note_shape(p["reply"], p["field"])):
         raise HTTPException(422, "That isn't an annual-report note proposal, or its report isn't attached.")

@@ -1,5 +1,6 @@
 """Annual lender results tracking: run with `.venv/bin/python -m tests.test_lender_tracking`."""
 import copy
+import json
 import io
 import tempfile
 import unittest
@@ -119,6 +120,132 @@ class LenderTrackingTests(unittest.TestCase):
             reopened["reviewed_at"] = "2099-01-01T00:00:00"
             self.assertEqual(client.post("/api/models", json=reopened).status_code, 200)
             self.assertIsNone(client.get("/api/models").json()[0]["new_results"])
+
+
+AR = Path(__file__).parent / "fixtures" / "lender_ar"
+
+
+def ar_pages(sym, edit=lambda t: t):
+    """A trimmed real annual report (fixtures/lender_ar: the RBI disclosure pages, cut to the lines around them) as
+    report pages [(reading order, layout)], the other pages blank so page numbers stay as in the PDF."""
+    d = json.loads((AR / f"{sym}_FY2026.json").read_text())
+    pages = [("", "")] * d["pages"]
+    for n, t in d["text"].items():
+        pages[int(n) - 1] = (edit(t), edit(t))
+    return pages
+
+
+class AssetQualityFromAnnualReport(unittest.TestCase):
+    """An NBFC's GNPA %, NNPA %, PCR and CRAR, which its results XBRL doesn't file, read by rules from the RBI
+    disclosures in its annual report (four NBFCs' FY2026 reports from NSE's archive, trimmed), proposed with page and
+    quote, used only once approved, and only where the filing gives none."""
+    WANT = {  # symbol: (GNPA, NNPA, PCR, CRAR, NPA page, CRAR page); GNPA worked out, the rest as printed
+        "BAJFINANCE": (0.01281, 0.0052, 0.5971, 0.2155, 376, 368),
+        "CHOLAFIN": (0.04371, 0.0287, 0.3536, 0.1921, 261, 257),  # its report prints GNPA (RBI) 4.4%
+        "SHRIRAMFIN": (0.04583, 0.0233, 0.5034, 0.2040, 195, 192),  # prints Gross Stage 3 4.58%
+        "MUTHOOTFIN": (0.02363, 0.0206, 0.1308, 0.2075, 174, 170),  # amounts in millions; prints Stage 3 2.37%
+    }
+
+    def test_four_nbfcs(self):
+        for sym, (g, nn, pcr, crar, npa_p, cap_p) in self.WANT.items():
+            with self.subTest(sym):
+                got = lender.read_asset_quality(ar_pages(sym), 2026)
+                f = got["figures"]
+                for k, v in (("gnpa_pct", g), ("nnpa_pct", nn), ("pcr", pcr), ("crar", crar)):
+                    self.assertAlmostEqual(f[k], v, 4, k)
+                self.assertEqual([(r["key"], r["page"]) for r in got["rows"]],
+                                 [("nnpa", npa_p), ("gross", npa_p), ("net", npa_p), ("crar", cap_p)])
+                for r in got["rows"]:  # each quote is the printed line, label to both years' figures
+                    self.assertIn(r["quote"].split()[0], ar_pages(sym)[r["page"] - 1][1])
+        self.assertEqual(lender.read_asset_quality(ar_pages("MUTHOOTFIN"), 2026)["rows"][1]["unit"], "million")
+        self.assertEqual(lender.read_asset_quality(ar_pages("BAJFINANCE"), 2026)["rows"][0]["quote"],
+                         "Net NPAs to net advances (%) 0.52% 0.56%")
+
+    def test_year_columns_and_nothing_printed(self):
+        """A header printing the year before first moves every figure to the second column; a report without the
+        disclosures reads nothing."""
+        swap = lambda t: t.replace("2026                 2025", "2025                 2026")  # noqa: E731
+        got = lender.read_asset_quality(ar_pages("BAJFINANCE", swap), 2026)
+        self.assertEqual((got["figures"]["nnpa_pct"], got["rows"][1]["amount"]), (0.0056, 3677.75))
+        self.assertIsNone(lender.read_asset_quality([("Directors' report", "Directors' report")], 2026))
+
+    def nbfc(self):
+        """The synthetic lender as an NBFC: no asset quality or capital ratio filed."""
+        co = bank_company()
+        none = dict.fromkeys(("gnpa", "nnpa", "gnpa_pct", "nnpa_pct", "pcr", "cet1"))
+        return server.Company.model_validate({**co, "hist": [{**h, **none} for h in co["hist"]]}).model_dump(mode="json")
+
+    def test_propose_approve_and_use(self):
+        client = TestClient(server.app)
+        report = {"id": "b" * 12, "file": "bajaj-ar-2026.pdf", "year": "FY2026", "kind": "annual", "pages": 400}
+        co = self.nbfc()
+        with patch("backend.server.report_pages", return_value=ar_pages("BAJFINANCE")), \
+                patch("backend.ai.llm", side_effect=AssertionError("rules only")):
+            r = client.post("/api/notes/asset_quality", json={"company": co, "report": report})
+            self.assertEqual(r.status_code, 200, r.text)
+            p = r.json()
+            self.assertEqual((p["kind"], p["field"], p["status"], p["ai"], p["period"], p["pages"]),
+                             ("ar_note", "asset_quality", "proposed", False, "FY2026", [368, 376]))
+            self.assertEqual({c["name"]: c["pass"] for c in p["checks"]},
+                             {"Year": True, "Standalone": True, "Makes sense": True, "Worked out": None})
+            ok = client.post("/api/notes/approve", json={"company": co, "report": report, "proposal": p})
+            self.assertEqual(ok.status_code, 200, ok.text)
+            self.assertEqual((ok.json()["status"], ok.json()["id"]), ("approved", p["id"]))
+            bad = {**p, "value": {**p["value"], "figures": {**p["value"]["figures"], "crar": 0.30}}}
+            self.assertEqual(client.post("/api/notes/approve", json={"company": co, "report": report, "proposal": bad}).status_code, 422)
+            # a bank's own filing is never replaced: its figures stay, the note is told so
+            bank = server.Company.model_validate(bank_company()).model_dump(mode="json")
+            b = client.post("/api/notes/asset_quality", json={"company": bank, "report": report}).json()
+            self.assertIn("Filed already", [c["name"] for c in b["checks"]])
+        with patch("backend.server.report_pages", return_value=ar_pages("BAJFINANCE", lambda t: t.replace("standalone", "consolidated"))):
+            cons = client.post("/api/notes/asset_quality", json={"company": co, "report": report}).json()
+            self.assertEqual(cons["status"], "rejected", "the consolidated notes: not the model's basis")
+        with patch("backend.server.report_pages", return_value=[("Chairman's letter", "Chairman's letter")]):
+            self.assertEqual(client.post("/api/notes/asset_quality", json={"company": co, "report": report}).status_code, 422)
+        # approved: the dashboard's history, radar and the projection's company read FY2026's figures; the bank's stay
+        notes = {"ar:asset_quality:FY2026": {**p["value"], "proposal": p["id"], "topic": "asset_quality", "year": "FY2026",
+                                             "file": report["file"], "ai": False}}
+        before = client.post("/api/company", json={"company": co}).json()
+        after = client.post("/api/company", json={"company": co, "notes": notes}).json()
+        f = p["value"]["figures"]
+        self.assertEqual({k: after["hist"][-1][k] for k in lender.AQ_KEYS}, f)
+        self.assertIsNone(after["company"]["hist"][-1]["gnpa_pct"], "the document keeps the years as filed")
+        cap = lambda x: next(r for r in x["forensic"] if r["key"] == "capital")  # noqa: E731
+        self.assertEqual((cap(before)["severity"], cap(after)["severity"], cap(after)["value"]), ("not_checked", "ok", 0.2155))
+        self.assertEqual(lender.defaults(after["hist"])["cet1_min"], lender.CET1_FLOOR[1], "still an NBFC's floor")
+        bank = server.Company.model_validate(bank_company()).model_dump(mode="json")
+        kept = client.post("/api/company", json={"company": bank, "notes": notes}).json()
+        self.assertEqual(kept["hist"][-1]["gnpa_pct"], bank["hist"][-1]["gnpa_pct"])
+        self.assertEqual(kept["hist"][-1]["crar"], f["crar"], "the bank files CET1, not CRAR: the note adds it")
+        sc = {s: {k: {"start": v, "end": None} for k, v in after["defaults"].items()} for s in model.SCENARIOS}
+        doc = server.ModelDoc.model_validate({"version": 6, "company": co, "n": 3, "scenarios": sc, "notes": notes})
+        self.assertEqual(doc.args()[0]["hist"][-1]["crar"], f["crar"])
+        wb = openpyxl.load_workbook(io.BytesIO(server.export(doc).body))
+        row = next(c.row for c in wb["Model"]["A"] if c.value == "CRAR (annual report, NBFC)")
+        self.assertAlmostEqual(wb["Model"].cell(row, 1 + len(co["hist"])).value, f["crar"], 12)
+
+    def test_hosted_reads_the_browsers_text(self):
+        """The shared site: the same rules on the page text the visitor's browser read from their own report."""
+        from backend import sources  # noqa: PLC0415
+        site, home = sources.SITE_API, server.CACHE_HOME
+        try:
+            from backend import demo_server  # noqa: PLC0415  (switches the site-API flag off process-wide)
+            report = {"id": "d" * 12, "file": "chola-ar-2026.pdf", "year": "FY2026", "kind": "annual", "pages": 300}
+            text = [t for _, t in ar_pages("CHOLAFIN")]
+            r = TestClient(demo_server.app).post("/api/notes/asset_quality", json={
+                "company": self.nbfc(), "report": report, "page_text": {report["id"]: text}})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertAlmostEqual(r.json()["value"]["figures"]["crar"], 0.1921, 6)
+        finally:
+            sources.SITE_API, server.CACHE_HOME = site, home
+
+    def test_not_for_other_companies(self):
+        client = TestClient(server.app)
+        co = client.get("/api/sample").json()["company"]
+        report = {"id": "c" * 12, "file": "ar.pdf", "year": model.labels(server.Company.model_validate(co).dates)[-1],
+                  "kind": "annual", "pages": 400}
+        with patch("backend.server.report_pages", return_value=ar_pages("BAJFINANCE")):
+            self.assertEqual(client.post("/api/notes/asset_quality", json={"company": co, "report": report}).status_code, 422)
 
 
 if __name__ == "__main__":
