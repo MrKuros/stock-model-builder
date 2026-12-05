@@ -65,7 +65,11 @@ export function refreshAlerts() {
   }).catch(() => { /* the next look tries again */ })
 }
 /** Check the alerts against what the page loaded; quiet on failure (the page itself shows its own errors). */
-export const checkAlerts = (c: Check) => { void alertOp({ check: c }).catch(() => { /* an older server, or no alerts file yet */ }) }
+let lastCheck: Check = {} // what the pages last checked with, so an alert saved later is checked at once, not on the next load
+export const checkAlerts = (c: Check) => {
+  lastCheck = { ...lastCheck, ...c }
+  void alertOp({ check: c }).catch(() => { /* an older server, or no alerts file yet */ })
+}
 
 export const isTriggered = (a: Alert, now = new Date().toISOString()) =>
   !!a.fired_at && !(a.dismissed_at && a.dismissed_at >= a.fired_at) && !(a.snoozed_until && a.snoozed_until > now)
@@ -157,6 +161,7 @@ function AlertForm({ target, targets, many, onDone }: { target?: Target; targets
           scenario: kind === 'fv_above' || kind === 'fv_below' ? scenario : null, category: kind === 'filing' ? category : null } })
         done++
       }
+      if (lastCheck.rows || lastCheck.watch) checkAlerts(lastCheck) // true already? it fires now
       onDone()
     } catch (e) { setError(`${many && done ? `Set on ${done} of ${many.length}; the rest weren’t: ` : ''}${(e as Error).message}`) } finally { setBusy(false) }
   }
