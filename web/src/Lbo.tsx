@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { Next, PageHead, More } from './Shell'
 import { Field } from './ui/Field'
 import { TableWrap } from './ui/Table'
-import { Chip } from './ui/Chip'
 import { EmptyState } from './ui/EmptyState'
 import { EffectBar } from './ui/EffectBar'
 import { T } from './Term'
@@ -57,12 +56,13 @@ export function LboPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; d
 
   return <>
     <PageHead page="lbo"
-      purpose={<>A <T k="lbo">leveraged buyout</T> of {parsed.company.name} on the base-case forecast: <T k="sources_uses" />, a yearly debt schedule
-        with a <T k="sweep" />, <T k="covenant" /> tests, and the sponsor's <T k="irr" /> and <T k="moic" />.</>}
+      purpose={<>A <T k="lbo">leveraged buyout</T> on the base-case forecast: <T k="sources_uses" />, debt schedule, <T k="covenant" /> tests,
+        and the sponsor's <T k="irr" /> and <T k="moic" />.</>}
       loading={!out}
       answer={out?.error ? <>{out.error}</> : r && <>At {x(r.inputs.entry_multiple)} entry and {x(r.inputs.exit_multiple)} exit
         after {r.returns.years} years, the sponsor's IRR is <b>{pc(r.returns.irr)}</b> ({r.returns.moic != null ? `${r.returns.moic.toFixed(2)}x` : 'no'} money multiple)
-        {r.breaches.length ? `; ${r.breaches.length} covenant test${r.breaches.length === 1 ? '' : 's'} broken` : ''}.</>}
+        on Rs {money(r.returns.equity_in)} cr of equity and {x(r.leverage_at_entry)} debt at entry;
+        {' '}{r.breaches.length ? `${r.breaches.length} covenant test${r.breaches.length === 1 ? '' : 's'} broken` : 'all covenants met'}.</>}
       status={[edits ? { kind: 'edited', text: `${edits} edit${edits === 1 ? '' : 's'}` } : { kind: 'default', text: 'Defaults' }]} />
 
     <div className="wb in-cells">
@@ -93,15 +93,6 @@ export function LboPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; d
       </aside>
 
       <div className="wb-out">
-        {r && <div className="card wb-hero" role="group" aria-label="Sponsor returns">
-          <p className="kpi"><span className="label"><T k="irr" /></span><b>{pc(r.returns.irr)}</b></p>
-          <p className="kpi"><span className="label"><T k="moic" /></span><b>{moic}</b></p>
-          <p className="kpi"><span className="label">Equity in</span><b className="sm">Rs {money(r.returns.equity_in)} cr</b></p>
-          <p className="kpi"><span className="label">Debt at entry</span><b className="sm">{x(r.leverage_at_entry)}</b></p>
-          <p className="kpi"><span className="label">Covenants</span>
-            {r.breaches.length ? <Chip sev="high">{r.breaches.length} broken</Chip> : <Chip sev="ok">All met</Chip>}</p>
-        </div>}
-
         <section className="blk" aria-labelledby="lbo-debt-h">
           <h2 id="lbo-debt-h">Debt</h2>
           <p className="why">Each <T k="tranche" /> is a multiple of entry EBITDA. Sweep tranches are repaid from spare cash in this order;{' '}

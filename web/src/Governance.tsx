@@ -91,7 +91,8 @@ export function GovernancePage({ parsed }: { parsed: Parsed }) {
   const hidden = (data?.changes.length ?? 0) - changes.length
   const answer = !sym && !data ? <>No NSE symbol for this company yet. Type one below to read its filings.</>
     : error && !data ? <>{error}</>
-    : data && s ? <>{s.directors} directors at {day(s.as_of)}: {s.independent} independent ({s.independent_pct ?? 0}%), {s.women} {s.women === 1 ? 'woman' : 'women'}.
+    : data && s ? <>{s.directors} directors at {day(s.as_of)}: {s.independent} independent ({s.independent_pct ?? 0}%), {s.executive} executive, {s.women} {s.women === 1 ? 'woman' : 'women'};
+        {' '}{s.meetings.length} board {s.meetings.length === 1 ? 'meeting' : 'meetings'} in the quarter.
         {s.chair ? <> Chaired by {s.chair} ({s.chair_executive ? 'executive' : 'non-executive'}{s.chair_promoter ? ', related to the promoter' : ''}).</> : ' No chairperson named.'}
         {' '}{flagged.length ? `${flagged.length} of ${data.rules.length} rules flagged.` : 'No rule flagged.'}</>
     : data && !data.published ? <>The online app doesn’t read exchange data for you: add {data.symbol}’s governance and change XBRL files, or open them on NSE.</>
@@ -101,11 +102,16 @@ export function GovernancePage({ parsed }: { parsed: Parsed }) {
     <input id="gov-sym" className="cell-in wide" value={typed} onChange={e => setTyped(e.target.value)} placeholder="TCS" maxLength={20} autoCapitalize="characters" spellCheck={false} />
     <button type="submit" className="btn" disabled={busy || !typed.trim()}>{busy ? 'Reading NSE…' : 'Read filings'}</button>
   </form>
+  const addFiles = <>
+    <p className="feed-row small"><label className="btn">Add filing files<input type="file" accept=".xml,.zip,text/xml,application/xml,application/zip" multiple className="sr" disabled={busy}
+      onChange={e => { const f = e.target.files; if (f?.length) void upload(f); e.target.value = '' }} /></label>
+      <span className="muted">Governance report, change-in-directors or results XBRL from NSE (a resignation’s zip too); read here and not kept.</span></p>
+  </>
   const person = (p: Person | undefined) => (p?.name ? <>{p.name}<span className="cell-sub small muted">{p.source}</span></> : <span className="muted">{p?.source ?? 'Not named'}</span>)
 
   return <>
     <PageHead page="board" loading={busy && !data}
-      purpose={<>Who runs and oversees {parsed.company.name}, from its own filings with NSE: the board and its committees, the key managers, the auditor, every appointment and exit of the last three years, and four rules.</>}
+      purpose={<>Who runs and oversees the company, from its NSE filings: board, committees, key managers, auditor and three years of changes.</>}
       answer={answer}
       actions={data?.published ? <button type="button" className="btn" disabled={busy} onClick={() => load(sym)}>{busy ? 'Reading NSE…' : 'Read again'}</button> : undefined} />
     {(!own || sym !== own) && symbolForm}
@@ -114,19 +120,10 @@ export function GovernancePage({ parsed }: { parsed: Parsed }) {
     {data?.cut && <Notice kind="info">{data.cut}</Notice>}
     {data && !data.published && <Notice kind="info" title="Read from files you add">{data.notice}{' '}
       {data.links.map((l, i) => <span key={l.url}>{i ? ' · ' : ''}<a href={l.url} target="_blank" rel="noreferrer">{l.label}</a></span>)}</Notice>}
-    <p className="feed-row small"><label className="btn">Add filing files<input type="file" accept=".xml,.zip,text/xml,application/xml,application/zip" multiple className="sr" disabled={busy}
-      onChange={e => { const f = e.target.files; if (f?.length) void upload(f); e.target.value = '' }} /></label>
-      <span className="muted">Governance report, change-in-directors or results XBRL from NSE (a resignation’s zip too); read here and not kept.</span></p>
+    {!s && addFiles}
 
     {!sym && !data ? <EmptyState title="Type the company’s NSE symbol to read its board and management, or add its filing files.">Listed companies file a corporate governance report every quarter and report each change of director, key manager or auditor.</EmptyState>
     : data && <>
-      {s && <div className="card wb-hero" role="group" aria-label={`Board at ${day(s.as_of)}`}>
-        <p className="kpi"><span className="label">Directors</span><b className="sm">{s.directors}</b><span className="small">{s.executive} executive</span></p>
-        <p className="kpi"><span className="label">Independent</span><b className="sm">{s.independent_pct ?? 0}%</b><span className="small">{s.independent} of {s.directors}</span></p>
-        <p className="kpi"><span className="label">Women</span><b className="sm">{s.women}</b><span className="small">on the board</span></p>
-        <p className="kpi"><span className="label">Board meetings</span><b className="sm">{s.meetings.length}</b><span className="small">in the quarter</span></p>
-      </div>}
-
       <section className="blk" aria-labelledby="gov-rules-h">
         <h2 id="gov-rules-h">Rules</h2>
         <GovRuleList rules={data.rules} />
@@ -198,6 +195,7 @@ export function GovernancePage({ parsed }: { parsed: Parsed }) {
         </>}
       </section>
 
+      {s && <More title="Add filings yourself">{addFiles}</More>}
       <More title="What the terms mean">
         <dl className="small">
           <div><dt><b>DIN</b></dt><dd>Director Identification Number: a unique number every director in India gets from the government.</dd></div>
@@ -243,8 +241,8 @@ export function GovernanceRules({ symbol }: { symbol: string }) {
   const flagged = data?.rules.filter(r => r.status === 'flagged').length ?? 0
   return <section className="blk" id="governance" tabIndex={-1} aria-labelledby="gov-risk-h">
     <h2 id="gov-risk-h">Board and management rules {data && <span className="cnt">{flagged}</span>}</h2>
-    <p className="why">From the company’s own filings with NSE: the auditor resigning mid-term, the CFO or MD/CEO changing often, independent directors resigning, and board independence under SEBI’s rule.
-      {' '}<a href={href('board')}>Board & management</a> has the board and every change.</p>
+    <p className="why">From its NSE filings: an auditor quitting mid-term, CFO or CEO turnover, independent directors leaving, and board independence.
+      {' '}<a href={href('board')}>Board &amp; management</a> has the detail.</p>
     {data ? <GovRuleList rules={data.rules} />
       : <div className="rk-act"><button type="button" className="btn" disabled={busy || !symbol} aria-busy={busy} onClick={load}>{busy ? 'Reading NSE…' : 'Check the board and management rules'}</button>
         {!symbol && <span className="small muted"> This company has no NSE symbol.</span>}</div>}

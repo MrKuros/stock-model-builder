@@ -69,11 +69,11 @@ export function MergerPage({ slug, parsed, doc, setDoc, projection }: { slug: st
 
   return <>
     <PageHead page="merger"
-      purpose={<>{name} acquires another company: the offer, how it is paid for, <T k="ppa">purchase price allocation</T>, and whether it is{' '}
-        <T k="accretion">accretive or dilutive</T> to {name}’s EPS over three years.</>}
+      purpose={<>Buying another company: the offer, how it is paid for, <T k="ppa">purchase price allocation</T>, and EPS{' '}
+        <T k="accretion">accretion or dilution</T> over three years.</>}
       loading={!!t && !out}
       answer={!t ? <>Choose a target: from your library or by ticker.</> : out?.error ? <>{out.error}</>
-        : r && <>Buying {r.terms.stake < 1 ? `${pc(r.terms.stake)} of ` : ''}{t.name} at Rs {rs(r.deal.offer_price)} a share ({pc(r.terms.premium)} premium) is{' '}
+        : r && <>Buying {r.terms.stake < 1 ? `${pc(r.terms.stake)} of ` : ''}{t.name} at Rs {rs(r.deal.offer_price)} a share ({pc(r.terms.premium)} premium, Rs {money(r.deal.value)} cr in all) is{' '}
           <b>{accr(r.years[0].accretion)}</b> to year-one EPS
           {r.years[0].breakeven_synergies != null && <>; breakeven synergies Rs {money(r.years[0].breakeven_synergies)} cr</>}.</>}
       status={t ? [edits ? { kind: 'edited', text: `${edits} edit${edits === 1 ? '' : 's'}` } : { kind: 'default', text: 'Default terms' }] : undefined} />
@@ -132,14 +132,6 @@ export function MergerPage({ slug, parsed, doc, setDoc, projection }: { slug: st
           The merger model needs the company being bought: its profit, shares, price and net debt. A library company brings its own forecast.
         </EmptyState>}
         {t && <div className="wb-top">
-          {r && <div className="card wb-hero" role="group" aria-label="Accretion and dilution">
-            <p className="kpi"><span className="label">Year-one EPS</span><b className={r.years[0].accretion != null && r.years[0].accretion < 0 ? 'bad' : undefined}>
-              {r.years[0].accretion == null ? '–' : `${r.years[0].accretion >= 0 ? '+' : '−'}${Math.abs(r.years[0].accretion * 100).toFixed(1)}%`}</b>
-              <span className="small">{r.years[0].accretion == null ? 'not measurable' : r.years[0].accretion >= 0 ? 'accretive' : 'dilutive'}</span></p>
-            <p className="kpi"><span className="label">Offer price</span><b className="sm">Rs {rs(r.deal.offer_price)}</b><span className="small">{pc(r.terms.premium)} premium</span></p>
-            <p className="kpi"><span className="label">Equity value</span><b className="sm">Rs {money(r.deal.value)} cr</b></p>
-            <p className="kpi"><span className="label">Breakeven synergies</span><b className="sm">{r.years[0].breakeven_synergies != null ? `Rs ${money(r.years[0].breakeven_synergies)} cr` : '–'}</b></p>
-          </div>}
           <div className="mg-ctx">
             <section className="card mg-target" aria-labelledby="mg-tgt-h">
               <h2 id="mg-tgt-h">Target</h2>

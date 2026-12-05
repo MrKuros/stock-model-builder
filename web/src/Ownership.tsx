@@ -91,12 +91,17 @@ export function OwnershipPage({ parsed, slug }: { parsed: Parsed; slug: string }
     <button type="submit" className="btn" disabled={busy || !typed.trim()}>{busy ? 'Reading NSE…' : 'Read filings'}</button>
   </form>
 
+  const addFiles = <>
+    <p className="feed-row small"><label className="btn">Add shareholding XBRL files<input type="file" accept=".xml,text/xml,application/xml" multiple className="sr" disabled={busy}
+      onChange={e => { const f = e.target.files; if (f?.length) void upload(f); e.target.value = '' }} /></label>
+      <span className="muted">Downloaded from NSE or BSE, one per quarter (up to 8); read here and not kept.</span></p>
+  </>
   const read = data?.quarters.filter(r => r.read) ?? []
   const cols = data ? [...data.quarters].reverse() : [] // oldest to newest, for the chart
   const more = data ? data.missing + data.older > 0 : false
   return <>
     <PageHead page="ownership" loading={busy && !data}
-      purpose={<>Who owns {parsed.company.name}, quarter by quarter, from its shareholding filings on NSE: promoter and promoter group, FPIs, DIIs and retail; holders above 1%; promoter pledge; and three rules.</>}
+      purpose={<>Who owns the company each quarter, from its NSE filings: promoters, FPIs, DIIs, retail, holders above 1% and pledges.</>}
       answer={answer}
       actions={data && more ? <button type="button" className="btn" disabled={busy} onClick={() => load(sym, ALL)}
         title="Fetches every quarter's XBRL NSE lists (about 1 MB each, one a second); each is kept once fetched">{busy ? 'Reading NSE…' : `Load all quarters (${data.with_xbrl})`}</button> : undefined} />
@@ -106,21 +111,9 @@ export function OwnershipPage({ parsed, slug }: { parsed: Parsed; slug: string }
     {data?.cut && <Notice kind="info">{data.cut}</Notice>}
     {data && !data.published && <Notice kind="info" title="Read from files you add">{data.notice}{' '}
       {data.links.map((l, i) => <span key={l.url}>{i ? ' · ' : ''}<a href={l.url} target="_blank" rel="noreferrer">{l.label}</a></span>)}</Notice>}
-    <p className="feed-row small"><label className="btn">Add shareholding XBRL files<input type="file" accept=".xml,text/xml,application/xml" multiple className="sr" disabled={busy}
-      onChange={e => { const f = e.target.files; if (f?.length) void upload(f); e.target.value = '' }} /></label>
-      <span className="muted">Downloaded from NSE or BSE, one per quarter (up to 8); read here and not kept.</span></p>
+    {!(data && latest) && addFiles}
     {!sym && !data ? <EmptyState title="Type the company's NSE symbol to read its shareholding, or add its shareholding XBRL files.">Shareholding patterns are filed with the exchange every quarter; this page reads them by symbol (TCS, M&M, BAJAJ-AUTO).</EmptyState>
     : data && latest && <>
-      <div className="card wb-hero" role="group" aria-label={`Shareholding at ${q(latest.date)}`}>
-        <p className="kpi"><span className="label">Promoter & group</span><b className="sm">{p2(latest.shares?.promoter ?? latest.promoter)}</b><span className="small">{data.change ? `${pp(data.change.promoter)} on a year` : q(latest.date)}</span></p>
-        {latest.shares && <>
-          <p className="kpi"><span className="label">FPIs</span><b className="sm">{p2(latest.shares.fpi)}</b><span className="small">{data.change ? `${pp(data.change.fpi)} on a year` : ''}</span></p>
-          <p className="kpi"><span className="label">DIIs</span><b className="sm">{p2(sum(latest, DII))}</b><span className="small">{data.change ? `${pp(DII.reduce((a, k) => a + data.change![k], 0))} on a year` : ''}</span></p>
-          <p className="kpi"><span className="label">Retail</span><b className="sm">{p2(latest.shares.retail)}</b><span className="small">{data.change ? `${pp(data.change.retail)} on a year` : ''}</span></p>
-        </>}
-        <p className="kpi"><span className="label">Pledged</span><b className="sm">{pl ? p2(pl.pledged_pct_promoter) : '–'}</b><span className="small">of the promoter holding</span></p>
-      </div>
-
       <section className="blk" aria-labelledby="own-rules-h">
         <h2 id="own-rules-h">Rules</h2>
         <ul className="risk-cards">{data.rules.map(r => <RuleCard key={r.key} r={r} />)}</ul>
@@ -145,7 +138,7 @@ export function OwnershipPage({ parsed, slug }: { parsed: Parsed; slug: string }
             </tbody>
           </table>
         </TableWrap>
-        <p className="small muted">Columns link each quarter’s XBRL filing on NSE, or name the file you added. Before 2018 NSE has no XBRL, so those quarters give promoter and public % only{more ? <>; quarters not read yet show “–” until <b>Load all quarters</b></> : null}. Others includes shares held by neither promoters nor the public (depository receipts, employee trusts).</p>
+        {more && <p className="small muted">Quarters not read yet show “–” until <b>Load all quarters</b>.</p>}
       </section>
 
       <section className="blk" aria-labelledby="own-hold-h">
@@ -162,7 +155,7 @@ export function OwnershipPage({ parsed, slug }: { parsed: Parsed; slug: string }
               </tr>)}</tbody>
             </table>
           </TableWrap>
-          <p className="small muted">Filings name every promoter-group holder and public holders of 1% or more; a holder below 1% isn’t named, so a “–” before means not named then. Names are matched as filed.</p>
+          <p className="small muted">A holder below 1% isn’t named, so a “–” before means not named then.</p>
         </>}
       </section>
 
@@ -182,7 +175,11 @@ export function OwnershipPage({ parsed, slug }: { parsed: Parsed; slug: string }
         {pl?.combined && <p className="small muted">Filings before 2025 give pledged and otherwise encumbered shares as one figure.</p>}
       </section>
 
+      <More title="Add filings yourself">{addFiles}</More>
       <More title="What each category holds">
+        <p className="small">Columns link each quarter’s XBRL filing on NSE, or name the file you added. Before 2018 NSE has no XBRL, so those
+          quarters give promoter and public % only. Others includes shares held by neither promoters nor the public (depository receipts, employee
+          trusts). Filings name every promoter-group holder and public holders of 1% or more; names are matched as filed.</p>
         <dl className="small">{data.categories.map(c => <div key={c.key}><dt><b>{c.label}</b></dt><dd>{c.hint}.</dd></div>)}</dl>
         <p className="small">Every % is the holding’s number of shares over all shares in the filing. The filings: {data.links.map((l, i) => <span key={l.url}>{i ? ' · ' : ''}<a href={l.url} target="_blank" rel="noreferrer">{l.label}</a></span>)}.</p>
       </More>

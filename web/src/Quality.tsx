@@ -8,7 +8,6 @@ import { fmt, fy, money, type Parsed, type Projection, type QualityOut } from '.
 const x = (v: number | null | undefined) => fmt(v, 'x')
 const pc = (v: number | null | undefined) => fmt(v, 'pct')
 const ZONE = { safe: 'Safe zone', grey: 'Grey zone', distress: 'Distress zone' } as const
-const ZONE_SEV = { safe: 'ok', grey: 'medium', distress: 'high' } as const
 const PART: Record<string, string> = { working_capital_ta: 'Working capital / assets', retained_ta: 'Retained earnings (reserves) / assets',
   ebit_ta: 'EBIT / assets', mcap_liabilities: 'Market cap / liabilities', book_equity_liabilities: 'Book equity / liabilities', sales_ta: 'Sales / assets' }
 
@@ -21,21 +20,14 @@ export function QualityPage({ parsed, projection }: { parsed: Parsed; projection
   const span = (rows: { year: string }[]) => rows.length ? `${fy(rows[0].year)}–${fy(rows[rows.length - 1].year)}` : ''
   return <>
     <PageHead page="quality"
-      purpose={<>How much debt {parsed.company.name} carries and can service, how its returns are made (<T k="dupont" />, <T k="roic" />), and two screens:{' '}
-        the <T k="altman_z" /> and the <T k="piotroski" />. From the reported years.</>}
+      purpose={<>Debt and its cover, how returns are made (<T k="dupont" />, <T k="roic" />), and the <T k="altman_z" /> and <T k="piotroski" /> screens,
+        from reported years.</>}
       loading={!q}
       answer={q && <>{last && last.nd_ebitda != null ? <>Net debt is {x(last.nd_ebitda)} EBITDA</> : <>No EBITDA to measure debt against</>}
         {last?.ebitda_cover != null && <>, interest covered {x(last.ebitda_cover)}</>}
         {z && <>; Altman {z.model.startsWith("Z''") ? "Z''" : 'Z'} {z.z.toFixed(2)} ({ZONE[z.zone].toLowerCase()})</>}
         {f && <>; Piotroski {f.score} of {f.tested}</>}.</>} />
     {q && <>
-      <div className="card wb-hero" role="group" aria-label="Credit and scores">
-        <p className="kpi"><span className="label">Net debt / EBITDA</span><b className="sm">{x(last?.nd_ebitda)}</b><span className="small">{last ? fy(last.year) : ''}</span></p>
-        <p className="kpi"><span className="label"><T k="interest_cover">EBITDA / interest</T></span><b className="sm">{x(last?.ebitda_cover)}</b></p>
-        {z && <p className="kpi"><span className="label"><T k="altman_z" /></span><b className="sm">{z.z.toFixed(2)}</b><Chip sev={ZONE_SEV[z.zone]}>{ZONE[z.zone]}</Chip></p>}
-        {f && <p className="kpi"><span className="label"><T k="piotroski">Piotroski F</T></span><b className="sm">{f.score} of {f.tested}</b><span className="small">tested</span></p>}
-      </div>
-
       <section className="blk" aria-labelledby="q-credit-h">
         <h2 id="q-credit-h">Credit statistics</h2>
         <TableWrap label="Credit statistics" units={`Reported, ${span(q.credit)}`}>
@@ -59,18 +51,17 @@ export function QualityPage({ parsed, projection }: { parsed: Parsed; projection
       {z && <section className="blk" aria-labelledby="q-z-h">
         <h2 id="q-z-h"><T k="altman_z">Altman Z-score</T></h2>
         <p className="why">{z.model}: <b>{z.z.toFixed(2)}</b>, {ZONE[z.zone].toLowerCase()} (safe above {z.safe}, distress below {z.distress}). A distress screen, not a forecast.</p>
-        <div className="su">
-          <div><TableWrap title="Components" units={fy(q.year)}>
-            <table className="deal-table kv"><tbody>
-              {Object.entries(z.parts).map(([k, v]) => <tr key={k}><th scope="row">{PART[k] ?? k}</th><td>{v.toFixed(3)}</td></tr>)}
-            </tbody></table>
-          </TableWrap></div>
-          {q.altman_hist.some(Boolean) && <div><TableWrap title="Z'' by year">
-            <table className="deal-table kv"><tbody>
-              {q.altman_hist.map((a, i) => <tr key={i}><th scope="row">{fy(q.credit[i].year)}</th><td>{a ? a.z.toFixed(2) : '–'}</td></tr>)}
-            </tbody></table>
-          </TableWrap></div>}
-        </div>
+        {q.altman_hist.some(Boolean) && <TableWrap label="Z'' by year">
+          <table className="deal-table">
+            <thead><tr><th scope="col">Reported</th>{q.altman_hist.map((_, i) => <th scope="col" key={i}>{fy(q.credit[i].year)}</th>)}</tr></thead>
+            <tbody><tr><th scope="row">Z''</th>{q.altman_hist.map((a, i) => <td key={i}>{a ? a.z.toFixed(2) : '–'}</td>)}</tr></tbody>
+          </table>
+        </TableWrap>}
+        <TableWrap className="narrow" title="Components" units={fy(q.year)}>
+          <table className="deal-table kv"><tbody>
+            {Object.entries(z.parts).map(([k, v]) => <tr key={k}><th scope="row">{PART[k] ?? k}</th><td>{v.toFixed(3)}</td></tr>)}
+          </tbody></table>
+        </TableWrap>
       </section>}
 
       {f && <section className="blk" aria-labelledby="q-f-h">
