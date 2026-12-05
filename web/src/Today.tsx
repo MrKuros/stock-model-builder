@@ -89,6 +89,7 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
                       if (/\.pdf$/i.test(f.link) && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) pending.doc = { url: f.link, kind: 'annual', title: f.text, slug: decodeURIComponent(add.split('/')[2]) }
                     }}>Add to Documents</a>}
                   {f.topic === 'integrated' && model(f) && <button type="button" className="link small" onClick={() => update(f)}
+                    aria-label={`Update ${f.of}’s model with these results`}
                     title={`Read these results’ figures and add the new quarter or year to ${f.of}’s model`}>Update model with these results</button>}
                 </span>
               </li>

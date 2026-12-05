@@ -71,7 +71,8 @@ export function FeedResults({ company, doc, setDoc, onResults }: {
         <span><b>{f.company}</b>{f.text && <span className="small muted today-text">{f.text}</span>}</span>
         <span className="alert-act">
           <a className="small" href={f.link} target="_blank" rel="noopener noreferrer">Filing</a>
-          <button type="button" className="btn" disabled={!!busy} onClick={() => update(f.link)}>Update model with these results</button>
+          <button type="button" className="btn" disabled={!!busy} onClick={() => update(f.link)}
+            aria-label={`Update the model with ${f.company}’s results${f.text ? ` (${f.text})` : ''}`}>Update model with these results</button>
         </span>
       </li>)}</ul>}
     </section>
