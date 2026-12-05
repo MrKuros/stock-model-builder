@@ -5,6 +5,7 @@ import { api, fmt, money, postJson, px, signed, type Eod, type ModelSummary } fr
 import { useCached, when } from './Risk'
 import { Notice } from './ui/Notice'
 import { TableWrap } from './ui/Table'
+import { FoLibrary } from './Derivatives'
 
 /** One share in a list (backend/market.py lists): change_pct and delivery fractions, turnover Rs crore. */
 interface Row {
@@ -67,7 +68,7 @@ export default function Market({ models }: { models: ModelSummary[] | null }) {
   ] : []
   return <main id="main" className="page mkt-day" tabIndex={-1}>
     <PageHead label="Library" title="Market today"
-      purpose={<>Every share on NSE’s main board on the last trading day: what rose and fell most, what traded most, where buyers took delivery, and what is near its 52-week high or low.
+      purpose={<>Every share on NSE’s main board on the last trading day: what rose and fell most, what traded most, where buyers took delivery, what is near its 52-week high or low, and the futures and options readings for the index futures and your F&amp;O companies.
         Shares in your library link to their model.</>}
       loading={!d} answer={b && ok && <>On {when(ok.date)}, {b.advances.toLocaleString('en-IN')} shares rose, {b.declines.toLocaleString('en-IN')} fell
         and {b.unchanged.toLocaleString('en-IN')} closed unchanged.</>} />
@@ -78,6 +79,7 @@ export default function Market({ models }: { models: ModelSummary[] | null }) {
       <nav className="ix-jump" aria-label="Lists">
         {ok.sectors && <a className="chip-b" href="#mk-sectors">Sectors<span className="cnt">{ok.sectors.length}</span></a>}
         {sections.map(([k, label, , , n]) => <a key={k} className="chip-b" href={`#mk-${k}`}>{label}{n != null && <span className="cnt">{n}</span>}</a>)}
+        <a className="chip-b" href="#mk-fo">Futures &amp; options</a>
       </nav>
       {ok.sectors && <Sectors rows={ok.sectors} source={ok.sector_source} />}
       {sections.map(([k, label, rows, note, n]) => <List key={k} id={k} label={label} note={note} rows={rows} count={n} lib={lib} near={k === 'high' ? 'high' : k === 'low' ? 'low' : null} />)}
@@ -85,6 +87,7 @@ export default function Market({ models }: { models: ModelSummary[] | null }) {
         its <a href={ok.high_low_source} target="_blank" rel="noreferrer">52-week high and low file</a>, published each trading day after the close.
         Main-board shares only (series EQ and BE); exchange-traded funds (from <a href={ok.etf_source} target="_blank" rel="noreferrer">NSE’s ETF list</a>) and rights entitlements are left out.</p>
     </>}
+    {models && <FoLibrary lib={lib} />}
   </main>
 }
 

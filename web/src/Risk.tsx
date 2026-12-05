@@ -13,6 +13,7 @@ import { niceTicks } from './Chart'
 import { useWidth } from './Ruler'
 import { api, fmt, money, postJson, px, rs, type Band, type Bands, type Delivery, type Eod, type ModelDoc, type Multiple, type Parsed, type PriceSeries, type Projection, type Technicals } from './lib'
 import { IndexCompare } from './Indices'
+import { FoCompany } from './Derivatives'
 
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
 const pc = (v: number | null | undefined) => fmt(v, 'pct')
@@ -76,7 +77,7 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
   return <>
     <PageHead page="market"
       purpose={<>How {parsed.company.name}’s share price has behaved and how it is valued against its own history: returns against the Nifty, the 52-week range,{' '}
-        delivery, <T k="pe" />, <T k="pb" /> and <T k="ev_ebitda" /> bands, <T k="volatility">volatility</T>, <T k="beta">beta</T>, <T k="drawdown">drawdowns</T> and one-day <T k="var" />. The beta can replace the one in the WACC.</>}
+        delivery, <T k="pe" />, <T k="pb" /> and <T k="ev_ebitda" /> bands, <T k="volatility">volatility</T>, <T k="beta">beta</T>, <T k="drawdown">drawdowns</T> and one-day <T k="var" />. The beta can replace the one in the WACC. For F&amp;O shares, the futures and options readings too.</>}
       loading={!!d.prices && !out}
       answer={!d.prices ? <>No prices yet. Fetch them from Yahoo Finance, or upload a CSV.</> : out?.error ? <>{out.error}</>
         : ok && <>{ok.days} days to {ok.to}: volatility {pc(ok.vol)} a year{ok.beta != null && <>, beta {n2(ok.beta)}</>}, worst fall {pc(ok.max_drawdown)}.
@@ -180,6 +181,7 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
               normal VaR assumes normally distributed returns. Beta is the slope against the Nifty’s daily returns, unlevered and relevered with Hamada at the tax rate.</p>
           </More>
         </>}
+        {nseSym && <FoCompany symbol={nseSym} />}
       </div>
     </div>
     <Next lead="Portfolio value at risk combines the holdings’ prices."><a className="btn" href="/portfolio">Portfolio</a> <a className="btn" href={href('valuation')}>DCF valuation</a></Next>

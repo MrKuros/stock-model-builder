@@ -50,7 +50,7 @@ export const PAGE_META: Record<Page, PageMeta> = {
   quality: { label: 'Credit & scores', group: 'Diligence', purpose: 'How much debt the company carries and can service, how its returns are made, and the Altman Z and Piotroski F screens.',
     keywords: 'credit altman z piotroski f-score dupont roic leverage coverage interest cover', lender: 'na' },
   market: { label: 'Price & market risk', group: 'Diligence', purpose: 'How the share price has behaved and is valued against its own history: returns against the Nifty, the 52-week range, delivery, P/E, P/B and EV/EBITDA bands, volatility, beta, drawdowns and one-day value at risk.',
-    keywords: 'beta volatility drawdown var value at risk prices returns band chart p/e band pe band p/b band ev/ebitda band historical multiples delivery 52-week high low nifty relative performance' },
+    keywords: 'beta volatility drawdown var value at risk prices returns band chart p/e band pe band p/b band ev/ebitda band historical multiples delivery 52-week high low nifty relative performance futures options f&o derivatives open interest oi put-call ratio pcr max pain basis rollover ban' },
   ownership: { label: 'Shareholding', group: 'Diligence', purpose: 'Who owns the company, quarter by quarter from its NSE filings: promoter, FPI, DII and retail stakes, holders above 1%, promoter pledge and three rules.',
     keywords: 'shareholding promoter fii fpi dii mutual fund insurance retail pledge encumbered holders ownership pattern' },
   board: { label: 'Board & management', group: 'Diligence', purpose: 'Who runs and oversees the company, from its NSE filings: directors and their committees, the CEO, CFO, company secretary and auditor, three years of appointments and exits, and four rules.',
