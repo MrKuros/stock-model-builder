@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import { PAGE_GROUPS, PAGE_META } from '../pages'
 import { pathOf, type Page } from '../route'
 
-/** Every page of one company, by group, each with its live note (what the tool says now) and its purpose: the
- * phone's "All pages" sheet, the foot of Summary ("Everything for {company}") and the company-not-found page.
+/** Every page of one company, by group, each with its live note (what the tool says now) and its full description: the
+ * phone's "All pages" sheet, the fold at the foot of Summary and the company-not-found page.
  * For a lender, pages that don't apply stay listed, dimmed, with "n/a · lender". */
 export function PageIndex({ slug, version = null, notes = {}, lender, current, title, skip = ['ask'] }: {
   slug: string; version?: string | null; notes?: Partial<Record<Page, { text: string; tone?: 'warn' | 'new' }>>
@@ -22,7 +22,7 @@ export function PageIndex({ slug, version = null, notes = {}, lender, current, t
                 <span className="pi-l">{lender && p === 'reverse-dcf' ? 'Implied RoE' : m.label}</span>
                 {n && <span className={`rn${'tone' in n && n.tone ? ` ${n.tone}` : ''}`}>{n.text}</span>}
               </a>
-              <span className="pi-p">{m.purpose}</span>
+              <span className="pi-p">{m.about}</span>
             </li>
           })}</ul>
         </section>))}
