@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Home from './Home'
 import Portfolio from './Portfolio'
 import Funds from './Funds'
@@ -428,6 +428,7 @@ export default function App() {
       <HomeRail here={top} count={n} watching={watch?.watch.length ?? null} foot={building ? <p><a href="/add">Adding {build.b.name ?? build.b.symbol}…</a></p> : undefined} />
       <div className="col">
         <PhoneTop menu={[]} />
+        <Fragment key={history.state?.k}>{/* a new visit (navigate's state.k) opens the page afresh from its address */}
         {route.slug
           ? <main id="main" className="page" tabIndex={-1}>
               {missing
@@ -464,6 +465,7 @@ export default function App() {
               <AddPage models={models} build={build} onAdd={add} onWatch={watchIt} watchMsg={watchMsg} /></main>
           : <><LibraryNotice /><Home models={models} error={listError} build={build} onAdd={add} onWatch={watchIt} watch={watch} setWatch={setWatch}
               watchMsg={watchMsg} onDeleted={deleted} onChecked={checked} onReload={() => { loadList(); loadWatch() }} /></>}
+        </Fragment>
       </div>
       <BottomBar here={top} />
       {global}

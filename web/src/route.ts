@@ -91,11 +91,16 @@ export function pathOf(slug: string, page: Page | OldPage = 'summary', sub = '',
   return `/c/${encodeURIComponent(slug)}/${p}${s}${version ? `?v=${version}` : ''}${a ? `#${a}` : ''}`
 }
 
-/** Go to a URL inside the app: remembers where you were on this entry (Back returns there), then tells App. */
+/** Go to a URL inside the app: remembers where you were on this entry (Back returns there), then tells App. Each
+ * entry with its own path or query gets its own visit key (state.k; a jump within the page keeps it): App opens a
+ * library page afresh when it changes, so a page that keeps its filters in the query (?tag=) reads them again. */
+let visits = 0
 export function navigate(url: string, replace = false) {
   try { history.replaceState({ ...history.state, y: window.scrollY }, '') } catch { /* ignore */ }
-  if (replace) history.replaceState({ y: null }, '', url)
-  else history.pushState({ y: null }, '', url)
+  const u = new URL(url, location.href)
+  const k = u.pathname + u.search === location.pathname + location.search ? history.state?.k : `${Date.now()}.${++visits}`
+  if (replace) history.replaceState({ y: null, k }, '', url)
+  else history.pushState({ y: null, k }, '', url)
   window.dispatchEvent(new Event('app:navigate'))
 }
 

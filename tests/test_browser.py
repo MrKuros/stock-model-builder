@@ -361,7 +361,14 @@ def check_library_views(browser, url, slug, bank_slug):
     browser.keys('input[type="search"]', "advances")
     browser.click_text("Search")
     assert not browser.script("return document.querySelector('.srch-out').innerText.trim()"), "nothing to search, so no result line"
-    print("OK: Insiders, Compare and Search filings say what they do (no-symbol companies, distinct chart tags, empty tag)")
+    # the rail's Search filings link, from the same page: the tag goes with the address, not left behind in the page
+    browser.script("document.querySelector('.rail-nav a[href=\"/search\"]').click()")
+    wait_for("search without the tag", lambda: browser.script("return location.search") == "" and "Nobody" not in browser.script(
+        "return document.querySelector('main').innerText"))
+    browser.command("POST", "/back", {})
+    wait_for("back to the tag", lambda: "No company tagged “Nobody”" in browser.script("return document.querySelector('main').innerText"))
+    print("OK: Insiders, Compare and Search filings say what they do (no-symbol companies, distinct chart tags, empty tag); "
+          "a library page reads its address again on each visit")
 
 
 def check_design(browser, url, slug):
