@@ -217,7 +217,7 @@ export default function NotePage({ parsed, doc, setDoc, projection }: Props) {
   return (
     <>
       <PageHead page="note"
-        purpose={lender ? 'Lender thesis, residual-income valuation, market-implied RoE, capital and asset-quality risks, drafted from computed facts and approved quotations. Every number is checked before saving; the note changes no model input.' : undefined}
+        purpose={lender ? 'Lender thesis, residual-income value, market-implied RoE, capital and asset-quality risks, from computed facts and approved quotes; changes no input.' : undefined}
         answer={answer} />
       {ai && !ai.available && (HOSTED
         ? <Notice action={ai.ask ? <button type="button" className="btn" onClick={openAsk}>Ask the filings</button> : undefined}>

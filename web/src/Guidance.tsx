@@ -27,7 +27,7 @@ export function ResultsReview({ doc, setDoc, projection }: { doc: ModelDoc; setD
   return <>
     <section className="blk" id="review-queue" aria-labelledby="review-h">
       <h2 id="review-h">Results review <span className="cnt">{queue.length} item{queue.length === 1 ? '' : 's'}</span></h2>
-      <p className="why">Review reported results, guidance and evidence before marking this model reviewed. Each item opens its decision point.</p>
+      <p className="why">What to check before marking this model reviewed; each item opens where you decide.</p>
       {queue.length ? <ul>{queue.map(item => <li key={item.id}><a href={href(item.page, item.anchor)}><b>{item.title}</b></a> <span className="small">{item.detail}</span></li>)}</ul>
         : <p className="small">No outstanding items detected in the available results and evidence.</p>}
       {error && <p className="error" role="alert">Guidance checks unavailable: {error} <button type="button" className="link" onClick={() => setRetry(r => r + 1)}>Retry</button></p>}
@@ -46,8 +46,7 @@ function GuidancePanel({ doc, setDoc, result, failed }: { doc: ModelDoc; setDoc:
   })
   return <section className="blk" id="guidance" aria-labelledby="guidance-h">
     <h2 id="guidance-h">Management guidance vs actuals</h2>
-    <p className="why">Track a cited annual minimum, maximum or range against reported figures. Period, reporting basis and printed units must match.
-      Unknowns remain unscored; guidance never changes forecast inputs.</p>
+    <p className="why">A cited annual target from management, scored against reported figures; it never changes forecast inputs.</p>
     {result?.items.length ? <div className="tw" tabIndex={0} role="region" aria-labelledby="guidance-h">
       <table className="mini-t ar-table"><thead><tr><th scope="col">Metric / target</th><th scope="col">Guidance</th><th scope="col">Actual</th><th scope="col">Status</th><th scope="col">Source / reason</th><th scope="col">Action</th></tr></thead>
         <tbody>{result.items.map(item => <tr key={item.id} className={item.status === 'missed' ? 'miss' : undefined}>
@@ -61,6 +60,9 @@ function GuidancePanel({ doc, setDoc, result, failed }: { doc: ModelDoc; setDoc:
     {doc.reports.length ? result && <button type="button" className="btn" aria-expanded={adding} onClick={() => setAdding(x => !x)}>{adding ? 'Close guidance form' : 'Record cited guidance'}</button>
       : <p className="small">Attach a dated transcript or presentation on <a href={href('documents', 'add')}>Documents</a> to record prior guidance.</p>}
     {adding && result && <GuidanceForm key={doc.company.name} doc={doc} setDoc={setDoc} metrics={result.metrics} onSaved={() => setAdding(false)} />}
+    <details className="fold"><summary>How guidance is scored</summary>
+      <p className="small">A minimum, maximum or range is checked against the reported figure. Period, reporting basis and printed units must match;
+        anything unknown stays unscored.</p></details>
   </section>
 }
 

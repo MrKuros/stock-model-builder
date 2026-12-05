@@ -3,7 +3,9 @@
 .ev-sym .field { width: min(100%, 260px); }
 .ev-sym .field-hint { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--ink-3); }
 .ev-table th.t, .ev-table td.t { text-align: left; white-space: normal; font-family: var(--ui); min-width: 10ch; }
-.ev-table td.src { color: var(--ink-2); font-size: 12px; min-width: 24ch; max-width: 56ch; }
+.ev-table td.src { color: var(--ink-2); font-size: 12px; min-width: 40ch; max-width: 56ch; }
+/* fewer wrapped lines on a phone: the date stays on one line, long filing text gets a wider column (the table scrolls) */
+.ev-table th[scope="row"].t { white-space: nowrap; }
 .ev-table td .small { color: var(--ink-3); font-size: 11.5px; }
 .ev-table tr.up th, .ev-table tr.up td { background: var(--ours-soft); }
 .ev-tag { display: inline-block; margin-top: 3px; font: 600 11px/1.3 var(--ui); color: var(--ours); border: 1px solid var(--ours-tint); border-radius: var(--r-sm); padding: 1px 6px; white-space: nowrap; }

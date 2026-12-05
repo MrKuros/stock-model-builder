@@ -95,14 +95,16 @@ export function QuarterCard({ q }: { q: QuarterTrack }) {
           })}</tbody>
         </table>
       </TableWrap>
-      {lender
-        ? <p className="small-note">In line: NII within 2%, PPOP and PAT within 5%, provisions within 10% of the run-rate; NIM within 15 bps,
-            credit cost within 25 bps and cost-to-income within 200 bps of {fyq}E, each the latest quarter’s, annualised. GNPA % is set
-            against the last year end (the model doesn’t forecast it), within 25 bps. Where higher is worse (provisions, credit cost,
-            cost-to-income, GNPA), above the forecast reads Behind. The overall reading follows NII and PAT. Assumptions unchanged; to
-            revise, open <a href={href('forecast', 'growth')}>Forecast</a>.</p>
-        : <p className="small-note">In line: revenue within 2%, PAT within 5%, EBITDA margin within 100 bps of the run-rate. Quarterly PAT is
-            the owners’ share as filed. Assumptions unchanged; to revise, open <a href={href('forecast', 'growth')}>Forecast</a>.</p>}
+      <p className="small-note">Assumptions unchanged; to revise, open <a href={href('forecast', 'growth')}>Forecast</a>.</p>
+      <details className="fold"><summary>When a line reads in line</summary>
+        {lender
+          ? <p className="small-note">NII within 2%, PPOP and PAT within 5%, provisions within 10% of the run-rate; NIM within 15 bps,
+              credit cost within 25 bps and cost-to-income within 200 bps of {fyq}E, each the latest quarter’s, annualised. GNPA % is set
+              against the last year end (the model doesn’t forecast it), within 25 bps. Where higher is worse (provisions, credit cost,
+              cost-to-income, GNPA), above the forecast reads Behind. The overall reading follows NII and PAT.</p>
+          : <p className="small-note">Revenue within 2%, PAT within 5%, EBITDA margin within 100 bps of the run-rate. Quarterly PAT is
+              the owners’ share as filed.</p>}
+      </details>
     </section>
   )
 }
@@ -293,7 +295,7 @@ export function Accuracy({ doc, setDoc, projection }: { doc: ModelDoc; setDoc: S
   return (
     <section aria-labelledby="trk-h">
       <h2 id="trk-h">Variance by driver <span className="cnt">{fy(s.year.year)} · forecast saved {s.rec.made_at ? when(s.rec.made_at) : 'before the results'}</span></h2>
-      <p className="small">Blue: {fy(s.year.year)} forecast before reporting; black: filed actual. Hit tolerance: {lender ? '2 pp for loan growth and cost-to-income, 15 bps for NIM, 25 bps for credit cost and fee income/assets, 5 pp for tax and payout.' : '2 pp for revenue growth, 1 pp for margins and % of revenue items, 10 days for working-capital days.'} Hit rate {n === 1 ? 'for this forecast' : `across ${n} saved forecasts and every reported year each covered`}.</p>
+      <p className="small">Blue: {fy(s.year.year)} forecast before reporting; black: filed actual.</p>
       <TableWrap label="Variance by driver">
         <table className="mini-t trk-t">
           <thead><tr><th scope="col">Driver</th><th scope="col" className="r">Forecast</th><th scope="col" className="r">Actual</th>
@@ -309,7 +311,10 @@ export function Accuracy({ doc, setDoc, projection }: { doc: ModelDoc; setDoc: S
       <TrackProposals t={t} setDoc={setDoc} />
       {lender ? <p className="small-note">Assumptions unchanged. Review any missed drivers in Forecast; no automatic revisions are proposed for lenders.</p> : !t.proposals.length && <p className="small-note">No revisions: {s.year.drivers.every(d => d.hit) ? 'all drivers within tolerance.'
         : `the updated default incl. ${fy(s.year.year)} doesn’t move the ${NAMES.base.toLowerCase()} case toward the actual, or it was kept.`}</p>}
-      {(doc.track?.length ?? 0) > 1 && <p className="small-note">Saved forecasts: {doc.track!.map(r => `before ${r.new_years.join(', ')}${r.made_at ? ` (${when(r.made_at)})` : ''}`).join('; ')}.</p>}
+      <details className="fold"><summary>Hit tolerance and hit rate</summary>
+        <p className="small-note">A driver is a hit within {lender ? '2 pp for loan growth and cost-to-income, 15 bps for NIM, 25 bps for credit cost and fee income/assets, 5 pp for tax and payout.' : '2 pp for revenue growth, 1 pp for margins and % of revenue items, 10 days for working-capital days.'} Hit rate {n === 1 ? 'for this forecast' : `across ${n} saved forecasts and every reported year each covered`}.</p>
+        {(doc.track?.length ?? 0) > 1 && <p className="small-note">Saved forecasts: {doc.track!.map(r => `before ${r.new_years.join(', ')}${r.made_at ? ` (${when(r.made_at)})` : ''}`).join('; ')}.</p>}
+      </details>
     </section>
   )
 }

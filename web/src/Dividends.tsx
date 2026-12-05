@@ -73,9 +73,7 @@ export function DividendsPage({ parsed, doc, projection }: { parsed: Parsed; doc
   const fc = projection && s?.shares_now ? SCENARIOS.map(sc => ({ sc, rows: projection.scenarios[sc] })) : null
   const shown = data ? (all ? data.declared : data.declared.slice(0, FIRST)) : []
   return <>
-    <PageHead page="dividends" loading={busy && !data}
-      purpose={<>What {parsed.company.name} pays its shareholders: dividend per share (DPS) by year, the share of profit paid out, the yield, growth, whether free cash flow covers it, and each dividend declared.</>}
-      answer={answer} />
+    <PageHead page="dividends" loading={busy && !data} answer={answer} />
     {error && data && <Notice kind="error" alert>{error}</Notice>}
     {data && s && <>
       <div className="card wb-hero" role="group" aria-label="Dividends in brief">

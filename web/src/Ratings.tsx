@@ -153,7 +153,6 @@ export function CreditRatings({ symbol, name }: { symbol: string; name: string }
   const unread = data?.filings.filter(f => !f.ratings.length) ?? []
   return <section className="blk" aria-labelledby="ev-cr-h" id="ratings" aria-busy={busy}>
     <h2 id="ev-cr-h">Credit ratings</h2>
-    <Intro />
     {busy && <p className="small" role="status">{step ?? 'Reading the rating filings and their letters… The first time takes a few seconds a letter.'}</p>}
     {error && <Notice kind="error" title="The rating filings couldn’t be read." action={<button type="button" className="btn" onClick={reload}>Try again</button>}>{error}</Notice>}
     {data && <>
@@ -199,9 +198,13 @@ export function CreditRatings({ symbol, name }: { symbol: string; name: string }
           <div className="small muted">{f.note} {f.url && <a href={f.url} target="_blank" rel="noopener noreferrer">{f.source} filing</a>}</div></li>)}</ul>
       </details>}
       {!data.site_api && <AddLetter add={add} />}
-      <p className="small muted">Read by rules from each rating filing’s letter (the agency, what is rated, the rating, the outlook and the action), with the
-        page cited. An upgrade or downgrade is read from the rating scale: AAA, AA+, AA … BBB- … D; A1+, A1 … A4. International agencies’ ratings
-        (S&amp;P, Moody’s, Fitch) are listed, not read.{data.site_api ? '' : ' Here the letters are opened in your browser and their text read on the server by the same rules.'} {data.at ? `Filings list read ${clock(data.at)}.` : ''}</p>
+      <p className="small muted">Read by rules from each rating letter, with the page cited.{data.at ? ` Filings list read ${clock(data.at)}.` : ''}</p>
+      <details className="fold"><summary>How to read a rating</summary>
+        <Intro />
+        <p className="small muted">The rules read the agency, what is rated, the rating, the outlook and the action. An upgrade or downgrade is read from the
+          rating scale: AAA, AA+, AA … BBB- … D; A1+, A1 … A4. International agencies’ ratings (S&amp;P, Moody’s, Fitch) are listed, not read.
+          {data.site_api ? '' : ' Here the letters are opened in your browser and their text read on the server by the same rules.'}</p>
+      </details>
     </>}
   </section>
 }

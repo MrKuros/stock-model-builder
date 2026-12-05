@@ -85,14 +85,13 @@ export function EventsPage({ parsed, doc }: { parsed: Parsed; doc: ModelDoc }) {
   const form = <form className="ev-sym" onSubmit={e => { e.preventDefault(); const s = typed.trim().toUpperCase(); if (SYMBOL.test(s)) { setSym(s); setTries(t => t + 1) } }}>
     <div className="field"><label htmlFor="ev-sym" className="field-l">NSE symbol</label>
       <span className="field-box"><input id="ev-sym" className="field-in text" value={typed} maxLength={20} autoComplete="off" placeholder="TCS"
-        aria-invalid={bad || undefined} aria-describedby="ev-sym-h" onChange={e => setTyped(e.target.value)} /></span></div>
+        aria-invalid={bad || undefined} aria-describedby={own ? undefined : 'ev-sym-h'} onChange={e => setTyped(e.target.value)} /></span></div>
     <button type="submit" className={sym ? 'btn' : 'primary'} disabled={busy || bad || !typed.trim() || (typed.trim().toUpperCase() === sym && !!data)}>{busy ? 'Reading NSE…' : error && typed.trim().toUpperCase() === sym ? 'Try again' : 'Load'}</button>
-    <p className="field-hint" id="ev-sym-h">{own ? `${parsed.company.name} was added as ${own}.` : 'Added from an upload: type its NSE symbol.'}</p>
+    {!own && <p className="field-hint" id="ev-sym-h">Added from an upload: type its NSE symbol.</p>}
   </form>
 
   return <>
     <PageHead page="events" loading={busy}
-      purpose={<>Corporate actions, board meetings, announcements, credit ratings and insider trades filed with NSE for {parsed.company.name}, each with its filing.</>}
       answer={error ? <>{error}</> : data ? <Answer data={data} /> : !sym ? <>No NSE symbol yet: type it below.</> : null} />
     {form}
     {!sym && <EmptyState title="Type the company’s NSE symbol to read its filings.">
@@ -110,8 +109,8 @@ export function EventsPage({ parsed, doc }: { parsed: Parsed; doc: ModelDoc }) {
         : <p className="small muted">Source: NSE’s and BSE’s published feeds{data.announcements.at ? `, read ${clock(data.announcements.at)}` : ''}, kept
           for 15 minutes. Each row links to its filing.</p>}
     </>}
-    <Next lead="Results against the forecast, and the documents behind the model.">
-      <a className="btn" href={href('tracking')}>Results tracking</a> <a className="btn" href={href('documents')}>Documents</a></Next>
+    <Next lead={<>Results against the forecast next; the documents behind the model are on <a href={href('documents')}>Documents</a>.</>}>
+      <a className="btn" href={href('tracking')}>Results tracking</a></Next>
   </>
 }
 
@@ -135,6 +134,7 @@ function Answer({ data }: { data: CompanyEvents }) {
 }
 
 function Actions({ list }: { list: CompanyEvents['actions'] }) {
+  const href = useHref()
   const [n, more] = useShowAll(list.rows.length)
   const up = list.rows.filter(r => r.upcoming).length
   return <section className="blk" aria-labelledby="ev-ca-h" id="actions">
@@ -154,8 +154,10 @@ function Actions({ list }: { list: CompanyEvents['actions'] }) {
           </tr>)}</tbody>
         </table>
       </TableWrap>{more}
-      <p className="small muted">Read by rules from the exchange’s text, which stays beside it. A dividend stated as a percentage stays one: NSE’s row
-        carries today’s face value, not the one the dividend was paid on.</p></>}
+      <p className="small muted">Read by rules from the exchange’s text, shown beside it.</p>
+      <details className="fold"><summary>Why a dividend in % stays in %</summary>
+        <p className="small muted">NSE’s row carries today’s face value, not the one the dividend was paid on, so a percentage can’t be turned into rupees here.
+          <a href={href('dividends', 'declared')}> Dividends</a> converts it at the face value of its day.</p></details></>}
   </section>
 }
 
@@ -277,7 +279,6 @@ function Insider({ data }: { data: CompanyEvents }) {
           </tr>)}</tbody>
         </table>
       </TableWrap>{moreSast}</>}
-    <p className="small muted">Promoter net: buys less sells by promoters and the promoter group in the insider-trade filings (PIT), by trade date;
-      pledges and other transfers are left out. Values are as filed.</p>
+    <p className="small muted">Promoter net: promoter-group buys less sells in insider-trade (PIT) filings, by trade date; pledges and transfers left out; values as filed.</p>
   </section>
 }
