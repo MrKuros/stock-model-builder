@@ -723,6 +723,7 @@ def portfolio_export(req: PortfolioRequest):
 
 # ---- Portfolio transactions: the browser keeps them; these read a CSV and work out returns, nothing is stored ----
 app.post("/api/portfolio/parse")(server.portfolio_parse)
+app.post("/api/portfolio/sheet")(server.portfolio_sheet)
 app.post("/api/portfolio/ledger")(server.portfolio_ledger)
 
 

@@ -1,0 +1,6 @@
+# Made-up rows. Column names are the fields of Upstox's trade history API (upstox.com/developer/api-documentation/get-historical-trades/), not a confirmed Excel export
+exchange,segment,option_type,quantity,amount,trade_id,trade_date,transaction_type,scrip_name,strike_price,expiry,price,isin,symbol,instrument_token
+NSE,EQ,,10,13855,123456,2023-04-12,BUY,INFOSYS LIMITED,,,1385.5,INE009A01021,INFY,NSE_EQ|INE009A01021
+NSE,FO,CE,50,2500,123457,2023-04-13,SELL,NIFTY 23APR 17800 CE,17800,2023-04-27,50,,NIFTY,NSE_FO|12345
+NSE,EQ,,4,6000,223456,2024-06-20,SELL,INFOSYS LIMITED,,,1500,INE009A01021,INFY,NSE_EQ|INE009A01021
+NSE,EQ,,2,7700,223457,2024-06-21,BUY,TATA CONSULTANCY SERVICES LTD,,,3850,INE467B01029,TCS,NSE_EQ|INE467B01029

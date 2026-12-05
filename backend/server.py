@@ -3499,11 +3499,14 @@ def parse_holdings(text):
     out, errors, cols, width = [], [], (0, 1, 2), None
     split = lambda line: [x.strip() for x in (line.split("\t") if "\t" in line else next(csv.reader([line])))]  # noqa: E731
     lines = [(i, line) for i, line in enumerate(text.splitlines(), 1) if line.strip()]
+    roles = lambda head: {role: next((j for j, n in enumerate(map(ledger.head_name, head)) if ok(n)), None) for role, ok in HEAD_ROLES}  # noqa: E731
+    # an Excel export may put a title, the client and a date above its header
+    at = next((k for k, (_, line) in enumerate(lines[:ledger.HEAD_LINES]) if None not in roles(split(line)).values()), 0)
+    lines = lines[at:]
     if lines:
         head = split(lines[0][1])
         if not any(_is_number(x) for x in head):
-            names = [re.sub(r"[^a-z]", "", x.lower()) for x in head]
-            found = {role: next((j for j, n in enumerate(names) if ok(n)), None) for role, ok in HEAD_ROLES}
+            found = roles(head)
             missing = [role for role, j in found.items() if j is None]
             if missing and len(head) != 3:
                 what = {"symbol": "symbol (Instrument)", "qty": "quantity (Qty.)", "cost": "average cost (Avg. cost)"}
@@ -3513,6 +3516,8 @@ def parse_holdings(text):
             lines = lines[1:]
     for i, line in lines:
         parts = split(line)
+        if width is not None and (len(parts) <= cols[0] or re.match(r"((grand\s*)?totals?\b|$)", parts[cols[0]], re.I)):
+            continue  # under a broker's header: a total, a note or an empty row
         if width is None and len(parts) != 3 or width is not None and len(parts) < max(cols) + 1:
             errors.append({"line": i, "text": f"needs 3 values (symbol, quantity, average cost), found {len(parts)}" + (
                 "; put a number with commas in quotes (\"1,250\")" if len(parts) > 3 else "")})
@@ -3678,10 +3683,19 @@ class ParseText(BaseModel):
     text: str = Field(max_length=500_000)
 
 
+def _isin_symbols():
+    """{ISIN: NSE symbol} from NSE's published Nifty Total Market list, for a tradebook with an ISIN column: it turns
+    Groww's company names and ICICI Direct's own codes into symbols. {} offline: the symbol column is used as it is."""
+    try:
+        return funds.isins(nse())
+    except sources.Offline:
+        return {}
+
+
 def portfolio_parse(req: ParseText):
     """Pasted or uploaded CSV read, nothing saved: a tradebook (by its header names) as transactions, else holdings
     lines. -> {holdings, transactions, skipped, kind}; 422 naming every bad line."""
-    got = ledger.read_trades(req.text)
+    got = ledger.read_trades(req.text, _isin_symbols)
     if got is not None:
         (txns, errors, skipped), hs = got, []
         if not errors:
@@ -3697,6 +3711,43 @@ def portfolio_parse(req: ParseText):
         raise HTTPException(422, f"No equity trades in the file ({skipped} rows skipped: orders not executed, or futures and "
                             "options)." if skipped else "No holdings or transactions in the pasted text.")
     return {"holdings": hs, "transactions": txns, "skipped": skipped, "kind": "holdings" if got is None else "transactions"}
+
+
+def sheet_text(data):
+    """An Excel (.xlsx) export -> CSV text for the paste box: the first sheet with a tradebook in it, else the first
+    sheet; dates written as 2024-04-12. ValueError when it isn't an .xlsx file."""
+    import zipfile  # noqa: PLC0415
+    import openpyxl  # noqa: PLC0415
+    if data[:2] != b"PK":
+        raise ValueError("This file isn't an Excel workbook (.xlsx), or it has a password. Save an old .xls file, or one with a "
+                         "password, as .xlsx without a password or as CSV first.")
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except (zipfile.BadZipFile, OSError, KeyError, ValueError) as e:
+        raise ValueError(f"Couldn't read this workbook ({e}).") from None
+    texts = []
+    for ws in wb.worksheets[:10]:
+        out = io.StringIO()
+        w = csv.writer(out, lineterminator="\n")
+        for r in ws.iter_rows(max_row=TXNS_MAX + 200, max_col=40, values_only=True):
+            if any(v not in (None, "") for v in r):
+                w.writerow(["" if v is None else v.date().isoformat() if isinstance(v, datetime) else v for v in r])
+        texts.append(out.getvalue())
+    return next((t for t in texts if ledger.read_trades(t) is not None), texts[0] if texts else "")
+
+
+async def portfolio_sheet(file: UploadFile):
+    """An uploaded .xlsx tradebook or holdings export read as CSV text for the paste box; nothing saved."""
+    try:
+        data = await file.read(MAX_UPLOAD + 1)
+    finally:
+        await file.close()
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "That file is too large. Export a shorter date range, or save it as CSV.")
+    try:
+        return {"text": await run_in_threadpool(sheet_text, data)}
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
 
 
 @app.post("/api/portfolio/paste")
@@ -3769,6 +3820,7 @@ def portfolio_history(req: LedgerRequest):
 
 
 app.post("/api/portfolio/parse")(portfolio_parse)
+app.post("/api/portfolio/sheet")(portfolio_sheet)
 app.post("/api/portfolio/ledger")(portfolio_ledger)
 app.post("/api/portfolio/history")(portfolio_history)
 

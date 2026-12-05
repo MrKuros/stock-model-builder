@@ -1,8 +1,10 @@
 """Portfolio transactions (backend/ledger.py and the Portfolio endpoints): XIRR against Excel's own example and hand
 sums, FIFO lots and the short/long split, splits and bonuses, dividends, the tax view, the Nifty benchmark, broker
 tradebooks read by their header names (small made-up files with Zerodha's, Groww's, Upstox's, ICICI Direct's and
-HDFC Securities' column names, tests/fixtures/portfolio), a bonus found in TCS's kept NSE corporate actions, and an old
+HDFC Securities' column names, tests/fixtures/portfolio; and one a broker in tests/fixtures/tradebooks, each naming the
+page its columns come from), an Excel upload read as CSV, a bonus found in TCS's kept NSE corporate actions, and an old
 portfolio.json (holdings only) read and saved in the new shape. Offline. Run: .venv/bin/python -m tests.test_portfolio"""
+import csv
 import io
 import json
 import tempfile
@@ -161,6 +163,67 @@ class BrokerFiles(unittest.TestCase):
         self.assertIsNone(ledger.read_trades("Instrument,Qty.,Avg. cost\nTCS,1,3000"), "a holdings list isn't a tradebook")
 
 
+TRADEBOOKS = FIX / "tradebooks"
+ISINS = {"INE009A01021": "INFY", "INE467B01029": "TCS"}  # a slice of NSE's list, for the ISIN rule
+WANT = [("2023-04-12", "INFY", "buy", 10), ("2024-06-20", "INFY", "sell", 4), ("2024-06-21", "TCS", "buy", 2)]
+
+
+class BrokerExports(unittest.TestCase):
+    """tests/fixtures/tradebooks: one file a broker, its rows made up and its column names taken from the page named on
+    its first line. No broker lists its export's columns on a public help page, so the names come from importers that
+    quote the real file (Zerodha, Groww) or from the broker's own API (Upstox, Dhan, Motilal Oswal, ICICI Direct)."""
+
+    def test_each_broker(self):
+        for name, sym, buy_charges in (("zerodha_console_tradebook.csv", "INFY", 0),
+                                       ("zerodha_console_tradebook_xlsx_layout.csv", "INFY", 0),
+                                       ("groww_order_history.csv", "INFY", 0),
+                                       ("upstox_trade_history_api_fields.csv", "INFY", 0),
+                                       ("dhan_trade_history_api_fields.csv", "INFY", 0.01 + 13.86 + 0.45 + 2.08),
+                                       ("motilal_oswal_tradebook_api_fields.csv", "INFY", 0),
+                                       ("icici_direct_breeze_trade_list_fields.csv", "INFTEC", 0)):
+            with self.subTest(name):
+                txns, errors, skipped = ledger.read_trades((TRADEBOOKS / name).read_text(), lambda: ISINS)
+                self.assertEqual(errors, [])
+                self.assertEqual(skipped, 0 if name.startswith("groww") else 1, "the futures or options row")
+                self.assertEqual([(x["date"], x["symbol"], x["type"], x["qty"]) for x in txns],
+                                 [(d, sym if s == "INFY" else s, k, q) for d, s, k, q in WANT])
+                self.assertEqual([x["price"] for x in txns], [1385.5, 1500, 3850])
+                self.assertAlmostEqual(txns[0]["charges"], buy_charges)
+
+    def test_isin_gives_the_symbol(self):
+        text = (TRADEBOOKS / "groww_order_history.csv").read_text()
+        _, errors, _ = ledger.read_trades(text)  # offline: no list of ISINs, so a company's name can't be a symbol
+        self.assertEqual(len(errors), 3)
+        self.assertIn("'Infosys Ltd' (ISIN INE009A01021) isn't an NSE symbol", errors[0]["text"])
+        txns, _, _ = ledger.read_trades((FIX / "portfolio" / "icici_direct_transactions.csv").read_text(), lambda: ISINS)
+        self.assertEqual({x["symbol"] for x in txns}, {"INFY", "TCS"}, "ICICI's own code INFTEC, by its ISIN")
+        asked = []
+        ledger.read_trades((TRADEBOOKS / "dhan_trade_history_api_fields.csv").read_text(), lambda: asked.append(1) or ISINS)
+        self.assertEqual(asked, [1], "NSE's list is asked for once a file")
+
+    def test_general_rules(self):
+        text = "\n".join((
+            "Trade report,,,,,,",
+            "Period: 01-Apr-2023 to 31-Mar-2025,,,,,,",
+            "Trade Date,Scrip,Buy/Sell,Qty.,Rate (Rs.),Order Status,Brokerage (Rs.)",
+            '"12 Apr 2023, 10:15 AM",NSE:INFY,Purchase,10,"Rs 1,385.50",Executed,5',
+            "13-Apr-2023 11:00:00,INFY-EQ,Purchase,5,1390,Rejected,0",
+            "14/04/2023,NIFTY23APR17800CE,Sale,50,50,Executed,20",
+            "20/06/2024,INFY.NS,Sale,-4,₹1500,Executed,2",
+            "21-06-2024,TCS,B,2,3850,Executed,",
+            "Trade Date,Scrip,Buy/Sell,Qty.,Rate (Rs.),Order Status,Brokerage (Rs.)",
+            "Total,,,,,,27",
+            ",,,,,,",
+            "This is a computer-generated statement.",
+            "22-06-2024,TCS,hold,1,1,Executed,0",
+            "31-02-2024,TCS,B,1,1,Executed,0"))
+        txns, errors, skipped = ledger.read_trades(text)
+        self.assertEqual([(x["date"], x["symbol"], x["type"], x["qty"]) for x in txns], WANT)
+        self.assertEqual([x["charges"] for x in txns], [5, 2, 0])
+        self.assertEqual(skipped, 2, "the rejected order and the option")
+        self.assertEqual([(e["line"], e["text"][:20]) for e in errors], [(13, "'hold' isn't buy, se"), (14, "'31-02-2024' isn't a")])
+
+
 class CorporateActions(unittest.TestCase):
     def test_tcs_bonus(self):
         rows = events.actions(json.loads((FIX / "nse_events.json").read_text())["TCS"]["actions"], datetime(2026, 12, 3))
@@ -188,6 +251,9 @@ class Endpoints(unittest.TestCase):
         server._clients.clear()
         self.addCleanup(server._clients.clear)
         self.client = TestClient(server.app)
+        p = patch.object(server, "_isin_symbols", lambda: ISINS)  # NSE's list, never fetched in a test
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_old_file_migrates(self):
         (self.root / server.PORTFOLIO).write_text(json.dumps({"holdings": [{"symbol": "TCS", "qty": 10, "cost": 3000}]}))
@@ -225,6 +291,30 @@ class Endpoints(unittest.TestCase):
         self.client.post("/api/portfolio", json={"holdings": [], "transactions": [t("2017-03-01", "TCS", "buy", 1, 2400)]})
         acts = self.client.get("/api/portfolio").json()["ledger"]["actions"]
         self.assertEqual([(a["symbol"], a["date"], a["ratio"]) for a in acts], [("TCS", "2018-05-31", [1, 1])])
+
+    def test_excel_tradebook_and_holdings_upload(self):
+        wb = openpyxl.Workbook()
+        wb.active.title = "Notes"
+        wb.active.append(["Nothing to read here"])
+        ws = wb.create_sheet("Equity")
+        for row in csv.reader(io.StringIO((TRADEBOOKS / "zerodha_console_tradebook_xlsx_layout.csv").read_text())):
+            ws.append([datetime.fromisoformat(x) if len(x) == 10 and x[4:5] == "-" and x[:2] == "20" else x for x in row])
+        ws.append([])
+        data = io.BytesIO()
+        wb.save(data)
+        for client in (self.client, TestClient(demo_server.app)):
+            r = client.post("/api/portfolio/sheet", files={"file": ("tradebook.xlsx", data.getvalue())})
+            self.assertEqual(r.status_code, 200, r.text[:200])
+            got = client.post("/api/portfolio/parse", json={"text": r.json()["text"]}).json()
+            self.assertEqual([(x["date"], x["symbol"], x["type"], x["qty"]) for x in got["transactions"]], WANT)
+            self.assertEqual(got["skipped"], 1)
+        bad = self.client.post("/api/portfolio/sheet", files={"file": ("old.xls", b"\xd0\xcf\x11\xe0 old excel")})
+        self.assertEqual(bad.status_code, 422)
+        self.assertIn("Save an old .xls file", bad.json()["detail"])
+        # a holdings export with a title above its header and a total under it
+        hs, errors = server.parse_holdings("Holdings as on 30-06-2024\nClient,AB1234\nInstrument,Qty.,Avg. cost,LTP\n"
+                                           "TCS,1,3000,3500\nINFY,2,1400,1500\nTotal,,,6500\n")
+        self.assertEqual((errors, [h["symbol"] for h in hs]), ([], ["TCS", "INFY"]))
 
     def test_excel_export_sheets(self):
         txns = [t("2024-01-10", "TCS", "buy", 10, 100), t("2024-06-01", "TCS", "buy", 10, 120),

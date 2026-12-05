@@ -13,8 +13,8 @@ only, standard library only, no network (server.py fetches prices; this module r
   dates (its closes: the price index, without dividends).
 - Tax view: realised gains per financial year (April to March), short-term (held 12 months or less) or long-term,
   with the rates and exemption as of RULES["as_of"]. Information only, not tax advice.
-- Broker CSVs: a tradebook is read by its header names (date, symbol, buy/sell, quantity, price, charges), so one
-  reader covers Zerodha, Groww, Upstox, ICICI Direct, HDFC Securities and a typed list alike."""
+- Broker CSVs: a tradebook is read by its header names (date, symbol or ISIN, buy/sell, quantity, price, charges),
+  wherever the header sits in the first lines, so one reader covers each broker's file and a typed list alike."""
 import csv
 import io
 import math
@@ -341,12 +341,12 @@ def number(x):
 
 
 DATES = ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d-%b-%Y", "%d %b %Y", "%d-%b-%y", "%d/%m/%y", "%d-%m-%y", "%Y/%m/%d",
-         "%d.%m.%Y", "%d %B %Y", "%b %d, %Y")  # Indian day-first; a time after the date is ignored
+         "%d.%m.%Y", "%d %B %Y", "%b %d, %Y", "%d/%b/%Y", "%d-%B-%Y", "%d %b, %Y")  # Indian day-first; a time after is ignored
 
 
 def read_date(x):
     s = " ".join(str(x).replace("T", " ").split())
-    for cand in dict.fromkeys((s, s[:10], s.split(" ")[0], " ".join(s.split(" ")[:3]))):
+    for cand in dict.fromkeys((s, s[:10], s.split(" ")[0], " ".join(s.split(" ")[:3]).rstrip(","))):
         for f in DATES:
             try:
                 return datetime.strptime(cand.title() if "%b" in f or "%B" in f else cand, f).date()
@@ -355,35 +355,77 @@ def read_date(x):
     return None
 
 
-# a header's letters, lowercased -> its role; first listed wins, so the trade price is taken before a net rate
+def head_name(h):
+    """A header as its letters, lowercased, without a unit in brackets: 'Price (Rs.)' -> 'price', 'Qty.' -> 'qty'."""
+    return re.sub(r"[^a-z]", "", re.sub(r"\(.*?\)|\[.*?\]", "", str(h).lower()))
+
+
+# a header name (head_name) -> its role; first listed wins, so the trade price is taken before a net rate
+# Where each broker's names come from (no broker lists its export's columns on a public help page, so these are the
+# closest published sources; checked December 2026):
+# - Zerodha Console tradebook, CSV or XLSX (support.zerodha.com/category/console/reports/articles/where-can-i-see-all-
+#   the-trades-i-ve-taken-for-a-particular-period). Columns symbol, isin, trade_date, ..., trade_type, quantity,
+#   price, order_execution_time as quoted at github.com/ananthakumaran/paisa/discussions/46; the XLSX has the same
+#   names title-cased under a few lines of client ID and period (github.com/joyentanuj/portfolio-tracker/pull/42).
+# - Groww order history, XLSX (groww.in/help/my-account/ma-others/where-can-i-get-the-transaction-history). Columns
+#   Stock name, ISIN, Type, Quantity, Price, Exchange Order Id, Execution date and time as listed by
+#   taxone.vyapar.com/help/articles/groww-purchase-excel-sheet-suvit: a company name, not a symbol, so the ISIN is used.
+# - Upstox trade report, Excel (upstox.com/help-center/t-249884/); field names from its trade history API
+#   (upstox.com/developer/api-documentation/get-historical-trades/): trade_date, transaction_type, symbol, isin,
+#   quantity, price, amount, segment (EQ, FO, COM, CD, MF).
+# - Dhan has no tradebook download (dhan.co/support/statements-and-ledger/journal-ledger-and-trade-info/how-can-i-
+#   download-or-email-my-past-trades/); its trade history API (docs.dhanhq.co/docs-export.md) names transactionType,
+#   exchangeSegment (NSE_EQ), customSymbol, tradedQuantity, tradedPrice, isin, exchangeTime and the charges.
+# - Motilal Oswal's orders API (invest.motilaloswal.com/OpenApi/Dashboard/API_Documentation/OrdersAPI.html): symbol,
+#   instrumenttype, tradeprice, tradeqty, tradevalue, buyorsell (Buy, Sell), tradetime (10/01/2022).
+# - ICICI Direct's Breeze API trade list (api.icicidirect.com/breezeapi/documents/index.html): trade_date
+#   (05-Feb-2025), stock_code (ICICI's own short code: RELIND for RELIANCE, per icicidirect.com/ilearn/stocks/articles/
+#   where-to-manually-find-list-of-stock-codes-for-breeze-api), action (Buy, Sell), quantity, average_cost,
+#   exchange_code, product_type, and expiry_date, right and strike_price, empty for shares.
+# A row with an ISIN known to NSE's list takes the NSE symbol from it, so ICICI's codes and Groww's company names
+# become symbols; with an expiry date it is a future or option, not a share.
 ROLES = {
-    "date": ("tradedate", "transactiondate", "date", "executiondateandtime", "executiondate", "orderdate", "tradedatetime"),
-    "symbol": ("symbol", "tradingsymbol", "stocksymbol", "nsesymbol", "scripcode", "scripsymbol", "ticker", "instrument",
-               "stock", "scrip", "scripname", "securityname", "stockname", "company", "companyname"),
+    "date": ("tradedate", "transactiondate", "date", "executiondateandtime", "executiondate", "orderdate", "tradedatetime",
+             "exchangetime", "tradetime"),
+    "symbol": ("symbol", "tradingsymbol", "stocksymbol", "nsesymbol", "customsymbol", "stockcode", "scripcode", "scripsymbol", "ticker",
+               "instrument", "stock", "scrip", "scripname", "securityname", "stockname", "company", "companyname"),
     "type": ("tradetype", "type", "side", "action", "buysell", "buyorsell", "transactiontype", "transaction", "bs"),
-    "qty": ("quantity", "qty", "tradedquantity", "tradedqty", "filledqty", "shares", "noofshares"),
+    "qty": ("quantity", "qty", "tradedquantity", "tradedqty", "tradeqty", "filledqty", "shares", "noofshares"),
     "price": ("price", "tradeprice", "transactionprice", "tradedprice", "rate", "marketrate", "averageprice", "avgprice",
-              "pricepershare", "netrate"),
+              "averagecost", "pricepershare", "netrate"),
     "value": ("value", "tradevalue", "amount", "totalvalue", "grossamount", "netamount"),
     "ratio": ("ratio",),
     "status": ("orderstatus", "status"),
-    "segment": ("segment", "instrumenttype"),
+    "segment": ("segment", "exchangesegment", "instrumenttype", "producttype"),
+    "exchange": ("exchange", "exchangecode"),
+    "isin": ("isin", "isincode"),
+    "expiry": ("expirydate", "expiry"),
 }
 CHARGE = re.compile(r"^(charges|brokerage|stt|stamp|gst|servicetax|transaction\w*charges|sebi|exchange.*charges|turnover|fees)")
 EXECUTED = ("executed", "complete", "completed", "traded", "success", "successful", "filled")
-NOT_EQUITY = re.compile(r"\b(fo|f&o|fut|futstk|futidx|opt|optstk|optidx|deriv\w*|cds|currency|com|mcx)\b", re.I)
-KIND = {"b": "buy", "buy": "buy", "purchase": "buy", "s": "sell", "sell": "sell", "sale": "sell",
-        "dividend": "dividend", "div": "dividend", "bonus": "bonus", "split": "split"}
+# a segment or exchange of futures, options, currency, commodities or mutual funds (Zerodha FO, Upstox FO/COM/CD/MF,
+# Dhan NSE_FNO), read with _ as a space
+NOT_EQUITY = re.compile(r"\b(fo|f&o|fno|fon|fob|nfo|bfo|fut\w*|opt\w*|deriv\w*|cd|cds|bcd|cur\w*|com\w*|mcx|ncdex|mf)\b", re.I)
+DERIVATIVE = re.compile(r"(FUT|\d(CE|PE))$")  # a contract, not a share: NIFTY24DECFUT, NIFTY 24DEC 24000 CE
+KIND = {"b": "buy", "buy": "buy", "bought": "buy", "purchase": "buy", "s": "sell", "sell": "sell", "sold": "sell",
+        "sale": "sell", "dividend": "dividend", "div": "dividend", "bonus": "bonus", "split": "split"}
+HEAD_LINES = 40  # some exports put a title, the client and the period above the header
 
 
 def _cells(line):
     return [x.strip() for x in (line.split("\t") if "\t" in line else next(csv.reader([line])))]
 
 
+def _symbol(x):
+    """'NSE:INFY', 'INFY-EQ', 'INFY.NS' -> 'INFY'."""
+    s = re.sub(r"^(NSE|BSE)[:_ ]", "", str(x).strip().upper())
+    return re.sub(r"(-(EQ|BE|BZ|BL|SM|ST)|\.(NS|BO)| EQ)$", "", s)
+
+
 def tradebook(head):
-    """The column of each role in a header row, or None when it isn't a list of trades (no date, buy/sell or
-    quantity column)."""
-    names = [re.sub(r"[^a-z]", "", h.lower()) for h in head]
+    """The column of each role in a header row, or None when it isn't a list of trades (no date, buy/sell, quantity or
+    symbol column)."""
+    names = [head_name(h) for h in head]
     cols = {}
     for role, wanted in ROLES.items():
         cols[role] = next((names.index(w) for w in wanted if w in names), None)
@@ -395,26 +437,36 @@ def tradebook(head):
     return cols
 
 
-def read_trades(text):
-    """A tradebook pasted or uploaded as CSV -> (transactions, errors [{line, text}], skipped), or None when its first
-    line isn't a tradebook header (then it may be a holdings list). Rows of orders that didn't execute, and futures,
-    options, currency and commodity rows, are skipped and counted."""
+def read_trades(text, isins=None):
+    """A tradebook pasted or uploaded as CSV -> (transactions, errors [{line, text}], skipped), or None when none of
+    its first lines is a tradebook header (then it may be a holdings list). Lines above the header (a title, the
+    client, the period) are passed over, and so are blank, total and note lines below it. Rows of orders that didn't
+    execute, and futures, options, currency and commodity rows, are skipped and counted. isins: a function giving
+    {ISIN: NSE symbol}, asked once when a row has an ISIN; a known ISIN's symbol wins over the symbol column."""
     lines = [(i, line) for i, line in enumerate(text.splitlines(), 1) if line.strip()]
-    if not lines:
+    at = next((k for k, (_, line) in enumerate(lines[:HEAD_LINES]) if tradebook(_cells(line))), None)
+    if at is None:
         return None
-    cols = tradebook(_cells(lines[0][1]))
-    if not cols:
-        return None
-    out, errors, skipped = [], [], 0
-    for i, line in lines[1:]:
+    head = _cells(lines[at][1])
+    cols = tradebook(head)
+    out, errors, skipped, by_isin = [], [], 0, None
+    for i, line in lines[at + 1:]:
         c = _cells(line)
         get = lambda role: c[cols[role]] if cols.get(role) is not None and cols[role] < len(c) else ""  # noqa: E731
-        if cols["status"] is not None and get("status").lower() not in EXECUTED or NOT_EQUITY.search(get("segment")):
+        if c == head or not get("type") and not get("date") or sum(map(bool, c)) < 2 or re.match(r"(grand\s*)?totals?\b", c[0], re.I):
+            continue  # a repeated header, a total, a note or an empty row: not a trade
+        raw = get("symbol")
+        if (cols["status"] is not None and get("status").lower() not in EXECUTED
+                or NOT_EQUITY.search((get("segment") + " " + get("exchange")).replace("_", " "))
+                or DERIVATIVE.search(raw.upper().replace(" ", "")) or read_date(get("expiry"))):
             skipped += 1
             continue
         kind = KIND.get(get("type").lower().strip(" ."))
         d = read_date(get("date"))
-        sym = get("symbol").upper().removesuffix(".NS").removesuffix("-EQ")
+        sym, code = _symbol(raw), get("isin").upper()
+        if code and isins:
+            by_isin = by_isin if by_isin is not None else isins() or {}
+            sym = by_isin.get(code, sym)
         if not kind:
             errors.append({"line": i, "text": f"'{get('type')}' isn't buy, sell, dividend, bonus or split"})
             continue
@@ -422,7 +474,9 @@ def read_trades(text):
             errors.append({"line": i, "text": f"'{get('date')}' isn't a date (use 2025-04-30 or 30-04-2025)"})
             continue
         if not SYMBOL.fullmatch(sym):
-            errors.append({"line": i, "text": f"'{get('symbol')}' isn't an NSE symbol (like TCS) or BSE code"})
+            isin = f" (ISIN {get('isin')})" if get("isin") else ""
+            errors.append({"line": i, "text": f"'{raw}'{isin} isn't an NSE symbol (like TCS) or BSE code; change it to the "
+                           "company's NSE symbol"})
             continue
         t = {"date": d.isoformat(), "symbol": sym, "type": kind, "qty": 0.0, "price": 0.0, "charges": 0.0, "ratio": None}
         try:
@@ -432,8 +486,8 @@ def read_trades(text):
                     raise ValueError
                 t["ratio"] = [a, b]
             else:
-                t["qty"] = number(get("qty"))
-                t["price"] = number(get("price")) if cols["price"] is not None else number(get("value")) / t["qty"]
+                t["qty"] = abs(number(get("qty")))  # some exports write a sale's quantity as negative
+                t["price"] = number(get("price")) if cols["price"] is not None else abs(number(get("value"))) / t["qty"]
                 t["charges"] = sum(number(c[j]) for j in cols["charges"] if j < len(c) and c[j].strip() not in ("", "-"))
                 if t["qty"] <= 0 or t["price"] < 0 or t["charges"] < 0:
                     raise ValueError

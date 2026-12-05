@@ -1,0 +1,5 @@
+# Made-up rows. Columns as listed for Groww's order history Excel at taxone.vyapar.com/help/articles/groww-purchase-excel-sheet-suvit (Groww's help page names no columns); BUY/SELL and the date style are guesses
+Stock name,ISIN,Type,Quantity,Price,Exchange Order Id,Execution date and time
+Infosys Ltd,INE009A01021,BUY,10,"1,385.50",1100000012345678,12-04-2023 10:15 AM
+Infosys Ltd,INE009A01021,SELL,4,1500,1100000012345680,20-06-2024 02:02 PM
+Tata Consultancy Services Ltd,INE467B01029,BUY,2,3850,1100000012345681,21-06-2024 09:20 AM

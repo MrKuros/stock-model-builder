@@ -1,0 +1,9 @@
+Client ID,AB1234
+Tradebook for Equity from 2023-04-01 to 2024-06-30
+Made-up rows. Layout (lines above a title-cased header) as described at github.com/joyentanuj/portfolio-tracker/pull/42
+,
+Symbol,ISIN,Trade Date,Exchange,Segment,Series,Trade Type,Auction,Quantity,Price,Trade ID,Order ID,Order Execution Time
+INFY,INE009A01021,2023-04-12,NSE,EQ,EQ,buy,false,10,1385.5,51234567,1300000001234567,2023-04-12T10:15:20
+NIFTY23APRFUT,,2023-04-13,NFO,FO,,sell,false,50,17800,51234568,1300000001234568,2023-04-13T11:00:00
+INFY,INE009A01021,2024-06-20,NSE,EQ,EQ,sell,false,4,1500,61234567,1400000001234567,2024-06-20T14:02:11
+TCS,INE467B01029,2024-06-21,NSE,EQ,EQ,buy,false,2,3850,61234599,1400000001234599,2024-06-21T09:20:01

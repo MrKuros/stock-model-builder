@@ -1,0 +1,6 @@
+# Made-up rows. Column names are the fields of ICICI Direct's Breeze API trade list (api.icicidirect.com/breezeapi/documents/index.html), not a confirmed file export; stock_code is ICICI's own short code
+trade_date,stock_code,action,quantity,average_cost,exchange_code,product_type,expiry_date,right,strike_price
+12-Apr-2023,INFTEC,Buy,10,1385.50,NSE,Cash,,,
+13-Apr-2023,NIFTY,Sell,50,50.00,NFO,Options,27-Apr-2023,Call,17800
+20-Jun-2024,INFTEC,Sell,4,1500.00,NSE,Cash,,,
+21-Jun-2024,TCS,Buy,2,3850.00,NSE,Cash,,,

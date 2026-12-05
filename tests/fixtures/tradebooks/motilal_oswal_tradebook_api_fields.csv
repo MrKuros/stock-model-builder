@@ -1,0 +1,6 @@
+# Made-up rows. Column names are the fields of Motilal Oswal's trade book API (invest.motilaloswal.com/OpenApi/Dashboard/API_Documentation/OrdersAPI.html), not a confirmed file export
+clientid,exchange,symboltoken,producttype,symbol,instrumenttype,series,strikeprice,optiontype,expirydate,lotsize,precision,multiplier,tradeprice,tradeqty,tradevalue,buyorsell,orderid,tradeno,tradetime,uniqueorderid
+AB1234,NSE,1594,DELIVERY,INFY,EQ,EQ,-1,XX,,1,2,1,1385.50,10,13855.00,Buy,1001,5001,12/04/2023,U1001
+AB1234,MCX,234567,NORMAL,GOLDM,FUTCOM,,-1,XX,05/05/2023,1,2,1,60000.00,1,60000.00,Sell,1002,5002,13/04/2023,U1002
+AB1234,NSE,1594,DELIVERY,INFY,EQ,EQ,-1,XX,,1,2,1,1500.00,4,6000.00,Sell,1003,5003,20/06/2024,U1003
+AB1234,NSE,11536,DELIVERY,TCS,EQ,EQ,-1,XX,,1,2,1,3850.00,2,7700.00,Buy,1004,5004,21/06/2024,U1004
