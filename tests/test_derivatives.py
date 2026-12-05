@@ -2,7 +2,8 @@
 kept, and the company and library endpoints, locally and hosted. Fixtures: the real F&O bhavcopy of 4 Dec 2026 (zipped,
 real header) trimmed to three stocks (RELIANCE, TCS and KAYNES, every contract), one index (FINNIFTY, every contract)
 and NIFTY's futures with its nearest weekly options; the real ban list for 7 Dec 2026; and NSE's real participant-wise
-open interest files of 3 and 4 Dec 2026 and volume file of 4 Dec 2026 (whole: about 1 KB each).
+open interest files of 3 and 4 Dec 2026 and volume file of 4 Dec 2026 (whole: about 1 KB each); NSE's real FII
+derivatives statistics of 3 and 4 Dec 2026 (old binary .xls, whole: 9 KB each) and a small .xls LibreOffice wrote.
 Run: .venv/bin/python -m tests.test_derivatives"""
 import tempfile
 import unittest
@@ -139,6 +140,41 @@ class Participants(unittest.TestCase):
         self.assertIn("lean towards a rise", x["reading"])
 
 
+class FiiStats(unittest.TestCase):
+    """NSE's FII derivatives statistics (old binary .xls) through backend/xls.py: two real days' files (whole, 9 KB each),
+    and a small file LibreOffice wrote (numbers as NUMBER, RK and MULRK records, Hindi text, a stream small enough for
+    the compound file's mini stream: the paths NSE's files don't take)."""
+
+    def test_two_days(self):
+        day, s = dv.parse_fii_stats((FIX / "fii_stats_04-Dec-2026.xls").read_bytes())
+        self.assertEqual(day, "2026-12-04")
+        self.assertEqual(s["index_futures"], {"buy_contracts": 20558, "buy_cr": 3764.63, "sell_contracts": 15250, "sell_cr": 2732.5,
+                                              "oi_contracts": 172108, "oi_cr": 30005.12, "net_cr": 1032.13})
+        self.assertEqual((s["index_options"]["buy_contracts"], s["index_options"]["oi_cr"]), (9770284, 455902.95), "not NIFTY OPTIONS below it")
+        self.assertEqual((s["stock_futures"]["sell_cr"], s["stock_options"]["oi_contracts"]), (17436.3, 943898))
+        day, s = dv.parse_fii_stats((FIX / "fii_stats_03-Dec-2026.xls").read_bytes())
+        self.assertEqual(day, "2026-12-03")
+        self.assertEqual(s["index_futures"]["net_cr"], round(1111.73 - 1871.03, 2), "sold more than bought")
+        self.assertEqual((s["stock_options"]["buy_cr"], s["stock_futures"]["oi_contracts"]), (16248.35, 6031293))
+        vol = dv.parse_participants((FIX / "fao_participant_vol_04122026.csv").read_text())[1]["FII"]
+        self.assertEqual((vol["future_index_long"], vol["future_index_short"]), (20558, 15250), "agrees with the participant-wise volume")
+
+    def test_reader(self):
+        from backend import xls
+        self.assertEqual(xls.rows((Path(__file__).parent / "fixtures" / "xls" / "libreoffice_sample.xls").read_bytes()), [
+            ["Name", "Value", "Count", "Ratio"], ["alpha", 1.5, 7, -0.25], ["beta", 1234567.89, 100, 3.14159265358979],
+            ["gamma, नमस्ते", -42, 0, 12.34]])
+        self.assertEqual([xls._rk(v) for v in (0x3FF00000, (123 << 2) | 2, (123 << 2) | 3, (-5 << 2 & 0xFFFFFFFF) | 2)], [1.0, 123, 1.23, -5])
+        # a string whose characters run on into a CONTINUE record, which switches them to 2 bytes each
+        parts = [b"\x02\x00\x00\x00\x02\x00\x00\x00" + b"\x02\x00\x00ab" + b"\x05\x00\x00xy", b"\x01" + "zनम".encode("utf-16-le")]
+        self.assertEqual(xls._strings(parts), ["ab", "xyzनम"])
+        for bad in (b"", b"PK\x03\x04", (FIX / "fii_stats_04-Dec-2026.xls").read_bytes()[:700]):
+            with self.assertRaises(ValueError):
+                xls.rows(bad)
+        with self.assertRaises(ValueError):  # a real .xls, but not NSE's layout
+            dv.parse_fii_stats((Path(__file__).parent / "fixtures" / "xls" / "libreoffice_sample.xls").read_bytes())
+
+
 class Fetch(unittest.TestCase):
     def setUp(self):
         local_mode(self)
@@ -167,7 +203,8 @@ class Fetch(unittest.TestCase):
         self.assertEqual(dv.company(self.c, "INFY", today=date(2026, 12, 6))["fo"], False)
 
     def test_participants_two_days_kept_no_more(self):
-        older = [self.c.path(dv.PART_OI.format(date(2026, 12, 1))), self.c.path(dv.PART_VOL.format(date(2026, 12, 3)))]
+        older = [self.c.path(dv.PART_OI.format(date(2026, 12, 1))), self.c.path(dv.PART_VOL.format(date(2026, 12, 3))),
+                 self.c.path(dv.FII_STATS.format(date(2026, 12, 3)))]
         older[0].parent.mkdir(parents=True)
         for p in older:
             p.write_bytes((FIX / "fao_participant_oi_03122026.csv").read_bytes())
@@ -178,6 +215,9 @@ class Fetch(unittest.TestCase):
             self.assertTrue(r["source"].endswith("fao_participant_oi_04122026.csv") and r["previous_source"].endswith("_03122026.csv"))
             self.assertTrue(r["volume_source"].endswith("fao_participant_vol_04122026.csv"))
             self.assertEqual(r["rows"][0]["change"]["index_futures"], 5308)
+            f = r["fii_stats"]
+            self.assertEqual((f["date"], f["source"], f["kinds"]["index_futures"]["buy_cr"]),
+                             ("2026-12-04", "https://nsearchives.nseindia.in/content/fo/fii_stats_04-Dec-2026.xls", 3764.63))
             self.assertFalse([p for p in older if p.exists()], "an older day's copies are deleted: never an archive")
             self.assertTrue(self.c.path(dv.PART_OI.format(date(2026, 12, 3))).exists(), "the day before stays, for the change")
             self.assertFalse([u for u in asked if "0512" in u or "0612" in u], "no file asked for on a weekend")
@@ -193,6 +233,12 @@ class Fetch(unittest.TestCase):
         with patch.object(sources.Client, "fetch", side_effect=fetch):
             r = dv.participants(self.c, today=date(2026, 12, 4))
         self.assertEqual((r["previous"], r["volume_source"], r["rows"][0]["change"]), (None, None, None), "the positions still show")
+        self.assertEqual(r["fii_stats"]["date"], "2026-12-04")
+        c = sources.Client(Path(self.tmp.name) / "damaged")
+        with patch.object(sources.Client, "fetch", side_effect=lambda url, limit: b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 cut" if "fii" in url else published()(url, limit)):
+            r = dv.participants(c, today=date(2026, 12, 4))
+        self.assertEqual((r["fii_stats"], r["rows"][0]["who"]), (None, "FII"), "an unreadable statistics file leaves just that out")
+        self.assertFalse(c.path(dv.FII_STATS.format(date(2026, 12, 4))).exists(), "and isn't kept")
         with patch.object(sources.Client, "fetch", side_effect=lambda url, limit: b"<html>Access denied</html>"):
             with self.assertRaises(sources.Offline):  # nothing kept to fall back on
                 dv.participants(sources.Client(Path(self.tmp.name) / "fresh"), today=date(2026, 12, 8))

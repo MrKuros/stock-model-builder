@@ -128,8 +128,14 @@ export function FoLibrary({ lib }: { lib: Map<string | null, string> }) {
 interface Nets { index_futures: number; stock_futures: number; index_calls: number; index_puts: number }
 interface Party { who: 'FII' | 'DII' | 'Pro' | 'Client'; long: number; short: number; long_short: number | null; net: Nets
   change: Nets | null; traded: { bought: number; sold: number } | null; reading: string }
+/** FIIs' F&O statistics for one kind of contract (backend/derivatives.py parse_fii_stats): contracts, and Rs crore. */
+interface FiiKind { buy_contracts: number; buy_cr: number; sell_contracts: number; sell_cr: number; oi_contracts: number; oi_cr: number; net_cr: number }
+type FiiKey = 'index_futures' | 'index_options' | 'stock_futures' | 'stock_options'
 interface PartiesReply { error: string | null; date?: string; previous?: string | null; source?: string; previous_source?: string | null
-  volume_source?: string | null; rows?: Party[] }
+  volume_source?: string | null; rows?: Party[]; fii_stats?: { date: string; source: string; kinds: Record<FiiKey, FiiKind> } | null }
+const FII_KINDS: [FiiKey, string][] = [['index_futures', 'Index futures'], ['index_options', 'Index options'], ['stock_futures', 'Stock futures'], ['stock_options', 'Stock options']]
+/** Rs crore, two decimals, Indian digit grouping; signed for a net figure. */
+const cr = (v: number, sign = false) => `${sign && v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const WHO: Record<Party['who'], [string, string]> = { FII: ['FIIs', 'foreign investors'], DII: ['DIIs', 'Indian funds, banks, insurers'],
   Pro: ['Pros', 'brokers trading their own money'], Client: ['Clients', 'everyone else'] }
 const NETS: [keyof Nets, string][] = [['index_futures', 'Index futures'], ['stock_futures', 'Stock futures'], ['index_calls', 'Index calls'], ['index_puts', 'Index puts']]
@@ -160,6 +166,7 @@ function FoParticipants() {
         </TableWrap>
         <p className="small"><b>A rough reading, not advice.</b> Every contract has a buyer and a seller, so one group’s long is another’s short.</p>
         <ul className="small ix-explain">{r.rows!.map(p => <li key={p.who}>{p.reading}</li>)}</ul>
+        {r.fii_stats && <FiiStats s={r.fii_stats} />}
         <details className="fold">
           <summary>What these mean</summary>
           <ul className="small ix-explain">
@@ -181,6 +188,30 @@ function FoParticipants() {
           {r.volume_source && <>, and the day’s <a href={r.volume_source} target="_blank" rel="noreferrer">participant-wise trading volume</a></>}, published by
           its clearing house each trading day after the close.</p>
       </>}
+  </>
+}
+
+/** FIIs in rupees: what they bought and sold in the day and held open at the close, by kind, from NSE's FII statistics. */
+function FiiStats({ s }: { s: NonNullable<PartiesReply['fii_stats']> }) {
+  return <>
+    <h4 className="rk-h3" id="mk-fo-fii">FIIs’ trades and open positions in rupees · {when(s.date)}</h4>
+    <TableWrap label="FIIs’ futures and options: bought, sold and open, in contracts and Rs crore" units="Rs crore; contracts below each">
+      <table className="deal-table ix-table">
+        <thead><tr><th scope="col" className="txt">Kind</th><th scope="col">Bought</th><th scope="col">Sold</th><th scope="col">Net bought</th>
+          <th scope="col">Open at the close</th></tr></thead>
+        <tbody>{FII_KINDS.map(([k, label]) => { const x = s.kinds[k]
+          return <tr key={k}>
+            <th scope="row" className="txt">{label}</th>
+            <td>{cr(x.buy_cr)}<br /><span className="small muted">{x.buy_contracts.toLocaleString('en-IN')}<span className="visually-hidden"> contracts</span></span></td>
+            <td>{cr(x.sell_cr)}<br /><span className="small muted">{x.sell_contracts.toLocaleString('en-IN')}<span className="visually-hidden"> contracts</span></span></td>
+            <td className={x.net_cr < 0 ? 'bad' : undefined}>{cr(x.net_cr, true)}</td>
+            <td>{cr(x.oi_cr)}<br /><span className="small muted">{x.oi_contracts.toLocaleString('en-IN')}<span className="visually-hidden"> contracts</span></span></td>
+          </tr> })}</tbody>
+      </table>
+    </TableWrap>
+    <p className="small-note">From NSE’s <a href={s.source} target="_blank" rel="noreferrer">FII derivatives statistics of {when(s.date)}</a>. Both
+      sides of a trade count. Futures are valued at the traded price, options at the strike price (so option amounts look large next to the premium
+      paid); open positions at the day’s closing price of the future or the underlying.</p>
   </>
 }
 

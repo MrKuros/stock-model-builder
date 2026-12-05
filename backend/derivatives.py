@@ -23,9 +23,10 @@ Terms, in plain words:
 - Max pain: the strike at which option buyers, together, would get the least at expiry (sellers pay out the least).
 - Highest call OI and put OI strikes: often read as a ceiling (resistance) and a floor (support). A rough reading only.
 
-Who holds what (participants() below): NSE's participant-wise open interest and volume files, by type of trader.
+Who holds what (participants() below): NSE's participant-wise open interest and volume files, by type of trader, and
+its FII derivatives statistics (FIIs' trades and open positions in Rs crore).
 
-Plain dicts; parse(), summary(), parse_ban(), parse_participants() and positions() need no network."""
+Plain dicts; parse(), summary(), parse_ban(), parse_participants(), positions() and parse_fii_stats() need no network."""
 import csv
 import functools
 import io
@@ -33,7 +34,7 @@ import re
 import zipfile
 from datetime import date, datetime, timedelta
 
-from backend import market, sources
+from backend import market, sources, xls
 
 BHAV = "https://nsearchives.nseindia.in/content/fo/BhavCopy_NSE_FO_0_0_0_{:%Y%m%d}_F_0000.csv.zip"
 BAN = "https://nsearchives.nseindia.in/content/fo/fo_secban.csv"
@@ -206,8 +207,12 @@ def library(c, symbols, today=None):
 # traded contracts, split into Client (individuals and firms trading for themselves through a broker), DII (Indian
 # funds, banks, insurers), FII (foreign investors) and Pro (brokers trading their own money). Counted in contracts,
 # not shares. Only the latest day and the trading day before it are kept (the day before gives the change).
-# FII derivatives statistics (fii_stats_DD-Mon-YYYY.xls, with Rs crore) are left out: an old binary .xls, which no
-# installed library reads (openpyxl reads .xlsx only).
+# With them, NSE's FII derivatives statistics for the same day (fii_stats_DD-Mon-YYYY.xls, an old binary Excel file,
+# read by backend/xls.py): FIIs' contracts and Rs crore bought, sold and still open, by kind. Only the latest day is kept.
+FII_STATS = "https://nsearchives.nseindia.in/content/fo/fii_stats_{:%d-%b-%Y}.xls"
+FII_KINDS = {"INDEX FUTURES": "index_futures", "INDEX OPTIONS": "index_options", "STOCK FUTURES": "stock_futures",
+             "STOCK OPTIONS": "stock_options"}
+FII_COLS = ("buy_contracts", "buy_cr", "sell_contracts", "sell_cr", "oi_contracts", "oi_cr")
 
 PART_OI = "https://nsearchives.nseindia.in/content/nsccl/fao_participant_oi_{:%d%m%Y}.csv"
 PART_VOL = "https://nsearchives.nseindia.in/content/nsccl/fao_participant_vol_{:%d%m%Y}.csv"
@@ -285,6 +290,49 @@ def positions(oi, prev=None, vol=None, prev_day=None):
     return out
 
 
+def is_xls(data):
+    return data[:8] == xls.MAGIC
+
+
+def parse_fii_stats(data):
+    """NSE's FII derivatives statistics (.xls) -> (trade date, {index_futures|index_options|stock_futures|stock_options:
+    {buy_contracts, buy_cr, sell_contracts, sell_cr, oi_contracts, oi_cr, net_cr}}). The sheet: a title with the date
+    ("FII DERIVATIVES STATISTICS FOR 04-Dec-2026"), a header (BUY, BUY, SELL, SELL, OPEN INTEREST AT THE END OF THE DAY;
+    each as contracts and Rs crore), then a row a kind, the indices' own rows under each (left out here). The numbers are
+    written as text. net_cr: bought less sold, in Rs crore. ValueError when it isn't laid out so."""
+    rows = [[str(v).strip() if v is not None else "" for v in r] for r in xls.rows(data)]
+    m = re.search(r"STATISTICS FOR (\d{1,2}-[A-Za-z]{3}-\d{4})", " ".join(rows[0]) if rows else "")
+    head = next((r for r in rows if "BUY" in r), [])
+    if not m or [h.split(" ")[0] for h in head[1:6]] != ["BUY", "BUY", "SELL", "SELL", "OPEN"]:
+        raise ValueError("NSE's FII derivatives statistics aren't laid out as expected.")
+    out = {}
+    for r in rows:
+        if r and r[0].upper() in FII_KINDS:
+            v = [_num(x.replace(",", "")) for x in r[1:7]]
+            if len(v) == 6 and None not in v:
+                out[FII_KINDS[r[0].upper()]] = dict(zip(FII_COLS, v)) | {"net_cr": round(v[1] - v[3], 2)}
+    if len(out) != len(FII_KINDS):
+        raise ValueError("NSE's FII derivatives statistics aren't laid out as expected.")
+    return datetime.strptime(m[1].title(), "%d-%b-%Y").date().isoformat(), out
+
+
+def fii_stats(c, d):
+    """FIIs' F&O statistics for trading day d (parse_fii_stats) with the file's link, or None (not out yet, refused or
+    unreadable). Older days' files are deleted: only the latest stays."""
+    url = FII_STATS.format(d)
+    try:
+        data = market._bytes(c, url, is_xls)
+        day, stats = parse_fii_stats(data) if data else (None, None)
+    except sources.Offline:
+        return None
+    except ValueError:
+        c.path(url).unlink(missing_ok=True)
+        return None
+    for j in range(1, market.WALK + 7):
+        c.path(FII_STATS.format(d - timedelta(days=j))).unlink(missing_ok=True)
+    return stats and {"date": day, "source": url, "kinds": stats}
+
+
 def _part(c, url, d):
     """A participant-wise file's parsed rows for day d, or None (not published or not readable); Offline when refused."""
     try:
@@ -320,4 +368,4 @@ def participants(c, today=None):
         vol = None
     return {"error": None, "date": day, "previous": prev and p.isoformat(), "source": PART_OI.format(d),
             "previous_source": prev and PART_OI.format(p), "volume_source": vol and PART_VOL.format(d),
-            "rows": positions(oi, prev, vol, prev and p.isoformat())}
+            "rows": positions(oi, prev, vol, prev and p.isoformat()), "fii_stats": fii_stats(c, d)}
