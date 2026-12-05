@@ -15,11 +15,12 @@ import Workspace from './Workspace'
 import { openAsk } from './Ask'
 import { BottomBar, Finder, HomeRail, KeysDialog, PhoneTop, keysOn, slugOf } from './Shell'
 import { ANSWERS, navigate, onLinkClick, pathOf, placed, readRoute, type Route } from './route'
-import { api, defaultPaths, postJson, seed, type ModelDoc, type AutoState, type ModelSummary, type Opened, type Parsed, type Report, type WatchList } from './lib'
+import { api, defaultPaths, fyEnd, postJson, seed, type ModelDoc, type AutoState, type ModelSummary, type Opened, type Parsed, type Report, type WatchList } from './lib'
 import { shortName } from './Note'
 import { isLender } from './Lender'
 import { LibraryNotice } from './HostedNotice'
 import { refreshAlerts } from './Alerts'
+import { useUsdLabels } from './units'
 
 const LAST = 'financial-model:last' // id of the last open model: only the old #note/#model/#evidence links need it now
 const SAVE_DELAY = 1500
@@ -387,6 +388,10 @@ export default function App() {
   const open = !!route.slug && !!parsed && !!doc && !!openId && slugOf(openId) === route.slug
     && (route.version ?? null) === openedVer.current
   if (open) lastUrl.current = location.pathname + location.search
+  // a US company open (backend/sec.py): its own fiscal quarters (qfy) and every amount on screen in US$ million
+  const us = open && doc!.company.currency === 'USD'
+  fyEnd.month = us ? new Date(doc!.company.dates[doc!.company.dates.length - 1]).getMonth() : 2
+  useUsdLabels(us)
   useEffect(() => {
     if (route.slug) return
     document.title = route.top === 'add' ? `Add company · ${TITLE}` : route.top === 'portfolio' ? `Portfolio · ${TITLE}` : route.top === 'funds' ? `Mutual funds · ${TITLE}` : route.top === 'ipos' ? `IPOs · ${TITLE}` : route.top === 'economy' ? `Economy · ${TITLE}` : route.top === 'compare' ? `Compare companies · ${TITLE}` : route.top === 'search' ? `Search filings · ${TITLE}` : route.top === 'screens' ? `Screens · ${TITLE}` : route.top === 'indices' ? `${route.sub ? `${route.sub} · ` : ''}Indices · ${TITLE}` : route.top === 'market' ? `Market today · ${TITLE}` : route.top === 'insiders' ? `Insiders & deals · ${TITLE}` : route.top === 'none' ? `No page here · ${TITLE}` : `Coverage · ${TITLE}`

@@ -87,6 +87,7 @@ export default function Documents({ parsed, doc, setDoc, projection, versions, u
           {from.filter(([l]) => l === 'uploaded financial statements').map(([, y]) => row(<>Uploaded financial statements, {y}</>, 'Read by rules; figures checked by you at import'))}
           {from.filter(([l]) => l === LOCAL).map(([, y]) => row(<>Older years, {y}</>, <>{firstFiled ? `${exch} filings start ${fy(firstFiled)}; earlier` : 'Earlier'} years
             from the 10-yr Excel export · read by rules</>))}
+          {s?.exchange === 'SEC' && row(<>SEC 10-K filings, {from.find(f => f[0] === 'SEC 10-K filings')?.[1] ?? 'none'}</>, 'Read by rules; US$ million')}
           {s?.symbol && row(<>{s.exchange === 'BSE' ? 'BSE' : 'NSE'} annual results filings, {from.find(f => f[0] === `${s.exchange === 'BSE' ? 'BSE' : 'NSE'} filings`)?.[1] ?? 'none'}</>, 'Read by rules')}
           {doc.filings.length > 0 && row(<>Results filings kept with the model ({doc.filings.length})</>, 'Read by rules',
             <a href="#filings" onClick={() => { const d = document.getElementById('filings') as HTMLDetailsElement | null; if (d) d.open = true }}>Review</a>)}
@@ -203,15 +204,17 @@ function ListedDocs({ docs, years, ai, slug, onReports }: {
   }, [slug]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => stop.current?.abort(), []) // leaving the page stops a download on the shared site
   const off = !!busy || ai?.pdf === false
+  const sec = docs.some(d => d.url.startsWith('https://www.sec.gov/')) // a US company's 10-K filing index pages
   const name = (d: SourceDoc) => d.kind === 'annual' ? d.title : `${d.kind === 'transcript' ? 'Call transcript' : 'Presentation'}${d.date ? `, ${when(d.date)}` : ''}`
   return (
     <>
-      {docs.length > 0 && <More title={<>More on the exchange: annual reports, call transcripts and presentations</>} n={docs.length}>
-        <p className="small">Attach one to read it here, as if you had downloaded and attached the PDF. Open it to see it on the exchange’s site.</p>
+      {docs.length > 0 && <More title={sec ? <>At the SEC: each year’s 10-K filing</> : <>More on the exchange: annual reports, call transcripts and presentations</>} n={docs.length}>
+        <p className="small">{sec ? 'Open one to see the filing on the SEC’s site. To read a 10-K here, save it as a PDF and attach it above.'
+          : 'Attach one to read it here, as if you had downloaded and attached the PDF. Open it to see it on the exchange’s site.'}</p>
         <ul className="doc-links">{docs.map(d => <li key={d.url}>
           <a href={d.url} target="_blank" rel="noreferrer">{name(d)}</a>{' '}
           {/\.pdf$/i.test(d.url) ? <button type="button" className="link" disabled={off} aria-label={`Attach ${name(d)}`} onClick={() => attach(d)}>Attach</button>
-            : <span className="small muted">a zip file: download it and attach the PDF inside</span>}
+            : !sec && <span className="small muted">a zip file: download it and attach the PDF inside</span>}
         </li>)}</ul>
       </More>}
       {(busy || msg) && <p className={`src-note ${msg?.bad ? 'is-bad' : ''}`} role="status" aria-live="polite" aria-busy={!!busy}>
@@ -275,9 +278,9 @@ function WhereFrom({ parsed, doc, onCompany }: { parsed: Parsed; doc: ModelDoc; 
   return (
     <>
       <ul className="from-list">
-        {yearSources(company, years).map(([l, y]) => <li key={l}><b>{y}</b>: {l}{l === 'NSE filings' || l === 'BSE filings' ? ` (annual results, ${s?.basis ?? 'consolidated'}), read by rules` : ', read by rules'}.</li>)}
+        {yearSources(company, years).map(([l, y]) => <li key={l}><b>{y}</b>: {l}{l === 'NSE filings' || l === 'BSE filings' ? ` (annual results, ${s?.basis ?? 'consolidated'}), read by rules` : l === 'SEC 10-K filings' ? ' (US-GAAP figures in US$ million, consolidated), read by rules' : ', read by rules'}.</li>)}
         {s?.missing.map(m => <li key={m} className="miss">Not available: {m}.</li>)}
-        <li>CMP and share count: {doc.valuation.price != null ? 'entered by you' : s?.symbol ? `NSE, checked ${ago(s.price_at)}` : s?.exchange !== 'Uploaded statements' ? 'from the Excel export'
+        <li>CMP and share count: {doc.valuation.price != null ? 'entered by you' : s?.symbol ? `NSE, checked ${ago(s.price_at)}` : s?.exchange === 'SEC' ? `CMP from Yahoo Finance, checked ${ago(s.price_at)}; shares from the SEC filings` : s?.exchange !== 'Uploaded statements' ? 'from the Excel export'
           : company.market?.price == null ? 'no CMP yet; enter one on DCF valuation' : 'from the import (typed, or read from the file); not a live quote'}.</li>
       </ul>
       {(s?.mismatches.length ?? 0) > 0 && <More title="Differences between the filings and the export over 1% (the filings’ numbers are used)" n={s!.mismatches.length}>

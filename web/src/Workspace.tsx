@@ -37,12 +37,15 @@ import { path } from './Draft'
 import { HrefCtx, PAGES, REPORTED, STATEMENTS, pathOf, placed, type Href, type Page, type Route } from './route'
 import type { SaveState } from './App'
 import { T } from './Term'
+import { EmptyState } from './ui/EmptyState'
 import {
   NAMES, api, clock, fy, signed, qfy, defaultPaths, flat, fmt, gap, groupKeys, isAnnual, postJson, rs, seed, sevCounts, verdict, when, SCENARIOS,
   type Company, type Kind, type Filing, type ModelDoc, type ModelSummary, type Parsed, type Projection, type Proposal, type Scenario,
 } from './lib'
 
 const ORDER: Scenario[] = ['bear', 'base', 'bull']
+/** Pages that read Indian exchange data (NSE/BSE filings, prices, F&O, holdings): "Indian companies only" for a US one. */
+const INDIA_ONLY: Page[] = ['peers', 'scorecard', 'segments', 'market', 'ownership', 'board', 'events', 'dividends']
 interface Effect { from: number | null; active: Scenario; at: number; undo: Pick<ModelDoc, 'scenarios' | 'assumption_sources' | 'valuation'> }
 const HORIZONS = [3, 5, 7, 10]
 
@@ -193,12 +196,15 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
 
   // ---- Check for new results: today's price, then any results filed since; never changes an assumption ----
   const sym = company.source?.symbol || null
+  // a US company (backend/sec.py) is checked at the SEC by its ticker, its price from Yahoo; '' symbol, so no NSE call
+  const us = company.currency === 'USD' ? company.source?.ticker || null : null
+  const ex = us ? 'us' : 'nse'
   const [chk, setChk] = useState<Check>({ state: 'idle', msg: null })
   const chkCtl = useRef<AbortController | null>(null)
   useEffect(() => () => chkCtl.current?.abort(), [])
   const href: Href = (page, anchor = '', sub = '') => pathOf(slug, page, sub, route.version, anchor)
   const check = async () => {
-    if (!sym) {
+    if (!sym && !us) {
       if (import.meta.env.VITE_DEMO === '1') { setChk({ state: 'done', msg: <>This model uses your uploaded statements. <a href="/add#upload">Add a newer PDF or Excel file</a> to review updated financials. Live exchange checks are not connected.</> }); return }
       setChk({ state: 'done', msg: <>{shortName(company.name)} came from an Excel export, so there’s no NSE symbol to check. Add newer years from a newer export on <a href={href('documents')}>Documents</a>.</> })
       return
@@ -208,7 +214,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     chkCtl.current = ctl
     setChk({ state: 'running', msg: null })
     try {
-      const r = await api<{ price: number | null; shares: number | null; face_value: number | null; at: string; stale: boolean }>('/api/nse/price', postJson({ symbol: sym }, ctl.signal))
+      const r = await api<{ price: number | null; shares: number | null; face_value: number | null; at: string; stale: boolean }>(`/api/${ex}/price`, postJson({ symbol: sym ?? us }, ctl.signal))
       if (r.stale) { // NSE didn't answer: the cache did. Never say "nothing new" for that
         setChk({ state: 'done', msg: <span className="bad">Couldn’t reach NSE: CMP is from {clock(r.at)} and new results weren’t checked. Model unchanged. <button type="button" className="link" onClick={check}>Try again</button></span> })
         return
@@ -217,10 +223,10 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
       const c: Company = { ...company, market: { ...m, price: r.price ?? m.price, shares: r.shares ?? m.shares, face_value: r.face_value ?? m.face_value },
         source: { ...s, price_at: r.at } }
       let got: Parsed | null = null
-      await streamFetch({ symbol: sym, company: c, documents: false, fresh: true }, ctl.signal, e => {
+      await streamFetch({ symbol: sym ?? us, company: c, documents: false, fresh: true }, ctl.signal, e => {
         if (e.company) got = e.company
         if (e.error) throw new Error(e.error)
-      })
+      }, `/api/${ex}/fetch`)
       const p = got as Parsed | null
       const a = p && await api<{ doc: ModelDoc | null; years: string[]; quarter: string | null }>('/api/track/apply',
         postJson({ doc: { ...doc, company: c }, company: p.company, filings: p.fetched?.filings ?? [] }, ctl.signal))
@@ -280,7 +286,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   const pos = (x: number | null | undefined) => (x != null && x > 0 ? x : null) // zero or below is no value: the bar says so
   const values = { bear: pos(v?.scenarios.bear.per_share), base: pos(v?.scenarios.base.per_share), bull: pos(v?.scenarios.bull.per_share) }
   const mine = values[doc.active]
-  const short = sym ?? shortName(company.name)
+  const short = sym ?? us ?? shortName(company.name)
   const row = models?.find(x => slugOf(x.id) === slug) // the library's row: alerts use its key, as Coverage checks them
   const hasQuarters = !!company.quarters?.dates.length
   const tracking = proj?.tracking
@@ -319,6 +325,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     ...(doc.note ? { note: { text: when(doc.note.written_at).replace(/ \d{4}$/, '') } } : {}),
     ...(nDocs ? { documents: { text: `${nDocs} doc${nDocs === 1 ? '' : 's'}` } } : {}),
     ...(versions.length > 1 ? { versions: { text: String(versions.length) } } : {}),
+    ...(us ? Object.fromEntries(INDIA_ONLY.map(p => [p, { text: 'India only' }])) : {}),
   }
   const here: Here = { slug, version: route.version, page: route.page, sub: route.sub, name: company.name, short, models, hasQuarters, notes: railNotes, lender }
 
@@ -358,10 +365,10 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   const excelButton = (cls: string, word = 'Excel') => <button type="button" className={cls} onClick={exportXlsx} disabled={!proj || exporting}
     aria-label={exporting ? 'Exporting to Excel' : 'Download as Excel, with live formulas'}>{DL}<span>{exporting ? 'Exporting…' : word}</span></button>
   // The hosted demo has no exchange connection, so there is nothing to check.
-  const checkButton = (cls = 'btn') => import.meta.env.VITE_DEMO === '1' ? null : chk.state === 'running'
-    ? <span className="chk-run" role="status">Checking NSE… <button type="button" className="link" onClick={stopCheck}>Stop</button></span>
-    : <button type="button" className={cls} onClick={check} aria-disabled={!sym || undefined}
-        title={sym ? `Fetches CMP and any results filed since ${lastQ ? qfy(lastQ) : fy(histYears[nHist - 1])}` : 'Added from an Excel export: no NSE symbol to check'}>
+  const checkButton = (cls = 'btn') => import.meta.env.VITE_DEMO === '1' && !us ? null : chk.state === 'running'
+    ? <span className="chk-run" role="status">Checking {us ? 'the SEC' : 'NSE'}… <button type="button" className="link" onClick={stopCheck}>Stop</button></span>
+    : <button type="button" className={cls} onClick={check} aria-disabled={!sym && !us || undefined}
+        title={sym || us ? `Fetches CMP and any results filed since ${lastQ ? qfy(lastQ) : fy(histYears[nHist - 1])}` : 'Added from an Excel export: no NSE symbol to check'}>
         {CHECK}<span>Check for new results</span></button>
   let page: ReactNode
   switch (route.page) {
@@ -439,12 +446,20 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
       alert={<AddAlert target={{ ...(row ? targetOf(row) : { key: sym || slug, name: company.name, slug, model: true }), price, values }} />} />
   }
 
+  if (us && INDIA_ONLY.includes(route.page)) page = <>
+    <PageHead page={route.page} answer={<>Indian companies only: this page reads NSE’s and BSE’s filings and market data, which {short} doesn’t have.</>} />
+    <EmptyState title="Indian companies only" action={<a className="primary" href={href('summary')}>Summary</a>}
+      secondary={<a className="btn" href={href('documents')}>The SEC filings read</a>}>
+      {short} is a US company, built from its 10-K and 10-Q figures at the SEC. The valuation, forecast, statements, risks and deal pages all work; this one needs Indian exchange data.
+    </EmptyState></>
+
   // ---- the tape: one line, the same place on every page: who, CMP against fair value, case, years, go to, Excel, ⋯ ----
   const HOSTED = import.meta.env.VITE_DEMO === '1'
   const inert = REPORTED.includes(route.page)
   const quoteExchange = company.source?.exchange ?? 'NSE'
   // where CMP came from, said truthfully: nothing here claims a review (doc.reviewed_at is the only review status)
   const priceSrc = valuation.price != null ? 'typed on DCF valuation' : sym ? `${quoteExchange}, ${ago(company.source?.price_at)}`
+    : us ? `Yahoo Finance, ${ago(company.source?.price_at)}`
     : company.source?.exchange === 'Uploaded statements' ? 'typed at import; not a live quote' : 'from the Excel export'
   const tv = verdict(price, { ...values, base: mine }), tg = gap(price, mine)
   const menu: MenuItem[] = [

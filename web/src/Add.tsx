@@ -1,6 +1,6 @@
 import CompanyImport from './CompanyImport'
 import { ipoTarget } from './Ipos'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { PageHead, latestOf, slugOf } from './Shell'
 import { navigate, pathOf } from './route'
 import { api, clock, postJson, when, type ModelSummary, type Parsed, type Report, type WatchList } from './lib'
@@ -19,7 +19,9 @@ type Mode = 'new' | 'separate' | 'replace'
 export interface Build {
   symbol: string | null; mode: Mode; steps: Step[]; notes: string[]; error: string | null; started: number
   state: 'running' | 'stopped' | 'failed' | 'adding' | 'choose' | 'done'; fail: { final?: boolean; lender?: boolean }; name: string | null
+  url?: string // the endpoint it streams from: /api/nse/fetch, or US_FETCH for a US company
 }
+const US_FETCH = '/api/us/fetch'
 const IDLE: Build = { symbol: null, mode: 'new', steps: [], notes: [], error: null, started: 0, state: 'done', fail: {}, name: null }
 
 /** Adding a company by ticker, held by App so it keeps running while you look at other pages. */
@@ -39,12 +41,12 @@ export function useBuild(onAdd: OnAdd) {
       set(x => ({ ...x, state: 'done' }))
     } catch (e) { set(x => ({ ...x, error: (e as Error).message, state: 'failed' })) }
   }
-  const start = (symbol: string, mode: Mode = 'new', replace?: string) => {
+  const start = (symbol: string, mode: Mode = 'new', replace?: string, url?: string) => {
     ctl.current?.abort()
     const c = new AbortController()
     ctl.current = c
     got.current = { p: null, reports: [], replace }
-    setB({ ...IDLE, symbol, mode, started: Date.now(), state: 'running' })
+    setB({ ...IDLE, symbol, mode, url, started: Date.now(), state: 'running' })
     streamFetch({ symbol, separate: mode !== 'new' }, c.signal, e => {
       if (e.step) set(x => ({ ...x, steps: [...x.steps, { text: e.step! }] }))
       if (e.detail) set(x => ({ ...x, steps: x.steps.map((s, i) => (i === x.steps.length - 1 ? { ...s, detail: e.detail } : s)) }))
@@ -57,7 +59,7 @@ export function useBuild(onAdd: OnAdd) {
       if (e.report) got.current.reports.push(e.report)
       if (e.error) set(x => ({ ...x, error: e.error!, fail: { final: e.final, lender: e.lender }, state: 'failed' }))
       if (e.done) finish(mode)
-    }).catch(e => {
+    }, url).catch(e => {
       if ((e as Error).name === 'AbortError') return
       set(x => ({ ...x, error: (e as Error).message, state: 'failed' }))
     })
@@ -65,7 +67,7 @@ export function useBuild(onAdd: OnAdd) {
   return {
     b, start,
     stop: () => { ctl.current?.abort(); set(x => ({ ...x, state: 'stopped' })) },
-    retry: () => b.symbol && start(b.symbol, b.mode, got.current.replace),
+    retry: () => b.symbol && start(b.symbol, b.mode, got.current.replace, b.url),
     take: () => finish('separate'), // a stopped run as it is, or the merged one after "choose"
     hasNumbers: () => !!got.current.p,
     clear: () => { ctl.current?.abort(); setB(IDLE) },
@@ -229,7 +231,7 @@ export function BuildCard({ build, onWatch, onUpload, onClose }: { build: BuildA
       {b.state === 'choose' && <p className="small">NSE’s filings are ready. Adding them to the model you have keeps one model: the export fills the years NSE
         lacks and NSE’s filings win where both have a year. Keeping both saves a second company, “{who} (NSE)”.</p>}
       <div className="fetch-act">
-        {b.state === 'running' && <><button type="button" className="btn" onClick={build.stop}>Stop</button>{upload}</>}
+        {b.state === 'running' && <><button type="button" className="btn" onClick={build.stop}>Stop</button>{!b.url && upload}</>}
         {b.state === 'choose' && <>
           <button type="button" className="primary" onClick={build.take}>Add these years to it</button>
           <button type="button" className="btn" onClick={() => build.start(b.symbol!, 'separate')}>Keep both, separately</button>
@@ -240,10 +242,10 @@ export function BuildCard({ build, onWatch, onUpload, onClose }: { build: BuildA
             <button type="button" className="link" onClick={onClose}>Close</button></>
           : (b.state === 'stopped' || b.state === 'failed') && <>
             <button type="button" className={b.fail.final || (b.state === 'stopped' && build.hasNumbers()) ? 'btn' : 'primary'} onClick={build.retry}>Try again</button>
-            {upload}<button type="button" className="link" onClick={onClose}>Cancel</button></>}
+            {!b.url && upload}<button type="button" className="link" onClick={onClose}>Cancel</button></>}
       </div>
       {b.state === 'stopped' && build.hasNumbers() && <p className="small muted">Its numbers are in; documents not downloaded yet can be attached later on Documents.</p>}
-      {b.state === 'running' && <p className="small muted">When it’s done you land on {who}’s Summary. You can keep working meanwhile. If NSE stops answering, what was fetched is kept and you can try again.</p>}
+      {b.state === 'running' && <p className="small muted">When it’s done you land on {who}’s Summary. You can keep working meanwhile. If {b.url ? 'the SEC' : 'NSE'} stops answering, what was fetched is kept and you can try again.</p>}
     </section>
   )
 }
@@ -287,8 +289,11 @@ export default function AddPage(p: AddProps) {
   const ipo = p.first ? null : ipoTarget() // /add?ipo=<SEBI document page>: "Model this IPO" from the IPOs page
   // /add?symbol=TCS ("Add to library" on Market today): the hosted site can't read NSE's website, so it shows where that company's files are
   const listed = HOSTED && !p.first ? new URLSearchParams(location.search).get('symbol')?.toUpperCase() : undefined
-  return HOSTED || ipo ? <CompanyImport key={ipo?.url} onAdd={p.onAdd} models={p.models} first={p.first} ipo={ipo ?? undefined}
-    symbol={listed && SYMBOL.test(listed) ? listed : undefined} /> : <LocalAdd {...p} />
+  return HOSTED || ipo ? <><CompanyImport key={ipo?.url} onAdd={p.onAdd} models={p.models} first={p.first} ipo={ipo ?? undefined}
+    symbol={listed && SYMBOL.test(listed) ? listed : undefined} />
+    {!ipo && !p.first && <div className="add-grid"><UsPane models={p.models} build={p.build} />
+      {p.build.b.url && p.build.b.state !== 'done' && <BuildCard build={p.build} onWatch={p.onWatch} onUpload={() => {}} onClose={p.build.clear} />}</div>}</>
+    : <LocalAdd {...p} />
 }
 
 function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) {
@@ -376,6 +381,7 @@ function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) 
           {watchMsg && <p className="small" role="status">{watchMsg}</p>}
         </section>
         {!first && building}
+        {!first && <UsPane models={models} build={build} />}
         <section className="pane" id="upload" aria-labelledby="up-h" tabIndex={-1}>
           <h2 id="up-h">Upload an Excel export</h2>
           <p className="small">A 10-year financials Excel export, or your own model with the statements laid out by year (actual years are read; forecast columns marked E are left out). Useful for companies NSE filings don’t cover, or for years before FY2019.</p>
@@ -411,6 +417,36 @@ function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) 
       </section>}
       {dup && <Duplicate d={dup} onCancel={() => setDup(null)} onPick={pick} />}
     </>
+  )
+}
+
+const US_TICKER = /^([A-Z][A-Z0-9.-]{0,9}|\d{1,10})$/
+/** A US company by ticker (or its SEC number, the CIK): its 10-K and 10-Q figures from the SEC, in US$ million. */
+function UsPane({ models, build }: { models: ModelSummary[] | null; build: BuildApi }) {
+  const id = useId()
+  const [t, setT] = useState('')
+  const [have, setHave] = useState<ModelSummary | null>(null)
+  const v = t.trim().toUpperCase(), ok = US_TICKER.test(v)
+  const running = build.b.state === 'running' || build.b.state === 'adding'
+  const go = (e: FormEvent) => {
+    e.preventDefault()
+    if (!ok || running) return
+    const m = latestOf(models).find(x => x.ticker === v) ?? null
+    setHave(m)
+    if (!m) build.start(v, 'new', undefined, US_FETCH)
+  }
+  return (
+    <section className="pane" aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`}>A US company</h2>
+      <p className="small">Built from its 10-K and 10-Q reports at the SEC (free public data), with the price from Yahoo Finance. Amounts are in US$ million. Banks and insurers aren’t supported.</p>
+      <form className="add-us" onSubmit={go}>
+        <label htmlFor={`${id}-in`} className="add-l">US ticker or CIK number</label>
+        <input id={`${id}-in`} value={t} onChange={e => { setT(e.target.value); setHave(null) }} placeholder="AAPL" autoComplete="off"
+          spellCheck={false} maxLength={12} aria-invalid={t !== '' && !ok || undefined} />
+        <button type="submit" className="btn" disabled={!ok || running}>Build model</button>
+      </form>
+      {have && <p className="small" role="status">You already have {have.company.replace(/\.$/, '')}. <a href={pathOf(slugOf(have.id), 'tracking')}>Open it</a> and use Check for new results to bring in new filings.</p>}
+    </section>
   )
 }
 

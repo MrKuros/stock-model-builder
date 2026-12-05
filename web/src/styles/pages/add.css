@@ -186,3 +186,9 @@
 .wb-table tr.wb-first > * { border-top:2px solid var(--rule-2); }
 .wb-review[aria-busy=true] .wb-table td.num { opacity:.55; }
 .wb-pane { margin-top:22px; }
+/* a US company by ticker (UsPane in Add.tsx) */
+.add-us { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.add-us .add-l { flex:1 0 100%; }
+.add-us input { flex:1 1 140px; min-width:0; font:inherit; font-size:17px; padding:10px 12px; min-height:44px; border:1.5px solid var(--ink-3); border-radius:8px; background:var(--raise); color:var(--ink); text-transform:uppercase; }
+.add-us input:focus { outline:2px solid var(--ours); outline-offset:1px; border-color:var(--ours); }
+.add-us .btn { min-height:44px; }

@@ -105,14 +105,14 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
           <div className="wb-g"><p className="label">Market</p>
             <Field id="v-price" label={<T k="cmp" />} hint={company.source?.symbol
               ? `NSE, ${new Date(company.source.price_at ?? company.source.fetched_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
-              : company.source?.exchange === 'Uploaded statements' ? 'Blank if unlisted' : 'From the export'} unit="Rs" value={inputs.price} nullable positive
+              : company.source?.exchange === 'SEC' ? 'Yahoo Finance' : company.source?.exchange === 'Uploaded statements' ? 'Blank if unlisted' : 'From the export'} unit="Rs" value={inputs.price} nullable positive
               defaultValue={inputs.price == null ? market?.price ?? null : undefined} fallback="Not set" onCommit={set('price')} />
             <Field id="v-shares" label="Shares" hint="Crore" unit="cr" value={inputs.shares} nullable positive
               defaultValue={inputs.shares == null && market?.shares != null ? Math.round(market.shares * 100) / 100 : undefined} fallback="Not set" onCommit={set('shares')} />
           </div>
           <div className="wb-g"><p className="label">Cost of capital (<T k="wacc" />)</p>
             <Field id="v-rf" label={<T k="rf">Risk-free (Rf)</T>} {...pctF} min={0} max={0.25} value={inputs.rf} defaultValue={defaults.rf} onCommit={req('rf')}
-              hint={g10 && rf10 != null && <>Today’s 10-year government bond yield: <b className="num">{g10.latest.value.toFixed(2)}%</b> (RBI, {g10.latest.period}).{' '}
+              hint={company.currency !== 'USD' && g10 && rf10 != null && <>Today’s 10-year government bond yield: <b className="num">{g10.latest.value.toFixed(2)}%</b> (RBI, {g10.latest.period}).{' '}
                 {inputs.rf !== rf10 ? <button type="button" className="link" onClick={() => set('rf')(rf10)}>Use it as Rf</button> : <a href="/economy#eco-gsec10">Economy</a>}</>} />
             <Field id="v-erp" label={<T k="erp">ERP</T>} {...pctF} min={0} max={0.2} value={inputs.erp} defaultValue={defaults.erp} onCommit={req('erp')} />
             <Field id="v-beta" label={<T k="beta" />} unit="" step={0.05} min={0} max={5} value={inputs.beta} defaultValue={defaults.beta} onCommit={req('beta')} />

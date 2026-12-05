@@ -65,7 +65,8 @@ export interface Quarters { dates: string[]; rows: Record<string, (number | null
 export interface SourceDoc { date: string | null; kind: DocKind; title: string; url: string }
 /** Where a company added by ticker came from (server.fetch_company): words and dates only, no number reads it. */
 export interface Source {
-  symbol: string; exchange: 'NSE' | 'BSE' | 'Uploaded statements'; bse_code?: string; basis: 'consolidated' | 'standalone'; industry?: string | null
+  symbol: string; exchange: 'NSE' | 'BSE' | 'Uploaded statements' | 'SEC'; bse_code?: string; basis: 'consolidated' | 'standalone'; industry?: string | null
+  ticker?: string | null; cik?: number // a US company (exchange 'SEC', backend/sec.py): its ticker and SEC number; symbol is ''
   fetched_at: string; price_at: string | null
   years: Record<string, string> // FY2024 -> "NSE filing" | "Excel export" | "Excel export (restated)" (your one-click choice)
   missing: string[] // "FY2019 to FY2022: why"
@@ -78,6 +79,7 @@ export interface Source {
 }
 export interface Company { name: string; dates: string[]; hist: Row[]; market?: Market; quarters?: Quarters | null; source?: Source | null; pl_only?: PlYear[] | null
   kind?: 'lender' | null // 6.1: a bank or NBFC (lender.py's lines); missing for everyone else
+  currency?: 'USD' | null // a US company: amounts in US$ million, shares in millions (units.ts); missing = Rs crore
   analyst?: { dates: string[]; lines: Record<string, number>[] } | null } // an imported workbook's own forecast years
 /** An older year whose filing has a P&L but no balance sheet (model.pl_only): Statements and the revenue track record only. */
 export type PlYear = Row & { year: string; end: string }
@@ -414,7 +416,7 @@ export interface ModelSummary {
   why?: string | null; flags?: number; reviewed_at?: string | null
   symbol?: string | null // NSE symbol when it was added by ticker
   basis?: 'consolidated' | 'standalone' | null // the figures the model uses (a results filing on this basis updates it)
-  ticker?: string | null // hosted demo: the Yahoo ticker Refresh prices quotes (the market feed's, or the listing's)
+  ticker?: string | null // hosted demo: the Yahoo ticker Refresh prices quotes (the market feed's, or the listing's); locally a US company's ticker
   new_results?: string[] | null // 5.3: years reported since you last marked it reviewed
   // 5.4: price is today's NSE price from the cache when there is one (values recomputed at it), price_saved the model's own
   price_saved?: number | null; price_at?: string | null; price_live?: boolean; results_to?: string
@@ -714,11 +716,14 @@ export function fmt(v: number | null | undefined, kind: LineKind): string {
 /** Broker year notation, anywhere in a string: "FY2027E" -> "FY27E", "FY2018–23" -> "FY18–23". Display only: the engine's
  * labels stay long (Excel parity, document keys). */
 export const fy = (y: string) => y.replace(/\bFY20(\d\d)/g, 'FY$1')
-/** A quarter-end date as an Indian fiscal quarter: "2026-09-30" -> "Q2 FY27" (April–March year; a no-break space, as
- * the engine's "Q2 FY27" strings). */
+/** The open company's fiscal year end month (0 = January): March for Indian companies; a US company's own (Workspace
+ * sets it). ponytail: one company is open at a time, so one value. */
+export const fyEnd = { month: 2 }
+/** A quarter-end date as a fiscal quarter: "2026-09-30" -> "Q2 FY27" (April–March year; a no-break space, as
+ * the engine's "Q2 FY27" strings). A US company's year ends in its own month: Apple's Dec 2025 quarter is Q1 FY26. */
 export const qfy = (iso: string) => {
-  const d = new Date(iso), m = d.getMonth()
-  return `Q${[4, 4, 4, 1, 1, 1, 2, 2, 2, 3, 3, 3][m]}\u00a0FY${String((m > 2 ? d.getFullYear() + 1 : d.getFullYear()) % 100).padStart(2, '0')}`
+  const d = new Date(iso), m = d.getMonth(), e = fyEnd.month
+  return `Q${Math.floor((m - e - 1 + 12) % 12 / 3) + 1}\u00a0FY${String((m > e ? d.getFullYear() + 1 : d.getFullYear()) % 100).padStart(2, '0')}`
 }
 
 /** "-0.0" -> "0.0": tiny negatives shouldn't show a sign */
@@ -783,6 +788,7 @@ export const properName = (n: string) => (/[a-z]/.test(n) ? n : n.replace(/[A-Z]
  * no data vendor's name can reach the screen. */
 export function sourceLabel(s: string | null | undefined): string {
   const t = (s ?? '').toLowerCase()
+  if (t.startsWith('sec 10-k')) return 'SEC 10-K filings' // a US company (backend/sec.py)
   if (t.includes('nse')) return 'NSE filings'
   if (t.includes('bse')) return 'BSE filings'
   if (t === 'reviewed financial statement' || t === 'imported financial statement') return 'uploaded financial statements'
