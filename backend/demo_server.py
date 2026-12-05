@@ -616,6 +616,20 @@ def indices_history(req: server.IndexHistoryRequest, request: Request):
     return server.indices_history(req)
 
 
+@app.post("/api/indices/members")
+def indices_members(req: server.IndexMembersRequest, request: Request):
+    if not pdf_ai.allow("indices:" + _client(request), limit=int(os.environ.get("INDICES_LIMIT", "30"))):
+        raise HTTPException(429, "Too many index requests from this connection. Wait a few minutes and try again.")
+    return server.indices_members(req)
+
+
+@app.post("/api/indices/constituents")
+def indices_constituents(req: server.IndexNameRequest, request: Request):
+    if not pdf_ai.allow("indices:" + _client(request), limit=int(os.environ.get("INDICES_LIMIT", "30"))):
+        raise HTTPException(429, "Too many index requests from this connection. Wait a few minutes and try again.")
+    return server.indices_constituents(req)
+
+
 # Market today and the library's end-of-day figures: NSE's published daily files, each kept a day in the scratch folder
 @app.post("/api/market/today")
 def market_today(request: Request):

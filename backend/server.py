@@ -4792,8 +4792,34 @@ def indices_history(req: IndexHistoryRequest):
         raise HTTPException(503, str(e))
 
 
+class IndexMembersRequest(BaseModel):
+    companies: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9&-]{1,20}$")]] = Field(max_length=2000)  # NSE symbols or ISINs
+
+
+class IndexNameRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+
+
+def indices_members(req: IndexMembersRequest):
+    """The Nifty indices each company is in, from NSE's published list of each index. A few lists a call:
+    `complete` False means ask again (what was read stays cached)."""
+    return indices.members(nse(), req.companies)
+
+
+def indices_constituents(req: IndexNameRequest):
+    """The companies in one index, from NSE's published list."""
+    try:
+        return indices.constituents(nse(), req.name)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    except sources.Offline as e:
+        raise HTTPException(503, str(e))
+
+
 app.post("/api/indices")(indices_today)
 app.post("/api/indices/history")(indices_history)
+app.post("/api/indices/members")(indices_members)
+app.post("/api/indices/constituents")(indices_constituents)
 # ---- end Indices ----
 
 # ---- Market today (top page) and the library's end-of-day figures: NSE's published daily files (market.py) ----

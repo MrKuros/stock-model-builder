@@ -9,14 +9,18 @@ asks again to finish. Where today's P/E sits in the index's own range uses bands
 
 An index's P/E is NSE's: the combined market value of its companies over their combined profit for the last four
 quarters. P/B the same over book value; dividend yield is the last year's dividends over market value. Plain dicts;
-parse(), group() and match() need no network."""
+parse(), group() and match() need no network.
+
+Members: which companies are in which index, from NSE's published list of each index's companies
+(nsearchives.nseindia.in/content/indices/ind_<name>list.csv, a few KB each, LISTS below), read when a page asks and
+kept a day."""
 import csv
 import io
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from backend import bands, sources
+from backend import bands, market, sources
 
 URL = "https://nsearchives.nseindia.in/content/indices/ind_close_all_{:%d%m%Y}.csv"
 WALK = 7  # calendar days back to look for a file (a weekend and a holiday or two)
@@ -287,3 +291,98 @@ def history(c, name, years=5, today=None, budget=BUDGET):
             ("median", "mean", "sd", "min", "max", "p5", "p95", "percentile"))
         out["stats"][m] = st
     return out
+
+
+# ---------- members: which companies are in which index, from NSE's published list of each index ----------
+# nsearchives.nseindia.in/content/indices/ind_<name>list.csv: Company Name, Industry, Symbol, Series, ISIN Code, one
+# row a company; a few KB each. NSE changes the lists twice a year (March and September) and when a company leaves.
+
+LIST_URL = "https://nsearchives.nseindia.in/content/indices/{}"
+LIST_AGE = 24 * 3600  # a list is read again after a day, on your computer and online
+TOTAL = "Nifty Total Market"  # the Nifty 500 and the Microcap 250: a company not in it is in none of the others
+# index name (as in the daily file), its list's file; each one checked to be NSE's CSV (Dec 2026). Shown in this order.
+LISTS = [
+    ("Nifty 50", "ind_nifty50list.csv"), ("Nifty Next 50", "ind_niftynext50list.csv"), ("Nifty 100", "ind_nifty100list.csv"),
+    ("Nifty 200", "ind_nifty200list.csv"), ("Nifty 500", "ind_nifty500list.csv"), ("Nifty Midcap 50", "ind_niftymidcap50list.csv"),
+    ("Nifty Midcap 100", "ind_niftymidcap100list.csv"), ("Nifty Midcap 150", "ind_niftymidcap150list.csv"),
+    ("Nifty Smallcap 50", "ind_niftysmallcap50list.csv"), ("Nifty Smallcap 100", "ind_niftysmallcap100list.csv"),
+    ("Nifty Smallcap 250", "ind_niftysmallcap250list.csv"), ("Nifty Microcap 250", "ind_niftymicrocap250_list.csv"),
+    ("Nifty LargeMidcap 250", "ind_niftylargemidcap250list.csv"), ("Nifty MidSmallcap 400", "ind_niftymidsmallcap400list.csv"),
+    (TOTAL, "ind_niftytotalmarket_list.csv"),
+    ("Nifty Auto", "ind_niftyautolist.csv"), ("Nifty Bank", "ind_niftybanklist.csv"), ("Nifty Private Bank", "ind_nifty_privatebanklist.csv"),
+    ("Nifty PSU Bank", "ind_niftypsubanklist.csv"), ("Nifty Financial Services", "ind_niftyfinancelist.csv"),
+    ("Nifty Financial Services 25/50", "ind_niftyfinancialservices25_50list.csv"),
+    ("Nifty Financial Services Ex-Bank", "ind_niftyfinancialservicesexbank_list.csv"), ("Nifty IT", "ind_niftyitlist.csv"),
+    ("Nifty FMCG", "ind_niftyfmcglist.csv"), ("Nifty Pharma", "ind_niftypharmalist.csv"),
+    ("Nifty Healthcare Index", "ind_niftyhealthcarelist.csv"), ("Nifty Metal", "ind_niftymetallist.csv"),
+    ("Nifty Realty", "ind_niftyrealtylist.csv"), ("Nifty Energy", "ind_niftyenergylist.csv"), ("Nifty Oil & Gas", "ind_niftyoilgaslist.csv"),
+    ("Nifty Media", "ind_niftymedialist.csv"), ("Nifty Consumer Durables", "ind_niftyconsumerdurableslist.csv"),
+    ("Nifty Infrastructure", "ind_niftyinfralist.csv"), ("Nifty Commodities", "ind_niftycommoditieslist.csv"),
+    ("Nifty India Consumption", "ind_niftyconsumptionlist.csv"), ("Nifty PSE", "ind_niftypselist.csv"), ("Nifty CPSE", "ind_niftycpselist.csv"),
+    ("Nifty MNC", "ind_niftymnclist.csv"), ("Nifty India Defence", "ind_niftyindiadefence_list.csv"),
+]
+
+
+is_list = market.is_sector_list  # one of NSE's index lists, not a block page
+
+
+def parse_list(text):
+    """An index list -> [{name, industry, symbol, series, isin}], in the file's order (A to Z by name)."""
+    return [{"name": (r.get("Company Name") or "").strip(), "industry": (r.get("Industry") or "").strip(), "symbol": s,
+             "series": (r.get("Series") or "").strip(), "isin": (r.get("ISIN Code") or "").strip().upper()}
+            for r in csv.DictReader(io.StringIO(text.lstrip("﻿")), skipinitialspace=True)
+            if (s := (r.get("Symbol") or "").strip().upper())]
+
+
+def list_file(name):
+    """(name as listed here, file) for an index whose list is read, or None."""
+    return next(((n, f) for n, f in LISTS if key(n) == key(name)), None)
+
+
+def _list(c, file, cached=False):
+    """One index's list, parsed. Offline when NSE refuses (or sends a page) and nothing is kept."""
+    url = LIST_URL.format(file)
+    data, _ = c.get(url, max_age=LIST_AGE, check=is_list, cached=cached)
+    if not is_list(data):
+        c.path(url).unlink(missing_ok=True)  # a block page cached before pages were checked
+        raise sources.Offline("NSE sent a page instead of its index list. Try again in a minute.")
+    return parse_list(data.decode("utf-8-sig", "replace"))
+
+
+def constituents(c, name):
+    """The companies in one index: {name, group, source, rows}. ValueError for an index whose list isn't read."""
+    hit = list_file(name)
+    if not hit:
+        raise ValueError(f"No list of companies is read for the index {name}.")
+    return {"name": hit[0], "group": group(hit[0]), "source": LIST_URL.format(hit[1]), "rows": _list(c, hit[1])}
+
+
+def members(c, companies, budget=BUDGET):
+    """The lists each company is in. Companies are NSE symbols or ISINs (an ISIN still matches after a symbol
+    changes). {indices: [{name, group, source}], members: {company in capitals: [index names, in LISTS order]},
+    read, total, complete, error}. The Total Market list is read first: a company not in it is in none of the
+    others, so when none of them is, nothing more is read. Stops after `budget` seconds of downloading with complete
+    False (what was read stays cached: ask again to go on). Once NSE refuses, only lists already kept are read, and
+    the reason is in `error`."""
+    found = {x.strip().upper(): [] for x in companies if x and x.strip()}
+    start, read, error, complete = time.monotonic(), 0, None, True
+    for n, f in sorted(LISTS, key=lambda x: x[0] != TOTAL):
+        if time.monotonic() - start > budget:
+            complete = False
+            break
+        try:
+            rows = _list(c, f, cached=error is not None)
+        except sources.Offline as e:
+            error, complete = error or str(e), False
+            continue
+        read += 1
+        for r in rows:
+            for x in {r["symbol"], r["isin"]}:
+                if x in found:
+                    found[x].append(n)
+        if n == TOTAL and not any(found.values()):
+            break  # in none of the broad market: no other list can have them
+    rank = {n: i for i, (n, _) in enumerate(LISTS)}
+    return {"indices": [{"name": n, "group": group(n), "source": LIST_URL.format(f)} for n, f in LISTS],
+            "members": {x: sorted(v, key=rank.get) for x, v in found.items()},
+            "read": read, "total": len(LISTS), "complete": complete, "error": error}

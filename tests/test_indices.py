@@ -1,7 +1,8 @@
 """Indices (indices.py) on NSE's published daily indices files kept as fixtures, trimmed to a dozen indices: 2 Dec 2026
 (the latest), 30 Oct 2026, 28 Nov 2025, 30 Jun 2022 and 31 Jan 2020. Reading, grouping, a company's index by rules,
 the walk back over weekends and holidays, the month-end history with its time budget, and both endpoints (local
-and hosted) with the network refused.
+and hosted) with the network refused. Index members on three of NSE's published lists (Nifty 50, Nifty Bank, Nifty
+Total Market), trimmed to a few companies each.
 Run: .venv/bin/python -m tests.test_indices"""
 import tempfile
 import unittest
@@ -216,6 +217,107 @@ class Endpoints(unittest.TestCase):
                 for _ in range(2):
                     self.assertEqual(client.post("/api/indices", json={}).status_code, 200)
                 self.assertEqual(client.post("/api/indices/history", json={"name": "Nifty 50"}).status_code, 429)
+
+
+LISTS = ["ind_nifty50list.csv", "ind_niftybanklist.csv", "ind_niftytotalmarket_list.csv"]  # trimmed to a few companies
+
+
+def kept_lists(c):
+    """The Nifty 50, Nifty Bank and Total Market lists in the client's cache, as NSE's links name them."""
+    for f in LISTS:
+        p = c.path(ix.LIST_URL.format(f))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes((FIX / f).read_bytes())
+    return c
+
+
+class Members(unittest.TestCase):
+    """Index members from NSE's published lists (ind_<name>list.csv): the other lists are 'no file' or refused."""
+    def setUp(self):
+        local_mode(self)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.c = kept_lists(sources.Client(Path(self.temp.name)))
+        self.asked = []
+
+        def refuse(_, url, limit):
+            self.asked.append(url)
+            raise sources.Offline("NSE refused the request.")
+        p = patch.object(sources.Client, "fetch", refuse)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_parse_list(self):
+        rows = ix.parse_list((FIX / "ind_niftybanklist.csv").read_text())
+        self.assertEqual(rows[0], {"name": "AU Small Finance Bank Ltd.", "industry": "Financial Services", "symbol": "AUBANK",
+                                   "series": "EQ", "isin": "INE949L01017"})
+        self.assertEqual(len(ix.parse_list((FIX / "ind_nifty50list.csv").read_text())), 6)
+        self.assertTrue(ix.is_list((FIX / "ind_nifty50list.csv").read_bytes()))
+        self.assertFalse(ix.is_list(b"<!DOCTYPE html><html>Not found</html>"))
+
+    def test_every_list_has_a_name_in_the_daily_file_style(self):
+        self.assertEqual(len({ix.key(n) for n, _ in ix.LISTS}), len(ix.LISTS), "each index once")
+        self.assertTrue(all(f.startswith("ind_") and f.endswith(".csv") for _, f in ix.LISTS))
+        self.assertEqual(ix.list_file("NIFTY BANK"), ("Nifty Bank", "ind_niftybanklist.csv"), "names compared in lower case")
+        self.assertEqual(ix.LIST_URL.format("ind_niftytotalmarket_list.csv"), sources.SECTOR_LIST, "the same file the peers list reads")
+
+    def test_constituents(self):
+        d = ix.constituents(self.c, "nifty bank")
+        self.assertEqual((d["name"], d["group"], [r["symbol"] for r in d["rows"]]),
+                         ("Nifty Bank", "sectoral", ["AUBANK", "AXISBANK", "HDFCBANK", "ICICIBANK", "SBIN"]))
+        self.assertEqual(d["source"], "https://nsearchives.nseindia.in/content/indices/ind_niftybanklist.csv")
+        with self.assertRaises(ValueError):
+            ix.constituents(self.c, "Nifty Nothing")
+        with self.assertRaises(sources.Offline):
+            ix.constituents(self.c, "Nifty IT")  # not kept, NSE refuses
+
+    def test_members_by_symbol_and_isin(self):
+        d = ix.members(self.c, ["hdfcbank", "TCS", "INE949L01017", "ZAGGLE"])
+        m = d["members"]
+        self.assertEqual(m["HDFCBANK"], ["Nifty 50", "Nifty Total Market", "Nifty Bank"], "in the order of LISTS")
+        self.assertEqual(m["TCS"], ["Nifty 50", "Nifty Total Market"])
+        self.assertEqual(m["INE949L01017"], ["Nifty Total Market", "Nifty Bank"], "an ISIN matches too (AU Small Finance Bank)")
+        self.assertEqual(m["ZAGGLE"], ["Nifty Total Market"])
+        self.assertEqual((d["complete"], d["error"], d["read"], d["total"]), (False, "NSE refused the request.", 3, len(ix.LISTS)))
+        self.assertEqual(len(self.asked), 1, "after NSE refuses once, only lists already kept are read")
+        self.assertEqual(len(d["indices"]), len(ix.LISTS))
+
+    def test_not_in_the_broad_market_reads_nothing_more(self):
+        d = ix.members(self.c, ["NOTLISTED"])
+        self.assertEqual((d["members"], d["read"], d["complete"], self.asked), ({"NOTLISTED": []}, 1, True, []),
+                         "not in the Total Market: in no other list either")
+
+    def test_budget(self):
+        d = ix.members(self.c, ["TCS"], budget=-1)
+        self.assertEqual((d["complete"], d["read"]), (False, 0))
+
+    def test_endpoints_local_and_hosted(self):
+        root = Path(self.temp.name)
+        with patch.object(server, "MODELS", root), patch.dict("backend.pdf_ai._calls", clear=True):
+            for app in (server.app, demo_server.app):
+                server._clients.clear()
+                with patch.object(server, "CACHE_HOME", root / "hosted" if app is demo_server.app else None):
+                    kept_lists(server.nse())
+                    client = TestClient(app)
+                    r = client.post("/api/indices/constituents", json={"name": "Nifty 50"})
+                    self.assertEqual(r.status_code, 200, r.text)
+                    self.assertEqual(len(r.json()["rows"]), 6)
+                    self.assertEqual(client.post("/api/indices/constituents", json={"name": "Nifty Nothing"}).status_code, 404)
+                    self.assertEqual(client.post("/api/indices/constituents", json={"name": "Nifty IT"}).status_code, 503)
+                    m = client.post("/api/indices/members", json={"companies": ["SBIN"]}).json()
+                    self.assertEqual(m["members"]["SBIN"], ["Nifty Total Market", "Nifty Bank"])
+                    self.assertEqual(client.post("/api/indices/members", json={"companies": ["bad symbol!"]}).status_code, 422)
+            server._clients.clear()
+            with patch.object(server, "CACHE_HOME", root / "hosted"), patch.dict("os.environ", {"INDICES_LIMIT": "1"}), \
+                    patch.dict("backend.pdf_ai._calls", clear=True):
+                client = TestClient(demo_server.app)
+                self.assertEqual(client.post("/api/indices/members", json={"companies": ["SBIN"]}).status_code, 200)
+                self.assertEqual(client.post("/api/indices/constituents", json={"name": "Nifty 50"}).status_code, 429)
+            server._clients.clear()
+
+    def test_published_lists_are_not_site_apis(self):
+        for _, f in ix.LISTS:
+            self.assertFalse(sources.site_api(ix.LIST_URL.format(f)), f)
 
 
 class Hosted(unittest.TestCase):
