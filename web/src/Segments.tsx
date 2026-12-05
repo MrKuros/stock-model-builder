@@ -114,10 +114,23 @@ export function SegmentsPage({ parsed }: { parsed: Parsed }) {
     {periods.map(p => <td key={p.key} className="num">{METRICS.find(x => x.key === ms)!.f(get(s, p.key, ms))}</td>)}
   </tr>
 
+  const ready = !!(data && latest && now.length > 0)
+  const adders = <>
+    <div className="feed-row small">
+      <label className="btn">Add results XBRL files<input type="file" accept=".xml,text/xml,application/xml" multiple className="sr" disabled={busy}
+        onChange={e => { const f = e.target.files; if (f?.length) upload(f); e.target.value = '' }} /></label>
+      <span className="muted">From NSE or BSE, one per quarter or year (up to 8); read here and not kept.</span>
+    </div>
+    <form className="feed-row small" onSubmit={e => { e.preventDefault(); readLinks() }}>
+      <label htmlFor="seg-links" className="label">Or links on NSE’s archive</label>
+      <input id="seg-links" className="cell-in wide" value={links} onChange={e => setLinks(e.target.value)} placeholder="https://nsearchives.nseindia.in/corporate/xbrl/…xml" spellCheck={false} />
+      <button type="submit" className="btn" disabled={busy || !links.trim() || !(sym || typed.trim())}>Read links</button>
+    </form>
+  </>
+
   return <>
     <PageHead page="segments" loading={busy && !data}
-      purpose={<>{parsed.company.name}’s business lines as it reports them each quarter: revenue, segment result (profit before interest and tax),
-        the mix, margin, return on capital employed and growth. Read by rules from its results XBRL filings.</>}
+      purpose={<>Each business line as filed in the results: revenue mix, segment profit, margin, return on capital and growth.</>}
       answer={answer}
       actions={sym && data?.published ? <button type="button" className="btn" disabled={busy} onClick={() => load(sym, data.basis)}>{busy ? 'Reading NSE…' : 'Read again'}</button> : undefined} />
     {(!own || sym !== own) && <form className="feed-row" onSubmit={e => { e.preventDefault(); const s = typed.trim().toUpperCase(); if (s) { setSym(s); if (s === sym) void load(s) } }}>
@@ -132,16 +145,7 @@ export function SegmentsPage({ parsed }: { parsed: Parsed }) {
       {data.links.map((l, i) => <span key={l.url}>{i ? ' · ' : ''}<a href={l.url} target="_blank" rel="noreferrer">{l.label}</a></span>)}</Notice>}
     {data && data.problems.length > 0 && <Notice kind="warn" title="Some files were left out">{data.problems.join(' ')}</Notice>}
 
-    <div className="feed-row small">
-      <label className="btn">Add results XBRL files<input type="file" accept=".xml,text/xml,application/xml" multiple className="sr" disabled={busy}
-        onChange={e => { const f = e.target.files; if (f?.length) upload(f); e.target.value = '' }} /></label>
-      <span className="muted">From NSE or BSE, one per quarter or year (up to 8); read here and not kept.</span>
-    </div>
-    <form className="feed-row small" onSubmit={e => { e.preventDefault(); readLinks() }}>
-      <label htmlFor="seg-links" className="label">Or links on NSE’s archive</label>
-      <input id="seg-links" className="cell-in wide" value={links} onChange={e => setLinks(e.target.value)} placeholder="https://nsearchives.nseindia.in/corporate/xbrl/…xml" spellCheck={false} />
-      <button type="submit" className="btn" disabled={busy || !links.trim() || !(sym || typed.trim())}>Read links</button>
-    </form>
+    {!ready && adders}
 
     {!sym && !data ? <EmptyState title="Type the company’s NSE symbol, or add its results XBRL files.">Companies with more than one business report each one’s revenue, profit and capital in their quarterly results; this page reads them.</EmptyState>
     : data && latest && now.length > 0 && <>
@@ -175,9 +179,8 @@ export function SegmentsPage({ parsed }: { parsed: Parsed }) {
             </tbody>
           </table>
         </TableWrap>
-        <p className="small muted">Result is the segment’s profit before interest and tax (EBIT; for a bank, after the interest it pays). Revenue counts sales to other segments too;
-          {latest.totals.inter ? <> Rs {money(latest.totals.inter)} cr of it is between segments, so revenue from operations is Rs {money(latest.totals.revenue_ops)} cr.</> : ' the filing shows none between segments.'}
-          {reconciling.length > 0 && ' Unallocated items and eliminations reconcile the segments to the company and are not in the mix.'}</p>
+        <p className="small muted">{latest.totals.inter ? <>Rs {money(latest.totals.inter)} cr of revenue is sales between segments, so revenue from operations is Rs {money(latest.totals.revenue_ops)} cr.</>
+          : 'No sales between segments in this filing.'}</p>
       </section>
 
       <section className="blk" aria-labelledby="seg-hist-h">
@@ -198,11 +201,14 @@ export function SegmentsPage({ parsed }: { parsed: Parsed }) {
             </tbody>
           </table>
         </TableWrap>
-        <p className="small muted">Columns link each period’s filing on NSE, or name the file you added. A segment renamed between filings is matched
-          by its name and shows its other names; one split or merged into others is listed apart rather than joined.</p>
       </section>
       {data.checks.length > 0 && <Notice kind="warn" title="Checks against the filings’ totals">{data.checks.join(' ')}</Notice>}
+      <More title="Add filings yourself">{adders}</More>
       <More title="How segments are read">
+        <p className="small">Result is the segment’s profit before interest and tax (EBIT; for a bank, after the interest it pays). Revenue counts
+          sales to other segments too. Unallocated items and eliminations reconcile the segments to the company and are not in the mix. History
+          columns link each period’s filing on NSE, or name the file you added. A segment renamed between filings is matched by its name and shows
+          its other names; one split or merged into others is listed apart rather than joined.</p>
         <p className="small">Each results filing in XBRL (the exchanges’ data format) lists every reportable segment with its revenue, result, assets and
           liabilities. Capital employed is segment assets less segment liabilities, and ROCE (return on capital employed) is the result over it, with a
           quarter’s result multiplied by four. Margin is result over revenue. Growth compares the same period a year before. Mix is each segment’s
@@ -210,7 +216,7 @@ export function SegmentsPage({ parsed }: { parsed: Parsed }) {
           name’s words sit inside the other’s and no other segment claims the difference.</p>
       </More>
     </>}
-    {data && latest && now.length > 0 && <Next lead="Value each segment on its own."><a className="btn" href={href('sotp')}>Sum of the parts</a></Next>}
+    {ready && <Next lead="Value each segment on its own."><a className="btn" href={href('sotp')}>Sum of the parts</a></Next>}
   </>
 }
 

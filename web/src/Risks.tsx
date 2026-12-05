@@ -8,7 +8,7 @@ import { RatingCheck } from './Ratings'
 import { T } from './Term'
 import { GovernanceRules } from './Governance'
 import {
-  SEV_WORD, fmt, isAnnual, properName, sevCounts, fy, type Forensic, type ModelDoc, type OneOff, type OneOffNote, type Parsed, type Proposal,
+  fmt, isAnnual, properName, sevCounts, fy, type Forensic, type ModelDoc, type OneOff, type OneOffNote, type Parsed, type Proposal,
   type Row, type Severity,
 } from './lib'
 
@@ -192,18 +192,10 @@ export default function RisksPage({ parsed, doc, setDoc, upgrades, onApply, onKe
   return (
     <>
       <PageHead page="risks"
-        purpose={lender ? <>Fixed lender rules on {short}’s reported numbers: asset quality (<T k="gnpa" />, <T k="pcr" />), credit cost spikes,{' '}
-          <T k="nim" /> and the yield–cost-of-funds spread, the <T k="cd_ratio" />, <T k="cet1" /> capital and the earnings mix; related parties
-          from the annual report.</>
-          : <>Fifteen fixed forensic rules on {short}’s reported financials: cash conversion (<T k="cfo_pat" />), working capital,{' '}
-          <T k="cwip" />, other income vs <T k="pbt" />, leverage, <T k="mscore" />, disclosures. No rule changes a model number.</>}
+        purpose={lender ? <>Fixed lender rules on {short}’s reported numbers: asset quality (<T k="gnpa" />, <T k="pcr" />), credit cost,{' '}
+          <T k="nim" />, funding and <T k="cet1" /> capital. No rule changes a model number.</>
+          : <>Fifteen fixed forensic rules on {short}’s reported numbers, from <T k="cfo_pat" /> to <T k="mscore" />. No rule changes a model number.</>}
         answer={riskWords(parsed.forensic)} />
-
-      <nav className="sev-chips" aria-label="Forensic checks by severity">
-        {(['high', 'medium', 'low', 'ok', 'not_checked'] as Severity[]).map(s => (
-          <a key={s} className={`sev-chip sc-${s}`} href={`#${s === 'ok' ? 'passed' : s === 'not_checked' ? 'waiting' : 'signs'}`}>
-            <b className="num">{c[s]}</b><span>{SEV_WORD[s]}</span></a>))}
-      </nav>
 
       <AiOffNote ai={ai}>{needAr.length ? `${needAr.length} disclosure check${needAr.length > 1 ? 's' : ''} and flag explanations wait for it.` : 'Flag explanations wait for it.'}</AiOffNote>
 
@@ -236,10 +228,8 @@ export default function RisksPage({ parsed, doc, setDoc, upgrades, onApply, onKe
 
       <section className="blk" id="unusual" tabIndex={-1} aria-labelledby="odd-h">
         <h2 id="odd-h">Outlier years (not flags) <span className="cnt">{oneoffYears.length}</span></h2>
-        {lender ? <p className="why">A merger year (total assets up over 40%) or a tax rate outside 18–40%. Not counted as red flags.
-          Exclude one from the rule defaults.</p>
-          : <p className="why">Years far from {short}’s own median (robust z-score on median and MAD). Not counted as red flags. Exclude one
-          from the rule defaults{off ? '' : ', or have AI explain it from that year’s report'}.</p>}
+        <p className="why">{lender ? 'A merger year (total assets up over 40%) or a tax rate outside 18–40%' : <>Years far from {short}’s own median</>}; not
+          red flags. Exclude one from the rule defaults{lender || off ? '' : ', or have AI explain it from that year’s report'}.</p>
         {oneoffYears.length ? <ul className="odd-years">{oneoffYears.map(([year, items]) => {
           const out = doc.excluded_years.includes(year), inRules = used.includes(year)
           return (
@@ -263,7 +253,8 @@ export default function RisksPage({ parsed, doc, setDoc, upgrades, onApply, onKe
       <More title="Methodology">
         <p className="small">Each rule runs on the reported years with the same thresholds for every company. Severity is <b>High</b>,
           <b> Medium</b> or <b>Low</b> by distance past the threshold; <b>Clear</b> means within it; <b>Not tested</b> means the rule needs
-          an annual-report disclosure or more years.</p>
+          an annual-report disclosure or more years. Outlier years sit far from the company’s own median (a robust z-score on the median and
+          MAD, the median absolute deviation) and are never counted as flags.</p>
         <ul className="small rules-list">{flags.map(f => <li key={f.key}><b>{plain(f).gloss}.</b> {f.rule}.</li>)}</ul>
         {flags.find(f => f.parts) && <MParts f={flags.find(f => f.parts)!} />}
       </More>

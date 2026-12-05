@@ -16,8 +16,9 @@ export function ExcelRefresh({ slug, tables }: { slug: string; tables: (readonly
     catch { setCopied('Copy didn’t work here. Select the address in the box and copy it.') }
   }
   return (
-    <section className="blk xl-refresh" id="refresh-in-excel" aria-labelledby="xlr-h" tabIndex={-1}>
-      <h2 id="xlr-h">Refresh in Excel</h2>
+    <details className="fold xl-refresh" id="refresh-in-excel" open={location.hash === '#refresh-in-excel' || undefined}>
+      <summary><span><b>Refresh in Excel</b>{HOSTED ? '' : ` · live table addresses (${rows.length})`}</span></summary>
+      <div>
       {HOSTED ? <p className="small">This works with the app on your computer: Excel reads the tables from it while it runs. On this shared
         site your models are kept only in your browser, so Excel has nothing to read. Use Download Excel for a copy.</p> : <>
         <p className="small">Load a table into your own workbook once, then update it with one click whenever the model changes.
@@ -41,6 +42,7 @@ export function ExcelRefresh({ slug, tables }: { slug: string; tables: (readonly
           years follow the case the model is set to. The .iqy file is the older Excel web query: open it in Excel and it loads the same
           table with years across.</p>
       </>}
-    </section>
+      </div>
+    </details>
   )
 }

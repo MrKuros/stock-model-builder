@@ -253,31 +253,28 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
   return (
     <>
       <PageHead page="forecast"
-        purpose={ins === 'life' ? <><T k="ape" /> growth, <T k="vnb_margin" />, renewals and a <T k="solvency" /> floor: rule defaults from {name}’s
-          {' '}{parsed.years.length} reported years (insurers file results in XBRL from FY2025), and your edits. Every edit re-runs the forecast and the
-          appraisal value; no AI.</>
-          : ins ? <><T k="gwp" /> growth, <T k="loss_ratio" />, <T k="expense_ratio" />, investment yield and a <T k="solvency" /> floor: rule defaults
-          from {name}’s {parsed.years.length} reported years (insurers file results in XBRL from FY2025), and your edits. Every edit re-runs the forecast
-          and the residual-income value; no AI.</>
-          : lender ? <>Loan growth, <T k="nim" />, <T k="credit_cost" />, <T k="cost_income" /> and a <T k="cet1" /> floor: rule defaults from {name}’s last
-          {' '}{Math.min(3, parsed.years.length)} reported years, and your edits. Every edit re-runs the statements and residual-income value; no AI.</>
-          : <>The drivers of the three-statement forecast: rule defaults from {name}’s last {Math.min(3, parsed.years.length)} reported years, and your edits.
-          Every edit re-runs the statements and the DCF; no AI.</>}
-        status={[ownCount ? { kind: 'edited', text: `${ownCount} edited` } : { kind: 'default', text: 'Defaults' }]}
+        purpose={ins === 'life' ? <><T k="ape" /> growth, <T k="vnb_margin" />, renewals and a <T k="solvency" /> floor: rule defaults from
+          {' '}{name}’s {parsed.years.length} reported years, and your edits. Each edit re-runs the forecast and value.</>
+          : ins ? <><T k="gwp" /> growth, <T k="loss_ratio" />, <T k="expense_ratio" /> and a <T k="solvency" /> floor: rule defaults from
+          {' '}{name}’s {parsed.years.length} reported years, and your edits. Each edit re-runs the forecast and value.</>
+          : lender ? <>Loan growth, <T k="nim" />, <T k="credit_cost" /> and a <T k="cet1" /> floor: rule defaults from {name}’s last
+          {' '}{Math.min(3, parsed.years.length)} reported years, and your edits. Each edit re-runs the forecast and value.</>
+          : <>Forecast drivers: rule defaults from {name}’s last {Math.min(3, parsed.years.length)} reported years, and your edits.
+          Each edit re-runs the statements and DCF.</>}
+        status={[ownCount ? { kind: 'edited', text: `${ownCount} edited` } : { kind: 'default', text: 'All at defaults' }]}
         answer={v && (v.scenarios[active].per_share ?? 0) > 0
-          ? <>{NAMES[active]}-case fair value <span className="num ours">Rs {rs(v.scenarios[active].per_share!)}</span>/share.
-            {ownCount ? <> {ownCount} driver{ownCount === 1 ? '' : 's'} edited; the rest at rule defaults.</> : <> All drivers at rule defaults.</>}{shortHistory(parsed.years.length)}</>
+          ? <>{NAMES[active]}-case fair value <span className="num ours">Rs {rs(v.scenarios[active].per_share!)}</span>/share.{shortHistory(parsed.years.length)}</>
           : <>No fair value with these drivers{v?.scenarios[active].error ? `: ${v.scenarios[active].error.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}` : '.'}</>} />
 
       <div className="f-tool">
-        <p>Editing the <b>{NAMES[active]}</b> scenario <span className="small muted">(switch in the top bar)</span></p>
+        <p>Editing the <b>{NAMES[active]}</b> scenario <span className="small muted">(switch in the top bar)</span>
+          <span className="status-line small" aria-live="polite">
+            {proj && offIdx < 0 && <span className="ok">Balance sheet balances in all forecast years</span>}
+            {offIdx >= 0 && roundingOnly && <span className="ok">Balance sheet balances ({projYears[0]} cash off by Rs {money(off)} cr: rounding in reported figures)</span>}
+          </span></p>
         {!ins && <button type="button" className="btn" aria-expanded={suggest} aria-controls="draft" onClick={() => setSuggest(s => !s)}>
           Suggest from documents <span className="ai-tag">AI</span></button>}
       </div>
-      <p className="status-line" aria-live="polite">
-        {proj && offIdx < 0 && <span className="ok">Balance sheet balances in all forecast years</span>}
-        {offIdx >= 0 && roundingOnly && <span className="ok">Balance sheet balances ({projYears[0]} cash off by Rs {money(off)} cr: rounding in reported figures)</span>}
-      </p>
       {offIdx >= 0 && !roundingOnly && <div className="notice-bar bad inline" role="alert">Balance sheet out by Rs {money(off)} cr in {projYears[offIdx]}.
         Usually a driver far outside its history; reset the last edit.</div>}
 

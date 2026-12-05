@@ -77,9 +77,8 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
           : <StatementTable layout={layout} section={tab} years={years} rows={rows} nPl={nPl} nHist={nHist} hide={hide} shares={shares}
               cogs={parsed.sources?.basis === 'cogs'} lender={lender} />}
         {tab !== 'QUARTERS' && nPl > 0 && <p className="muted small">
-          {fy(pl[0].year)}{nPl > 1 ? `–${fy(pl[nPl - 1].year)}` : ''}: P&amp;L from NSE’s annual results filings, which carry no
-          balance sheet or cash flow in XBRL, so those lines are blank. These years fill the P&amp;L and the revenue <T k="cagr" /> track
-          record only; the forecast defaults, ratios on the balance sheet and the forensic checks start at {fy(histYears[0])}.
+          {fy(pl[0].year)}{nPl > 1 ? `–${fy(pl[nPl - 1].year)}` : ''}: P&amp;L only (NSE’s older XBRL filings carry no balance sheet or
+          cash flow). They fill the P&amp;L and revenue <T k="cagr" />; forecast defaults, balance-sheet ratios and forensic checks start at {fy(histYears[0])}.
           An Excel export fills them in full (<a href={href('documents', 'sources')}>Documents</a>).</p>}
         {tab === 'PROFIT & LOSS' && proj && moved?.year === histYears[nHist - 1] && <p className="guard small">
           Forecast base is Rs {money((hist[nHist - 1].revenue ?? 0) - moved.revenue_out)} cr, not the reported Rs {money(hist[nHist - 1].revenue ?? 0)} cr:
@@ -89,6 +88,9 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
           {fy(histYears[hist.findIndex(h => h.provisions == null)])}–{fy(histYears[nHist - 1 - [...hist].reverse().findIndex(h => h.provisions == null)])}{' '}
           come from the export: provisions sit inside operating expenses (PPOP blank) and advances include other assets. From the first filed
           year these are split as filed.</p>}
+        {tab === 'QUARTERS' && quarterly && !quarterly.ttm && !lender && <p className="muted small">No TTM here: the last four quarters in the file aren’t consecutive.</p>}
+        {(tab === 'RATIOS' || (tab === 'QUARTERS' && quarterly)) && <details className="fold">
+        <summary>How these are worked out</summary>
         {tab === 'RATIOS' && ins && <p className="muted small">
           {ins === 'life' ? <>APE = first-year regular premium + 10% of single premium. Persistency and the solvency ratio as filed. VNB and EV are typed
             or read from the investor presentation (Valuation page); RoEV = (EV − last year’s EV + dividends) ÷ last year’s EV.</>
@@ -114,12 +116,12 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
             As reported, last {Math.min(quarterly.quarters.dates.length, SHOW)} quarters (Indian FY, April–March). EBITDA = PBT + interest + depreciation −
             other income, as in the annual tables. TTM sums the last four quarters{quarterly.ttm ? ` to ${qfy(quarterly.ttm.end)}` : ''}.
             YoY: against the same quarter a year earlier (TTM: the four quarters before). QoQ: against the previous quarter.
-            {!quarterly.ttm && ' No TTM here: the last four quarters in the file aren’t consecutive.'}
           </p>
         )}
+        </details>}
       </section>
-      <ExcelRefresh slug={slug} tables={tabs.filter(t => t[0] !== 'quarters' || quarterly).map(([id, name]) => [id, name] as const)} />
       <Next lead="Full model in Excel, with live formulas.">{excel}</Next>
+      <ExcelRefresh slug={slug} tables={tabs.filter(t => t[0] !== 'quarters' || quarterly).map(([id, name]) => [id, name] as const)} />
     </>
   )
 }

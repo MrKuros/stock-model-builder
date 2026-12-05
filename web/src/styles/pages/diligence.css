@@ -112,13 +112,18 @@
 .wait-box .serif { font-size: 16.5px; }
 ul.passed { list-style: none; padding: 0; display: grid; gap: 8px; font-size: 14px; }
 ul.passed li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
-.odd-years { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.odd-years > li { border: 1px solid var(--rule); border-radius: 10px; padding: 16px 20px; background: var(--panel); display: grid; gap: 8px; }
-.odd-years h3 { font: 700 16px/1.3 var(--ui); }
+.odd-years { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); }
+.odd-years > li { padding: 12px 18px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; }
+.odd-years > li + li { border-top: 1px solid var(--rule); }
+.odd-years > li > .rk-act { grid-column: 2; grid-row: 1 / span 2; }
+.odd-years > li > .explain { grid-column: 1 / -1; }
+.odd-years h3 { font: 600 15px/1.35 var(--ui); }
 .rules-list { padding-left: 1.2em; display: grid; gap: 6px; }
 @media (max-width: 760px) {
   .sev-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .risk-card { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .odd-years > li { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; }
+  .odd-years > li > .rk-act { grid-column: 1; grid-row: auto; }
 }
 /* Market data from Yahoo Finance (MarketFeed.tsx) */
 .feed { margin: 0 0 1rem; display: grid; gap: var(--sp-2); }

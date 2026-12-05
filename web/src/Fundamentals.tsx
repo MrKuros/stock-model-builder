@@ -186,8 +186,7 @@ export default function Fundamentals({ parsed, tracking, notes, hasAnnual }: { p
   return (
     <>
       <PageHead page="financials"
-        purpose={<>{n}-year reported fundamentals for {short} ({first}–{last.slice(-2)}), before any forecast. Each chart links to its
-          statement line.</>}
+        purpose={<>{n} reported years for {short} ({first}–{last.slice(-2)}), before any forecast; each chart and ratio links to its statement line.</>}
         answer={story} />
 
       <section className="blk first" id="growth" aria-labelledby="growth-h">
@@ -209,7 +208,7 @@ export default function Fundamentals({ parsed, tracking, notes, hasAnnual }: { p
 
       <section className="blk" id="charts" aria-labelledby="charts-h">
         <h2 id="charts-h">{n}-year trends</h2>
-        <p className="why">Black: reported. Each chart links to its statement line.{fYears.length > 0 && <>
+        <p className="why">Black: reported.{fYears.length > 0 && <>
           {' '}<span className="fc-key" aria-hidden="true" /> Blue ticks on revenue, margin and PAT: the forecast for {fYears.join(', ')} made before
           reporting (<a href={href('tracking', 'by-input')}>variance</a>).</>}</p>
         <div className="fgrid">{shown.map(chart)}</div>
@@ -218,7 +217,7 @@ export default function Fundamentals({ parsed, tracking, notes, hasAnnual }: { p
 
       <section className="blk" id="ratios" aria-labelledby="ratios-h">
         <h2 id="ratios-h">Key ratios</h2>
-        <p className="why">Last column: median over these years. Each row links to its statement line.</p>
+        <p className="why">Last column: median over these years.</p>
         <div className="tw" tabIndex={0} role="region" aria-labelledby="ratios-h">
           <table className="rt">
             <thead><tr><td />{shownYears.map(y => <th scope="col" key={y}>{y}</th>)}<th scope="col" className="med">Median</th></tr></thead>
@@ -248,8 +247,8 @@ function OperatingNumbers({ notes, hasAnnual }: { notes: Record<string, unknown>
     <section className="blk" id="kpis" aria-labelledby="kpis-h">
       <h2 id="kpis-h">Operating KPIs</h2>
       {rows.length ? <>
-        <p className="why">Approved annual-report observations, newest year first, in their original units. YoY compares only adjacent annual
-          periods with the same metric label and unit. Duplicate observations stay separate. Not used in the model.</p>
+        <p className="why">Approved annual-report figures, newest first, in their own units; not used in the model. YoY compares only adjacent
+          years with the same label and unit; duplicates stay separate.</p>
         <div className="table-wrap src-wrap" tabIndex={0} role="region" aria-labelledby="kpis-h">
           <table className="src-table ar-table">
             <caption className="visually-hidden">Operating KPI history with year-on-year changes and source quotations</caption>
