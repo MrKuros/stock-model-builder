@@ -348,7 +348,7 @@ export default function CompanyImport({ onAdd, models, first, ipo, symbol }: { o
   const cards = first && !files.length
   const errorNote = error && <Notice kind="error" alert>{error}</Notice>
   return <div className="company-import">
-    {!first && <PageHead label="Library" title="Add company" purpose="Upload a company’s annual statements or a financials Excel export. We read the figures, you check them, and the company opens with every page built." />}
+    {!first && <PageHead label="Library" title="Add company" purpose="Upload a company’s annual statements or a financials Excel export: you check the figures we read, then it opens." />}
     <div className={cards ? 'first-cards' : 'import-start'}>
     <section id="upload" className="import-upload" aria-labelledby="import-h">
       <h2 id="import-h">Upload statements</h2>

@@ -70,23 +70,19 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
   const unmodelled = p.holdings.filter(r => !r.id && r.name)
   const fresh = p.holdings.filter(r => r.new_results?.length)
   const withFv = p.holdings.filter(r => r.fv != null && r.value != null).length
-  const answer = !p.holdings.length ? 'No holdings yet: add one under Add a holding, add a transaction, or paste your holdings or tradebook as CSV.'
+  const answer = !p.holdings.length ? null // the empty state below says it, with an example
     : t.value == null ? `${p.holdings.length} holding${p.holdings.length > 1 ? 's' : ''}, none with a CMP yet: ${import.meta.env.VITE_DEMO === '1' ? 'enter one on each company’s Valuation page' : 'refresh prices'}.`
-    : <>Market value <b className="num mkt">Rs {money(t.value)}</b> across {p.holdings.length} holding{p.holdings.length > 1 ? 's' : ''}{t.unpriced.length ? ` (${t.unpriced.length} without a CMP)` : ''}; unrealised P&L{' '}
-      <b className="num">{sgn(t.pnl, 'rs')}</b> ({sgn(t.pnl != null && t.invested ? t.pnl / t.invested : null, 'pct')}).
-      {t.upside != null && <> Base-case FV of the {withFv} modelled holding{withFv > 1 ? 's' : ''} ({pc(t.fv_cover)} of value) implies{' '}
-        <b className="num ours">{pc(Math.abs(t.upside))} {t.upside >= 0 ? 'upside' : 'downside'}</b> to CMP.</>}
-      {m.pe.value != null && <> Look-through P/E <b className="num">{fmt(m.pe.value, 'x')}</b>;</>} top-5 weight {pc(c.top5)}.</>
+    : <>Market value <b className="num mkt">Rs {money(t.value)}</b> across {p.holdings.length} holding{p.holdings.length > 1 ? 's' : ''}{t.unpriced.length ? ` (${t.unpriced.length} without a CMP)` : ''}
+      {t.upside != null ? <>; base-case FV of the {withFv} modelled implies <b className="num ours">{pc(Math.abs(t.upside))} {t.upside >= 0 ? 'upside' : 'downside'}</b> to CMP.</> : '.'}</>
   const next = unmodelled.length
     ? <a className="primary" href={`/add?symbol=${encodeURIComponent(unmodelled[0].symbol)}`}>Build model: {unmodelled[0].symbol}</a>
     : fresh.length ? <a className="primary" href={pathOf(slugOf(fresh[0].id!), 'tracking')}>New results: {name(fresh[0])}</a>
-    : p.holdings.length ? <a className="btn" href="/api/portfolio.xlsx" download>{DL}Excel</a> : null
+    : null
 
   return (
     <main id="main" className="page portfolio" tabIndex={-1}>
       <PageHead label="Library" title="Portfolio"
-        purpose={<>Your holdings at <T k="cmp" /> against each company’s base-case <T k="fv" />, with look-through multiples, sector exposure
-          and concentration; from your transactions, your returns (XIRR) against the Nifty 50, dividends and gains by tax year. {import.meta.env.VITE_DEMO === '1' ? 'Saved in this browser. Match holdings to the uploaded-company identifiers listed below.' : <>Stored on this computer in <code>models/portfolio.json</code>.</>} Analysis, not a recommendation.</>}
+        purpose={<>Your holdings at <T k="cmp" /> against each company’s base-case <T k="fv" />, with your returns, risk and gains by tax year.</>}
         answer={answer} next={next} />
       {import.meta.env.VITE_DEMO === '1' && <BrowserHoldingNames />}
       {p.damaged && <p className="notice-bar inline bad" role="alert"><code>portfolio.json</code> in the models folder is damaged, so no holdings
@@ -137,10 +133,11 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
               </tr></tfoot>
             </table>
           </TableWrap>
-          <p className="small-note">CMP: NSE last price kept by this app (Refresh prices); a typed price in a model stays. Mkt value and totals in Rs.
+          {t.unpriced.length > 0 && <p className="small">No CMP yet for {t.unpriced.join(', ')}: they carry no weight until a price is fetched (check the symbol if NSE has none).</p>}
+          <details className="fold"><summary>How these figures are worked out</summary>
+            <p className="small">CMP: NSE last price kept by this app (Refresh prices); a typed price in a model stays. Mkt value and totals in Rs.
             Base FV: the base case of each company’s saved model; total = Σ quantity × base FV over modelled holdings. P/E, EV/EBITDA
-            and P/B at CMP on the last reported year (consolidated; lenders standalone); portfolio figures are <T k="lookthrough">look-through</T>.
-            {t.unpriced.length > 0 && <> No CMP yet for {t.unpriced.join(', ')}: they carry no weight until a price is fetched (check the symbol if NSE has none).</>}</p>
+            and P/B at CMP on the last reported year (consolidated; lenders standalone); portfolio figures are <T k="lookthrough">look-through</T>.</p></details>
         </section>
 
         <div className="pf-two">
@@ -195,8 +192,9 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
       {p.holdings.length > 0 && <PortfolioRiskSection p={p} />}
       <FundReturnsSection />
       <footer className="foot">
-        <p>Rules only: {import.meta.env.VITE_DEMO === '1' ? 'CMPs come from your uploaded statements' : 'CMPs are the last NSE prices kept'}, fair values come from each saved model, and nothing here calls the AI or
-          changes a model. The Excel export holds these figures as values.</p>
+        <p>{import.meta.env.VITE_DEMO === '1' ? 'Saved in this browser. Match holdings to the uploaded-company identifiers listed above.' : <>Stored on this computer in <code>models/portfolio.json</code>.</>}{' '}
+          Rules only: {import.meta.env.VITE_DEMO === '1' ? 'CMPs come from your uploaded statements' : 'CMPs are the last NSE prices kept'}, fair values come from each saved model, and nothing here calls the AI or
+          changes a model. The Excel export holds these figures as values. Analysis, not a recommendation.</p>
       </footer>
     </main>
   )
@@ -297,7 +295,8 @@ function Paste({ onDone }: { onDone: (p: PortfolioView) => void }) {
   }
   return (
     <details className="fold pf-paste">
-      <summary>Paste or upload CSV or Excel <span className="small muted">holdings, or a broker’s tradebook</span></summary>
+      <summary>Paste or upload CSV or Excel</summary>
+      <p className="small muted">Your holdings, or a broker’s tradebook.</p>
       <p className="pf-file small"><label className="btn">Upload a CSV or Excel file<input type="file" accept=".csv,.txt,.xlsx,text/csv" className="sr"
         onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setErr(null); const t = await readSheet(f).catch(x => { setErr((x as Error).message); return null }); if (t?.trim()) setText(t); else if (t != null) setErr('That file is empty.') } }} /></label>
         <span className="muted">Read here, then check it and press Add.</span></p>
@@ -310,12 +309,13 @@ function Paste({ onDone }: { onDone: (p: PortfolioView) => void }) {
       </fieldset>
       <button type="button" className="btn" onClick={go} disabled={busy || !text.trim()}>{replace ? 'Replace everything' : 'Add these'}</button>
       {err && <p id="pf-csv-err" className="error" role="alert">{err}</p>}
+      <details className="pf-how small"><summary>Which files and columns work</summary>
       <p className="small-note">Holdings: symbol, quantity and average cost, comma or tab separated (a spreadsheet copy works); a broker’s holdings export pastes as it is, header included (Instrument, Qty., Avg. cost; other columns ignored); without a header, put numbers with commas in quotes.
         Tradebook: a CSV or Excel (.xlsx) file whose header names the date, the symbol or ISIN, buy or sell, the quantity and the price. Lines above the header, like your name and the period, are fine.
         It is read by those column names, so it isn’t tied to one broker. It is tested on the columns of Zerodha Console’s tradebook and Groww’s order history, and on the names Upstox, Dhan, Motilal Oswal and ICICI Direct use for trades.
         For Angel One, HDFC Securities, Kotak, 5paisa and others it works when the columns are named this way. Charges columns are added up; cancelled orders, totals, and futures and options are skipped.
         A company’s name (Groww) or a broker’s own code (ICICI Direct) is turned into its NSE symbol by its ISIN, using NSE’s list of about 750 companies; any other row is named for you to fix.
-        Your own list works too: <code>date,symbol,type,qty,price,charges,ratio</code> with type buy, sell, dividend, bonus or split (ratio like 1:1). Groww’s file opens with your PAN in capitals as the password: save it without one first.</p>
+        Your own list works too: <code>date,symbol,type,qty,price,charges,ratio</code> with type buy, sell, dividend, bonus or split (ratio like 1:1). Groww’s file opens with your PAN in capitals as the password: save it without one first.</p></details>
     </details>
   )
 }

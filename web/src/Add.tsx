@@ -171,12 +171,13 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
       </div>
       <p className="small muted" id={`${id}-hint`} aria-live="polite">
         {error ? <span className="bad">{error} </span> : searching ? 'Looking on NSE… ' : text.length >= 2 && none && !saved.length ? `NSE has no listed share called “${text}”. Check the spelling or try the symbol. ` : null}
-        Use <kbd>↑</kbd> <kbd>↓</kbd> to pick, <kbd>Enter</kbd> to build, <kbd>W</kbd> to watch. Banks and NBFCs build on the lender template; life and general insurers on the insurer template, from their results filed since FY2025.
+        Use <kbd>↑</kbd> <kbd>↓</kbd> to pick, <kbd>Enter</kbd> to build, <kbd>W</kbd> to watch.
       </p>
       {text.length >= 2 && asked === text && !hits.length && !saved.length && <Unlisted />}
       <dl className="add-what">
         <div><dt>Build model</dt><dd>Filings, CMP, documents, three-statement model, DCF and forensic checks. About a minute.</dd></div>
         <div><dt>Watch price</dt><dd>CMP only, on the watchlist. Build the model later in one click.</dd></div>
+        <div><dt>Banks and insurers</dt><dd>Banks and NBFCs use the lender template; life and general insurers the insurer template, from results filed since FY2025.</dd></div>
       </dl>
     </div>
   )
@@ -373,7 +374,7 @@ function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) 
 
   return (
     <>
-      {!first && <PageHead label="Library" title="Add company" purpose="Find a listed company by name or NSE symbol, or upload a financials Excel export. Building from NSE takes about a minute; you can keep working meanwhile." />}
+      {!first && <PageHead label="Library" title="Add company" purpose="Find a listed company by name or NSE symbol, or upload a financials Excel export." />}
       <div className={first ? 'first-cards three' : 'add-grid'}>
         <section className="pane" aria-labelledby="find-h">
           <h2 id="find-h">{first ? 'Build from an NSE symbol' : 'Find it on NSE'}</h2>
@@ -384,7 +385,7 @@ function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) 
         {!first && <UsPane models={models} build={build} />}
         <section className="pane" id="upload" aria-labelledby="up-h" tabIndex={-1}>
           <h2 id="up-h">Upload an Excel export</h2>
-          <p className="small">A 10-year financials Excel export, or your own model with the statements laid out by year (actual years are read; forecast columns marked E are left out). Useful for companies NSE filings don’t cover, or for years before FY2019.</p>
+          <p className="small">For companies NSE filings don’t cover, or years before FY2019: a 10-year financials export, or your own model with statements by year (forecast columns marked E are left out).</p>
           <label className={`drop${over ? ' is-over' : ''}`} aria-busy={!!busy}
             onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
             onDrop={e => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files[0]) }}>
@@ -394,8 +395,8 @@ function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) 
             {!busy && <span>or <u className="btn">Choose a file</u></span>}
           </label>
           {error && <p className="error" role="alert">{error}</p>}
-          {!first && <p className="small">New here? <button type="button" className="link" disabled={!!busy} onClick={openSample}>Open the sample company</button>: a made-up firm with ten clean years.</p>}
-          {!first && <p className="small">Not listed yet? Model an upcoming IPO from its offer document on <a href="/ipos">IPOs</a>.</p>}
+          {!first && <p className="small">New here? <button type="button" className="link" disabled={!!busy} onClick={openSample}>Open the sample company</button>, a made-up firm with ten clean years.
+            {' '}Not listed yet? Model an IPO from its offer document on <a href="/ipos">IPOs</a>.</p>}
         </section>
         {first && <section className="pane sample-card" aria-labelledby="sample-h">
           <h2 id="sample-h">Explore the sample company</h2>

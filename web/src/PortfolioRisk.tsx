@@ -30,8 +30,7 @@ export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
   }
   return <section className="blk" id="risk" aria-labelledby="pr-h">
     <h2 id="pr-h">Value at risk</h2>
-    <p className="why">One-day loss the portfolio exceeds on 5% (or 1%) of days, three ways: from its own history, from a normal distribution with
-      the holdings' volatilities and correlations, and from 10,000 simulated days. From the daily prices uploaded for each company.</p>
+    <p className="why">The one-day loss the portfolio exceeds on 5% (or 1%) of days, worked out three ways.</p>
     <p><button type="button" className="btn" disabled={busy || !held.length} onClick={run}>{busy ? 'Calculating…' : 'Calculate value at risk'}</button></p>
     {note && <p className="small" role="status">{note}</p>}
     {out?.error && <p className="error" role="alert">{out.error}</p>}
@@ -56,6 +55,9 @@ export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
       <h3 className="h3">Worst stretches in this history</h3>
       <ul>{out.stress.map(s => <li key={s.days}>Worst {s.days}-day fall: <b>{pc(s.return)}</b> ({rs(s.rs)}), {s.from} to {s.to}</li>)}</ul>
     </>}
+    <details className="fold"><summary>How value at risk is worked out</summary>
+      <p className="small">Three ways: from the portfolio’s own history, from a normal distribution with the holdings’ volatilities and correlations, and from
+        10,000 simulated days. From the daily prices uploaded for each company.</p></details>
   </section>
 }
 
@@ -86,8 +88,7 @@ export function FundReturnsSection() {
   const edit = (i: number, k: keyof Flow, v: string) => setSt(s => ({ ...s, flows: s.flows.map((f, j) => j === i ? { ...f, [k]: v } : f) }))
   return <section className="blk" id="fund" aria-labelledby="fund-h">
     <h2 id="fund-h">Fund returns</h2>
-    <p className="why">A private-equity or venture fund's (or any investment's) dated cash flows: capital calls negative, distributions positive, and the
-      value still held. Add the Nifty's level on each date to compare with the index (public market equivalent). Kept in this browser.</p>
+    <p className="why">Returns of a private-equity or venture fund (or any investment) from its dated cash flows and the value still held.</p>
     <TableWrap label="Fund cash flows and value still held">
       <table className="deal-table deal-edit fund-t">
         <thead><tr><th scope="col">Date</th><th scope="col">Amount (− call, + distribution)</th><th scope="col">Nifty that day (optional)</th><td /></tr></thead>
@@ -119,5 +120,8 @@ export function FundReturnsSection() {
       <tr><th scope="row">RVPI (still held / paid in)</th><td>{out.rvpi.toFixed(2)}x</td></tr>
       <tr><th scope="row">Public market equivalent (Kaplan–Schoar)</th><td>{out.pme == null ? 'add the Nifty level on every date' : `${out.pme.toFixed(2)}: ${out.pme >= 1 ? 'beat' : 'lagged'} the Nifty`}</td></tr>
     </tbody></table></TableWrap>}
+    <details className="fold"><summary>How to fill it in</summary>
+      <p className="small">Capital calls are negative, distributions positive; then the value still held on its date. Add the Nifty’s level on each date to compare
+        with the index (public market equivalent). Kept in this browser.</p></details>
   </section>
 }
