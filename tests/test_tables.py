@@ -125,6 +125,15 @@ class Tables(unittest.TestCase):
             r = self.client.get(f"/api/table/{self.bank_slug}/{name}.csv")
             self.assertEqual(r.status_code, 404, name)
             self.assertIn("has no", r.json()["detail"])
+        # a bank with quarters: its table holds the lender lines (NII, provisions, GNPA %), not revenue and EBITDA
+        withq = self.bank.model_copy(deep=True)
+        withq.company.name = "Quarterly Bank Ltd"
+        withq.company.quarters = server.Quarters(dates=[datetime(2025, 12, 31)], rows={
+            k: [0.02 if k == "gnpa_pct" else None if k == "advances" else 10.0] for k in lender.Q_KEYS})
+        slug = server.save_model(withq, self.root)[0].split("/")[0]
+        rows = rows_of(self.get(f"/api/table/{slug}/quarters.csv").text)[1:]
+        self.assertEqual([r[3] for r in rows], list(lender.Q_KEYS))
+        self.assertEqual({r[3]: r[-1] for r in rows}["gnpa_pct"], "0.02")
 
     def test_html_and_web_query(self):
         h = self.get(f"/api/table/{self.slug}/profit-and-loss.html").text

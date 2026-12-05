@@ -3,8 +3,12 @@ with_filing): the feed read like the other topic feeds, the strict check on the 
 read like an upload and its quarter or year added to the model, then the same /api/track/apply as Check for new
 results. Offline: the feed of 5 Dec 2026 and three of its files, trimmed to the lines the reader uses (Prostarm Info
 Systems, Ind AS, consolidated quarter; Hoac Foods, the older non-Ind AS format; Victory Electric Vehicles, a half year),
-and two lenders' FY2026 standalone filings from NSE's archive, trimmed the same way (HDFC Bank, Bajaj Finance).
+and two lenders' FY2026 standalone filings from NSE's archive, trimmed the same way (HDFC Bank, Bajaj Finance). A lender's
+quarters: NSE's integrated-format quarter filings, trimmed to the lines read plus two segment facts (HDFC Bank Jun, Sep
+and Dec 2025 standalone and Dec 2025 consolidated; ICICI Bank Sep and Dec 2025; Bajaj Finance Jun, Sep and Dec 2025;
+Kotak Mahindra Bank Jun 2026), each holding the quarter and the year to date.
 Run: uv run python -m tests.test_results_feed"""
+import re
 import tempfile
 import unittest
 import urllib.request
@@ -14,7 +18,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend import feeds, model, server, sources
+from backend import feeds, lender, model, server, sources
 from tests.test_model import BANK_DATES, bank_company, bank_rows, bank_xml, filing_facts, filing_xml, _year_start
 
 F = Path(__file__).parent / "fixtures"
@@ -184,6 +188,97 @@ class Reading(unittest.TestCase):
         self.assertIsNone(new["quarters"])
 
 
+def lender_filing(name):
+    """A trimmed real lender filing in fixtures/results_feed, read like an upload."""
+    return model.parse_xbrl((F / "results_feed" / f"{name}.xml").read_bytes())
+
+
+def lender_model():
+    """The synthetic bank (lender, standalone) with FY2025 its last year and no quarters, as JSON."""
+    full = server.Company.model_validate({**bank_company(), "source": {"basis": "standalone"}}).model_dump(mode="json")
+    return {**full, "dates": full["dates"][:-1], "hist": full["hist"][:-1],
+            "market": {**full["market"], "price_hist": [None] * 4, "shares_hist": [None] * 4}}
+
+
+class LenderQuarters(unittest.TestCase):
+    """A bank's or NBFC's quarter read from its own results filing: the quarter's context (not the year to date), the
+    lender lines (NII, provisions, not revenue), asset quality and capital at the quarter end where filed."""
+    WANT = {  # filing: (period start, end, lender lines as read). Q1 and Q3 file no balance sheet; Q2 does
+        "HDFCBANK_Dec2025_standalone": ("2025-10-01", "2025-12-31", {
+            "int_earned": 76751.16, "nii": 32615.0, "provisions": 2837.86, "ppop": 27097.8, "pat": 18653.75,
+            "gnpa_pct": 0.0124, "nnpa_pct": 0.0042, "cet1": 0.1987, "advances": None}),
+        "HDFCBANK_Sep2025_standalone": ("2025-07-01", "2025-09-30", {
+            "pat": 18641.28, "advances": 2746359.78, "deposits": 2801788.77, "total_assets": 4003008.37}),
+        "ICICIBANK_Sep2025_standalone": ("2025-07-01", "2025-09-30", {
+            "nii": 21529.46, "provisions": 914.11, "pat": 12358.89, "advances": 1408456.43, "total_assets": 2136270.54,
+            "gnpa_pct": 0.0158, "cet1": 0.1511}),
+        "ICICIBANK_Dec2025_standalone": ("2025-10-01", "2025-12-31", {"pat": 11317.86, "gnpa_pct": 0.0153}),
+        # an NBFC: finance costs as interest expended, fee income inside revenue, no asset quality or capital filed
+        "BAJFINANCE_Dec2025_standalone": ("2025-10-01", "2025-12-31", {
+            "int_earned": 15694.74, "int_expended": 5464.19, "nii": 10230.55, "other_income": 3539.93, "provisions": 3568.92,
+            "pat": 4580.52, "gnpa_pct": None, "cet1": None}),
+        "KOTAKBANK_Jun2026_standalone": ("2026-04-01", "2026-06-30", {"nii": 7928.43, "pat": 4122.96, "gnpa_pct": 0.0118}),
+    }
+
+    def test_each_quarter_on_its_own_context(self):
+        for name, (start, end, want) in self.WANT.items():
+            with self.subTest(name):
+                f = lender_filing(name)
+                self.assertEqual((f["kind"], f["period_start"], f["period_end"], f["consolidated"]), ("quarter", start, end, False))
+                r = lender.quarter_row(f["facts"])
+                for k, v in want.items():
+                    if v is None:
+                        self.assertIsNone(r[k], k)
+                    else:
+                        self.assertAlmostEqual(r[k], v, 2, k)
+                self.assertAlmostEqual(r["pbt"] - r["tax"], r["pat"], 2, "PBT less tax is the quarter's profit")
+                self.assertAlmostEqual(r["nii"] + r["other_income"] - r["opex"] - r["provisions"], r["pbt"], 6)
+
+    def test_segment_notes_and_units(self):
+        """A bank's segment note (a breakdown context) is never read as a line, and a filing in Rs lakh reads the same
+        crore as one in rupees."""
+        data = (F / "results_feed" / "HDFCBANK_Dec2025_standalone.xml").read_bytes()
+        self.assertIn(b"SegmentRevenue", data)
+        f = model.parse_xbrl(data)
+        self.assertFalse([u for u in f["unmapped"] if u["tag"].startswith("Segment")])
+        lakh = re.sub(rb'(unitRef="INR"[^>]*>)(-?[\d.]+)<', lambda m: m[1] + repr(float(m[2]) / 1e5).encode() + b"<", data)
+        lakh = lakh.replace(b"<xbrli:measure>iso4217:INR</xbrli:measure>", b"<xbrli:measure>iso4217:INRLakh</xbrli:measure>", 1)
+        self.assertNotEqual(lakh, data)
+        for k, v in model.parse_xbrl(lakh)["facts"].items():
+            self.assertAlmostEqual(v, f["facts"][k], 4, k)
+
+    def test_fourth_quarter_from_the_year(self):
+        """Q4 = the year less its first three quarters (as for any company); balances and ratios are the year end's.
+        Each matches the quarter column of the same Q4 filing (HDFC Bank, Bajaj Finance FY2026)."""
+        for bank, q4 in (("HDFCBANK", {"int_earned": 76610.02, "provisions": 2609.57, "pat": 19221.05, "gnpa_pct": 0.0115,
+                                       "cet1": 0.1971, "advances": 2937166.26}),
+                         ("BAJFINANCE", {"int_earned": 16203.13, "pat": 4839.50, "advances": 367225.96, "gnpa_pct": None})):
+            with self.subTest(bank):
+                fs = [lender_filing(f"{bank}_{n}_standalone") for n in ("Jun2025", "Sep2025", "Dec2025", "FY2026")]
+                q = lender.filing_quarters(fs)
+                self.assertEqual([d.date().isoformat() for d in q["dates"]], ["2025-06-30", "2025-09-30", "2025-12-31", "2026-03-31"])
+                for k, v in q4.items():
+                    if v is None:
+                        self.assertIsNone(q["rows"][k][-1], k)
+                    else:
+                        self.assertAlmostEqual(q["rows"][k][-1], v, 2, k)
+                self.assertEqual(lender.filing_quarters(fs[1:])["dates"][-1].month, 12, "Q1 missing: no Q4 from the year")
+                self.assertEqual(len(lender.filing_quarters([fs[0], fs[2], fs[3]])["dates"]), 1, "a gap ends the run")
+
+    def test_annualised_ratios(self):
+        """NIM and credit cost: the quarter x 4 over the average of the last two balance sheets (the year end, the half
+        year); none without two."""
+        co = server.Company.model_validate(lender_model()).model_dump()
+        co["quarters"] = lender.filing_quarters([lender_filing("ICICIBANK_Sep2025_standalone"), lender_filing("ICICIBANK_Dec2025_standalone")])
+        r, rows, last = lender.quarter_ratios(co), co["quarters"]["rows"], co["hist"][-1]
+        avg = (last["total_assets"] + rows["total_assets"][0]) / 2
+        self.assertAlmostEqual(r["nim"][1], 4 * rows["nii"][1] / avg, 12)
+        self.assertAlmostEqual(r["credit_cost"][1], 4 * rows["provisions"][1] / ((last["advances"] + rows["advances"][0]) / 2), 12)
+        self.assertAlmostEqual(r["cost_income"][0], rows["opex"][0] / rows["total_income"][0], 12)
+        self.assertIsNone(lender.quarter_ratios({**co, "dates": [], "hist": [], "quarters": {**co["quarters"]}})["nim"][0],
+                          "one balance sheet is no average")
+
+
 class Endpoint(unittest.TestCase):
     def setUp(self):
         local_mode(self)
@@ -264,6 +359,58 @@ class Endpoint(unittest.TestCase):
                 cons = {**old, "source": {"basis": "consolidated"}}
                 why = self.post(server.app, arch, "/api/results/filing", {"url": url, "company": cons}).json()["why"]
                 self.assertIn("standalone filing", why)
+
+    def test_a_lenders_quarters(self):
+        """Two banks and an NBFC, quarter by quarter through the one-click update, then /api/track/apply as Check for
+        new results does: each quarter joins the lender's quarters on the lender lines; a quarter already there, a gap,
+        the consolidated filing and a non-lender's filing add nothing and say why; the year adds the fourth quarter."""
+        start = lender_model()
+
+        def update(name, co):
+            url = XBRL + f"{name}.xml"
+            arch = Archive({url: (F / "results_feed" / f"{name}.xml").read_bytes()})
+            r = self.post(server.app, arch, "/api/results/filing", {"url": url, "company": co})
+            self.assertEqual(r.status_code, 200, r.text)
+            return r.json()
+
+        for bank, names in (("HDFCBANK", ("Jun2025", "Sep2025", "Dec2025")), ("ICICIBANK", ("Sep2025", "Dec2025")),
+                            ("BAJFINANCE", ("Jun2025", "Sep2025", "Dec2025"))):
+            with self.subTest(bank):
+                co, before = start, None
+                for n in names:
+                    got = update(f"{bank}_{n}_standalone", co)
+                    self.assertIsNone(got["why"], n)
+                    before, co = co, got["company"]
+                q = co["quarters"]
+                self.assertEqual(len(q["dates"]), len(names))
+                self.assertEqual(set(q["rows"]), set(lender.Q_KEYS), "the lender's own lines")
+                self.assertEqual(co["hist"], start["hist"], "a quarter never changes the years")
+                why = update(f"{bank}_Dec2025_standalone", co)["why"]
+                self.assertIn("already has the quarter to Dec 2025", why)
+                doc = server.ModelDoc.model_validate({"company": before, "n": 5, "active": "base", "version": 6,
+                                                      "scenarios": {s: {} for s in model.SCENARIOS}}).model_dump(mode="json")
+                d = TestClient(server.app).post("/api/track/apply", json={"doc": doc, "company": co}).json()
+                self.assertEqual((d["quarter"], d["years"]), ("2025-12-31", []))
+                self.assertEqual(d["doc"]["company"]["quarters"]["rows"]["pat"], q["rows"]["pat"])
+                self.assertEqual(d["doc"]["company"]["source"]["quarter_added"]["end"], "2025-12-31")
+                if bank != "ICICIBANK":  # the year: its row and the fourth quarter
+                    y = update(f"{bank}_FY2026_standalone", co)
+                    self.assertIsNone(y["why"])
+                    self.assertEqual((y["company"]["dates"][-1][:10], y["company"]["quarters"]["dates"][-1][:10]), ("2026-03-31", "2026-03-31"))
+                    self.assertAlmostEqual(y["company"]["quarters"]["rows"]["pat"][-1],
+                                           y["company"]["hist"][-1]["pat"] - sum(q["rows"]["pat"]), 4)
+                    p = TestClient(server.app).post("/api/company", json={"company": y["company"]})
+                    self.assertEqual(p.status_code, 200, p.text)
+                    pq = p.json()  # the dashboard shows the quarters, with the annualised NIM where two balance sheets are known
+                    self.assertEqual(pq["company"]["quarters"], y["company"]["quarters"])
+                    self.assertTrue(all(x is not None for x in pq["q_ratios"]["nim"][1:]), pq["q_ratios"])
+        hdfc = update("HDFCBANK_Jun2025_standalone", start)["company"]
+        self.assertIn("would leave a gap", update("HDFCBANK_Dec2025_standalone", hdfc)["why"])
+        why = update("HDFCBANK_Dec2025_consolidated", hdfc)["why"]
+        self.assertIn("consolidated filing and the model uses standalone", why)
+        a = Archive()
+        r = self.post(server.app, a, "/api/results/filing", {"url": PROSTARM, "company": {**start, "source": None}}).json()
+        self.assertIn("no interest earned", r["why"])
 
     def test_unreadable_or_missing_file(self):
         bad = XBRL + "INTEGRATED_FILING_INDAS_1_01012026000000_WEB.xml"

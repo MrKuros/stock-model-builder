@@ -58,7 +58,10 @@ def statement(co, inputs, proj, name, case="base"):
         q = co.get("quarters")
         if not q or not q.get("dates"):
             return None
-        rows = q["rows"]
+        rows, periods = q["rows"], [(f"{d:%b %Y}", d.date().isoformat(), "reported") for d in q["dates"]]
+        if is_lender:
+            return {"title": title, "periods": periods,
+                    "lines": [(label, key, kind, rows.get(key) or [None] * len(periods)) for label, key, kind in lender.Q_LAYOUT]}
         opm = [(o / s if o is not None and s else None) for o, s in zip(rows["op_profit"], rows["sales"])]
         return {"title": title, "periods": [(f"{d:%b %Y}", d.date().isoformat(), "reported") for d in q["dates"]],
                 "lines": [(label, key, "pct" if key == "opm" else "num", opm if key == "opm" else rows[key])

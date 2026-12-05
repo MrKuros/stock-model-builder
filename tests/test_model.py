@@ -4080,8 +4080,9 @@ def bank_rows(years=5):
     return rows
 
 
-def bank_xml(r, end, standalone=True):
-    """A bank's annual results XBRL (the exchanges' banking format) holding lender row r; ratios as fractions."""
+def bank_xml(r, end, standalone=True, start=None):
+    """A bank's results XBRL (the exchanges' banking format) holding lender row r; ratios as fractions. A year to `end`,
+    or from `start` (a quarter)."""
     ctx = lambda i, p: (f'<xbrli:context id="{i}"><xbrli:entity><xbrli:identifier scheme="x">TESTBANK</xbrli:identifier>'  # noqa: E731
                         f'</xbrli:entity><xbrli:period>{p}</xbrli:period></xbrli:context>')
     body = "".join(
@@ -4090,7 +4091,7 @@ def bank_xml(r, end, standalone=True):
         for k, t in BANK_TAGS.items() if r.get(k) is not None)
     return ('<?xml version="1.0" encoding="UTF-8"?><xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" '
             'xmlns:f="http://www.bseindia.com/xbrl/fin/2020-03-31/in-bse-fin">'
-            + ctx("D", f"<xbrli:startDate>{_year_start(end):%Y-%m-%d}</xbrli:startDate><xbrli:endDate>{end:%Y-%m-%d}</xbrli:endDate>")
+            + ctx("D", f"<xbrli:startDate>{start or _year_start(end):%Y-%m-%d}</xbrli:startDate><xbrli:endDate>{end:%Y-%m-%d}</xbrli:endDate>")
             + ctx("I", f"<xbrli:instant>{end:%Y-%m-%d}</xbrli:instant>")
             + '<xbrli:unit id="INR"><xbrli:measure>iso4217:INR</xbrli:measure></xbrli:unit>'
             '<xbrli:unit id="pure"><xbrli:measure>xbrli:pure</xbrli:measure></xbrli:unit>'
@@ -4099,6 +4100,14 @@ def bank_xml(r, end, standalone=True):
 
 
 BANK_DATES = [datetime(2022 + i, 3, 31) for i in range(5)]
+BANK_QUARTERS = [datetime(2025, 6, 30), datetime(2025, 9, 30), datetime(2025, 12, 31)]  # Q1-Q3 of the last year
+
+
+def bank_quarter(r):
+    """A quarter of lender year r as a bank's Q1 or Q3 results filing has it: a quarter of each flow, the ratios at the
+    quarter end, no balance sheet."""
+    return {**{k: r[k] / 4 for k in ("int_earned", "int_expended", "other_income", "opex", "provisions", "pbt", "tax", "pat")},
+            **{k: r[k] for k in ("gnpa", "nnpa", "gnpa_pct", "nnpa_pct", "cet1")}}
 
 
 def bank_company():
@@ -4287,8 +4296,8 @@ def lender_check(tmp, excel):
 
 
 def lender_api_check(server):
-    """6.1 through the API: a bank by ticker (recorded NSE answers: standalone filings picked, no quarters asked for,
-    an insurer stops at the quote), its payload and projection, Excel, the library row (implied RoE), peers, and the AI
+    """6.1 through the API: a bank by ticker (recorded NSE answers: standalone filings picked, its standalone quarters
+    read, the fourth worked out from the year, an insurer stops at the quote), its payload and projection, Excel, the library row (implied RoE), peers, and the AI
     AI-free history defaults for drafting. Projecting never calls the LLM."""
     from backend import ai  # noqa: PLC0415
     from backend import sources  # noqa: PLC0415
@@ -4305,7 +4314,13 @@ def lender_api_check(server):
     net = {quote + "EQ&symbol=TBANK": q("Test Bank Limited", "Private Sector Bank"),
            quote + "EQ&symbol=TLIFE": q("Test Life Insurance Limited", "Life Insurance"),
            api + "corporates-financial-results?index=equities&symbol=TBANK&period=Annual": listing,
-           api + "corporates-financial-results?index=equities&symbol=TBANK&period=Quarterly": [],
+           api + "corporates-financial-results?index=equities&symbol=TBANK&period=Quarterly": [
+               {"toDate": f"{d:%d-%b-%Y}", "period": "Quarterly", "consolidated": c, "xbrl": f"{arch}b/q{d:%Y%m}{c[0]}.xml"}
+               for d in BANK_QUARTERS for c in ("Consolidated", "Standalone")],
+           # Q1-Q3 of FY2026, each a quarter of the year's flows (no balance sheet, as a bank's Q1 and Q3 filings)
+           **{f"{arch}b/q{d:%Y%m}{c[0]}.xml": bank_xml({**bank_quarter(rows[-1]), "pat": rows[-1]["pat"] / 4 * k}, d, c == "Standalone",
+                                                        datetime(d.year, d.month - 2, 1))
+              for d in BANK_QUARTERS for c, k in (("Consolidated", 2), ("Standalone", 1))},
            api + "integrated-filing-results?index=equities&symbol=TBANK": {"data": []},
            **{f"{arch}b/{d.year}S.xml": bank_xml(r, d) for r, d in zip(rows[2:], BANK_DATES[2:])},
            **{f"{arch}b/{d.year}C.xml": bank_xml({**r, "pat": r["pat"] * 2}, d, False) for r, d in zip(rows[2:], BANK_DATES[2:])}}
@@ -4325,7 +4340,19 @@ def lender_api_check(server):
         co = p["company"]
         assert p["kind"] == "lender" and co["kind"] == "lender" and co["source"]["basis"] == "standalone", co["source"]
         assert all(abs(x["pat"] - r["pat"]) < 1e-4 for x, r in zip(co["hist"], rows[2:])), "standalone, not consolidated"
-        assert [u[-9:] for u in calls if u.endswith(".xml")] == ["2026S.xml", "2025S.xml", "2024S.xml"], calls
+        assert [u.rsplit("/", 1)[1] for u in calls if u.endswith(".xml")] == [
+            "2026S.xml", "2025S.xml", "2024S.xml", "q202512S.xml", "q202509S.xml", "q202506S.xml"], calls
+        # quarters: the three filed and the fourth = the year less them; its balances and ratios the year end's
+        q, last = co["quarters"], co["hist"][-1]
+        assert [d[:10] for d in q["dates"]] == ["2025-06-30", "2025-09-30", "2025-12-31", "2026-03-31"], q["dates"]
+        assert all(abs(x - rows[-1]["pat"] / 4) < 1e-4 for x in q["rows"]["pat"]), "standalone quarters; Q4 = year - 3"
+        assert abs(q["rows"]["nii"][-1] - last["nii"] / 4) < 1e-4 and abs(q["rows"]["ppop"][-1] - last["ppop"] / 4) < 1e-4
+        assert q["rows"]["advances"] == [None, None, None, last["advances"]] and q["rows"]["gnpa_pct"] == [0.03] * 4
+        assert abs(q["rows"]["pcr"][-1] - last["pcr"]) < 1e-9, q["rows"]["pcr"]
+        # annualised Q4 NIM and credit cost on the FY2025 and FY2026 balance sheets = the year's own ratios
+        yr = lender.ratios(lender.derive(co["hist"]))[-1]
+        assert abs(p["q_ratios"]["nim"][-1] - yr["nim"]) < 1e-6 and abs(p["q_ratios"]["credit_cost"][-1] - yr["credit_cost"]) < 1e-6
+        assert p["q_ratios"]["nim"][0] is not None and abs(p["q_ratios"]["cost_income"][-1] - yr["cost_income"]) < 1e-6
         assert p["defaults"]["cet1_min"] == 0.12 and [d[0] for d in p["drivers"]] == lender.KEYS
         sc = {s: {k: {"start": x, "end": None} for k, x in p["defaults"].items()} for s in model.SCENARIOS}
         doc = {"version": 6, "company": co, "scenarios": sc, "n": 5, "active": "base"}

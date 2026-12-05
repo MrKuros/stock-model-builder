@@ -84,13 +84,9 @@ def filing_row(x):
     and impairment, and their fee income sits in revenue from operations. Exceptional items go into other income
     (as model.filing_row does), so PBT = NII + other income - opex - provisions always ties: opex is the remainder."""
     g = lambda k: x.get(k) or 0.0  # noqa: E731
-    if x.get("int_earned") is None or x.get("pbt") is None or x.get("pat") is None or not x.get("share_cap") \
-            or not x.get("advances"):
+    if (pl := _pl(x)) is None or not x.get("share_cap") or not x.get("advances"):
         return None
     bank = "int_expended" in x
-    int_exp = g("int_expended") if bank else g("interest")
-    oi = g("other_income") + g("exceptional") + (0.0 if bank else g("revenue") - x["int_earned"])
-    prov = g("provisions")
     # ICICI's 'Capital' also holds ESOP outstanding (FY2025: 3,494 cr against 1,425 cr paid up): equity, not paid-up
     # capital, so the excess goes to reserves and net worth is unchanged
     cap0, pu = x["share_cap"], x.get("paid_up_capital")
@@ -102,11 +98,7 @@ def filing_row(x):
     cash, inv, adv = g("cash") + g("bank_balances"), g("investments_lender"), x["advances"]
     total = x.get("total_assets") or x.get("equity_and_liabilities") or (
         cash + inv + adv + fixed + g("other_assets_lender"))
-    nii = x["int_earned"] - int_exp
-    tax = x["tax"] if "tax" in x else g("current_tax") + g("deferred_tax")
-    r = {"int_earned": x["int_earned"], "int_expended": int_exp, "other_income": oi, "provisions": prov,
-         "opex": nii + oi - prov - x["pbt"], "pbt": x["pbt"], "tax": tax, "pat": x["pat"],
-         "dividend": abs(g("dividends_paid")), "share_cap": cap, "reserves": reserves,
+    r = {**pl, "dividend": abs(g("dividends_paid")), "share_cap": cap, "reserves": reserves,
          "deposits": g("deposits"), "borrowings": g("borrowings_lender") + g("debt_securities") + g("subordinated"),
          "cash": cash, "investments": inv, "advances": adv, "fixed_assets": fixed, "total_assets": total}
     r["other_assets"] = total - cash - inv - adv - fixed
@@ -118,6 +110,93 @@ def filing_row(x):
     for k in ("gnpa", "nnpa", "gnpa_pct", "nnpa_pct", "cet1", "at1"):
         r[k] = x.get(k) or None
     return r
+
+
+def _pl(x):
+    """A results filing's profit lines -> the lender P&L (filing_row's rules), or None without interest earned, PBT
+    or net profit (a non-lender's filing, or a lender's with no P&L)."""
+    if x.get("int_earned") is None or x.get("pbt") is None or x.get("pat") is None:
+        return None
+    g = lambda k: x.get(k) or 0.0  # noqa: E731
+    bank = "int_expended" in x
+    int_exp = g("int_expended") if bank else g("interest")
+    oi = g("other_income") + g("exceptional") + (0.0 if bank else g("revenue") - x["int_earned"])
+    prov, nii = g("provisions"), x["int_earned"] - int_exp
+    return {"int_earned": x["int_earned"], "int_expended": int_exp, "other_income": oi, "provisions": prov,
+            "opex": nii + oi - prov - x["pbt"], "pbt": x["pbt"],
+            "tax": x["tax"] if "tax" in x else g("current_tax") + g("deferred_tax"), "pat": x["pat"]}
+
+
+# ---------- a lender's quarters ----------
+
+Q_LAYOUT = [  # (label, key, kind): company["quarters"]["rows"] for a lender, in Statements' quarterly table's order
+    ("Interest earned", "int_earned", "num"), ("Interest expended", "int_expended", "num"),
+    ("Net interest income (NII)", "nii", "num"), ("Fee & other income", "other_income", "num"),
+    ("Net total income", "total_income", "num"), ("Operating expenses", "opex", "num"),
+    ("Pre-provision operating profit (PPOP)", "ppop", "num"), ("Provisions & contingencies", "provisions", "num"),
+    ("Profit before tax", "pbt", "num"), ("Tax", "tax", "num"), ("Net profit (PAT)", "pat", "num"),
+    ("Advances (loans)", "advances", "num"), ("Deposits", "deposits", "num"), ("Total assets", "total_assets", "num"),
+    ("GNPA %", "gnpa_pct", "pct"), ("NNPA %", "nnpa_pct", "pct"), ("Provision coverage (PCR)", "pcr", "pct"),
+    ("CET1 / CRAR (as filed)", "cet1", "pct"),
+]
+Q_KEYS = tuple(k for _, k, _ in Q_LAYOUT)
+# read at the quarter end, never summed or differenced: a fourth quarter takes them from the year's filing as they are
+Q_STOCKS = ("advances", "deposits", "total_assets", "gnpa_pct", "nnpa_pct", "pcr", "cet1")
+
+
+def quarter_row(x):
+    """A quarter's lender lines from a results filing's facts (the quarter's own context, as model.parse_xbrl picks
+    it, never the year to date), or None without a lender P&L. Balance-sheet lines come only in the half-year and
+    year filings; asset quality and the capital ratio only from banks (an NBFC's XBRL has neither); a 0 is not
+    filed (a consolidated bank files them so)."""
+    pl = _pl(x)
+    if pl is None:
+        return None
+    r = {**pl, "nii": pl["int_earned"] - pl["int_expended"]}
+    r["total_income"] = r["nii"] + pl["other_income"]
+    r["ppop"] = r["total_income"] - pl["opex"]
+    r.update({k: x.get(k) or None for k in ("advances", "deposits", "gnpa_pct", "nnpa_pct", "cet1")})
+    r["total_assets"] = x.get("total_assets") or x.get("equity_and_liabilities") or None
+    r["pcr"] = 1 - x["nnpa"] / x["gnpa"] if x.get("gnpa") and x.get("nnpa") is not None else None
+    return r
+
+
+def filing_quarters(filings, keep=12, have=None):
+    """company["quarters"] for a lender (model.filing_quarters with quarter_row): a fourth quarter's P&L is the year
+    less its first three quarters, its balances and ratios the year end's as filed."""
+    return model.filing_quarters(filings, keep, have, row=quarter_row, keys=Q_KEYS, stocks=Q_STOCKS)
+
+
+def _balances(co, key):
+    """[(date, value)] of a balance at each year end (history) and each quarter end that filed one, oldest first."""
+    q = co.get("quarters") or {}
+    pts = {d: h.get(key) for d, h in zip(co["dates"], co["hist"])}
+    pts.update({d: v for d, v in zip(q.get("dates") or [], (q.get("rows") or {}).get(key) or []) if v})
+    return sorted((d, v) for d, v in pts.items() if v)
+
+
+def quarter_ratios(co):
+    """Per quarter, annualised: NIM = NII x 4 / average total assets, credit cost = provisions x 4 / average advances,
+    each average of the latest balance sheet on or before the quarter end and the one before it (lenders file one each
+    half year and year end). Cost-to-income = opex / net total income. None where a line or a balance is missing.
+    -> {nim, credit_cost, cost_income: [one per quarter]}, or None without quarters."""
+    # ponytail: half-yearly balance sheets, so a Q1 or Q3 average can be six to nine months old; the bank's own
+    # NIM (daily averages, interest-earning assets) is in its press release
+    q = co.get("quarters")
+    if not q or not q.get("dates"):
+        return None
+    rows = q["rows"]
+    bal = {k: _balances(co, k) for k in ("total_assets", "advances")}
+
+    def ann(key, b):
+        out = []
+        for d, v in zip(q["dates"], rows.get(key) or []):
+            pts = [x for e, x in bal[b] if e <= d][-2:]
+            out.append(_div(4 * v, sum(pts) / 2) if v is not None and len(pts) == 2 else None)
+        return out
+    return {"nim": ann("nii", "total_assets"), "credit_cost": ann("provisions", "advances"),
+            "cost_income": [_div(o, t) if None not in (o, t) else None
+                            for o, t in zip(rows.get("opex") or [], rows.get("total_income") or [])]}
 
 
 def export_row(h):
@@ -167,9 +246,10 @@ def from_export(co):
     return {**co, "kind": "lender", "hist": derive([export_row(h) for h in co["hist"]]), "quarters": None}
 
 
-def from_filings(name, annual, market=None, least=2):
+def from_filings(name, annual, market=None, least=2, quarters=()):
     """A lender company from annual results filings (one basis): one year per filing with a balance sheet, oldest
-    first -> (company, skipped [{year, why}]). ValueError with fewer than `least` years."""
+    first, and its quarters from the quarter filings (filing_quarters) -> (company, skipped [{year, why}]).
+    ValueError with fewer than `least` years."""
     years, skipped = {}, []
     for f in annual:
         end = model._iso(f.get("period_end") or "")
@@ -186,7 +266,8 @@ def from_filings(name, annual, market=None, least=2):
                           "Only one year of annual results with a balance sheet was filed in XBRL")
                          + "; the model needs at least two years.")
     m = market or {}
-    return ({"name": name, "kind": "lender", "dates": dates, "hist": derive([years[d] for d in dates]), "quarters": None,
+    return ({"name": name, "kind": "lender", "dates": dates, "hist": derive([years[d] for d in dates]),
+             "quarters": filing_quarters([*quarters, *annual]),
              "market": {"price": m.get("price"), "shares": m.get("shares"), "face_value": m.get("face_value"),
                         "price_hist": [None] * len(dates), "shares_hist": [None] * len(dates)}}, skipped)
 
@@ -204,7 +285,8 @@ def merge(filed, other):
                 if abs(f[k] - h[k]) > model.MERGE_TOL * max(abs(f[k]), 1.0):
                     mism.append({"year": fy(d), "line": line, "filing": f[k], "export": h[k]})
     co = {**filed, "dates": [d for d, _ in add] + filed["dates"],
-          "hist": derive(fee_split(filed, other, [h for _, h in add])) + filed["hist"]}
+          "hist": derive(fee_split(filed, other, [h for _, h in add])) + filed["hist"],
+          "quarters": filed.get("quarters") or other.get("quarters")}  # a refresh with no quarter filings keeps the model's
     m = co.get("market") or {}
     co["market"] = {**m, "price_hist": [None] * len(co["dates"]), "shares_hist": [None] * len(co["dates"])}
     return co, [fy(d) for d, _ in add], mism

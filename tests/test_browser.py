@@ -27,7 +27,7 @@ import urllib.request
 
 import openpyxl
 
-from tests.test_model import bank_company, fake_export
+from tests.test_model import bank_company, bank_quarter, fake_export
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,7 +113,8 @@ class Browser:
 
 
 def seed_lender(root):
-    """Save a pre-results forecast and advance it by one filed year, through the production path."""
+    """Save a pre-results forecast and advance it by one filed year, through the production path, then two quarters
+    after that year (each a quarter of its flows, as a bank's Q1 and Q2 filings read)."""
     from backend import lender
     from backend import model
     from backend import server
@@ -142,6 +143,10 @@ def seed_lender(root):
     model_id, _ = server.save_model(doc, root)
     refreshed, years, _ = server.with_results(doc, cut(4))
     assert refreshed is not None and years and len(refreshed.track) == 1
+    from datetime import datetime  # noqa: PLC0415
+    r = lender.quarter_row(bank_quarter(refreshed.company.hist[-1]))
+    refreshed.company.quarters = server.Quarters(dates=[datetime(2025, 6, 30), datetime(2025, 9, 30)],
+                                                 rows={k: [r[k], r[k]] for k in lender.Q_KEYS})
     server.save_model(refreshed, root)
     return model_id.split("/")[0]
 
@@ -169,6 +174,10 @@ def check_lender(browser, url, slug, models):
     text = browser.script("return document.body.innerText")
     assert "Market-implied RoE" in text and "Reverse-DCF implied revenue growth" not in text, text
     assert "not scored" not in text.lower() and "isn't scored" not in text.lower(), text
+    # the latest quarter on the lender lines, each term said in plain words under the table
+    q = browser.script("return [...document.querySelectorAll('#variance tbody tr')].map(r => r.children[0].innerText)")
+    assert {"NII", "PPOP", "NIM", "Credit cost", "GNPA %"} <= set(q) and "Revenue" not in q, q
+    assert "NII (net interest income): interest earned" in text and "Latest quarter: Q2" in text, text
     # Assert rendered forecast/actual/variance cells, rather than matching glossary words elsewhere.
     rows = browser.script("return [...document.querySelectorAll('section[aria-labelledby=\"trk-h\"] tbody tr')]"
                           ".map(r => [...r.children].map(c => c.innerText))")

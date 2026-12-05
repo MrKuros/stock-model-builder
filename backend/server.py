@@ -713,15 +713,17 @@ def upgraded(co, filings=(), notes=None):
 
 def _lender_payload(co, excluded=(), notes=None):
     """_company_payload for a bank or NBFC (lender.py): the same keys, lender content."""
-    labels, h = model.labels(co["dates"]), co["hist"]
+    labels, h, q = model.labels(co["dates"]), co["hist"], co.get("quarters")
     radar = lender.forensic(h, labels, notes)
     checks = lender.data_checks(co)
     return {
         "kind": "lender",
         "company": {"name": co["name"], "kind": "lender", "dates": [d.isoformat() for d in co["dates"]], "hist": h,
-                    "market": co.get("market") or Market().model_dump(), "quarters": None, "source": co.get("source"),
-                    "pl_only": None},
-        "ttm": None, "ttm_prev": None, "years": labels, "hist": h, "sources": None,
+                    "market": co.get("market") or Market().model_dump(),
+                    "quarters": q and {"dates": [d.isoformat() for d in q["dates"]], "rows": q["rows"]},
+                    "source": co.get("source"), "pl_only": None},
+        # ponytail: no TTM for a lender (its ratios don't sum); the quarters' annualised NIM, credit cost, cost-to-income
+        "ttm": None, "ttm_prev": None, "q_ratios": lender.quarter_ratios(co), "years": labels, "hist": h, "sources": None,
         "ratios": lender.ratios(h),
         "defaults": lender.defaults(h, exclude=set(excluded), labels_=labels), "default_ends": {},
         "default_notes": lender.default_notes(h, exclude=set(excluded), labels_=labels),
@@ -1605,7 +1607,8 @@ def statement_pages(co, filings=(), notes=None):
     q = co.get("quarters")
     if q and q.get("dates"):
         qs = [f"the quarter ended {d:%b %Y}" if hasattr(d, "strftime") else f"the quarter ended {str(d)[:7]}" for d in q["dates"]]
-        names = {v: k for k, v in model.QUARTERS.items()}
+        names = ({k: label for label, k, _ in lender.Q_LAYOUT} if co.get("kind") == "lender"
+                 else {v: k for k, v in model.QUARTERS.items()})
         for k, vals in q["rows"].items():
             page("Quarterly results", names.get(k, k), vals, when=qs)
     return pages
@@ -2843,7 +2846,7 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
     if INSURER.search(kind):
         raise model.Lender(f"{name} is an insurer ({kind}). {lender.INSURER} An Excel export won’t work either.")
     # 6.1: a bank, NBFC or housing financier takes the lender template, read standalone (banks file asset quality and
-    # CET1 only there, and a consolidated bank carries its insurance arm's policyholder funds); no quarters yet
+    # CET1 only there, and a consolidated bank carries its insurance arm's policyholder funds), quarters too
     bank = bool(LENDER.search(kind))
     yield {"step": f"Listing {name}’s results filings{' on BSE' if exch == 'BSE' else ''}…"}
     if exch == "BSE":  # BSE's list doesn't say the period or basis: each file is read for them below
@@ -2856,7 +2859,7 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
             cons = False
         basis = "consolidated" if cons else "standalone"
         ann = [f for f in annual if f["consolidated"] == cons][:years]
-        qtr = [] if bank else [f for f in fs if f["kind"] == "quarter" and f["consolidated"] == cons][:quarters]
+        qtr = [f for f in fs if f["kind"] == "quarter" and f["consolidated"] == cons][:quarters]
     notes, read, mappings = [], [], load_mappings(MODELS)
 
     def grab(f, label):
@@ -2916,7 +2919,7 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
             notes.append(f"{label[:1].upper()}{label[1:]} couldn’t be read: "
                          f"{e if isinstance(e, (sources.Offline, ValueError)) else f'its layout looks different ({type(e).__name__})'}")
     try:
-        filed, skipped = (lender.from_filings(name, read, q, least=1 if other else 2) if bank else
+        filed, skipped = (lender.from_filings(name, read, q, least=1 if other else 2, quarters=quarters) if bank else
                           model.from_filings(name, read, quarters + read, q, least=1 if other else 2))
         why = None
     except model.Lender:
@@ -2944,7 +2947,7 @@ def fetch_company(sym, old=None, documents=True, today=None, years=FETCH_YEARS, 
         co = filed
     elif other:
         co = {**other, "market": {**(other.get("market") or {}), **{k: q[k] for k in ("price", "shares", "face_value") if q[k]}},
-              "quarters": model.filing_quarters(quarters + read) or other.get("quarters")}
+              "quarters": (lender if bank else model).filing_quarters(quarters + read) or other.get("quarters")}
     else:
         more = [why]
         if listed and listed.year >= today.year - 2:
@@ -5282,11 +5285,13 @@ class FeedFilingRequest(BaseModel):
 
 def with_filing(co: Company, f):
     """co with the filing's period added by rules -> (company dict, None), or (None, why not, in plain words). A
-    quarter right after the model's last one joins its quarters (an annual filing also gives the fourth quarter when
-    the three before it are there); a year about a year after the last one becomes a reported year (filing_row). A
-    period the model has, a gap, the other basis (consolidated or standalone) or a half year adds nothing."""
+    quarter right after the model's last one joins its quarters, a lender's on its own lines (an annual filing also
+    gives the fourth quarter when the three before it are there); a year about a year after the last one becomes a
+    reported year (filing_row). A period the model has, a gap, the other basis (consolidated or standalone) or a half
+    year adds nothing."""
     c, f_end = co.model_dump(), model._iso(f.get("period_end") or "")
     lend, basis, q = c.get("kind") == "lender", (c.get("source") or {}).get("basis"), c.get("quarters")
+    quarters = lender.filing_quarters if lend else model.filing_quarters  # a lender's quarters keep its own lines
     if f_end is None:
         return None, "The filing doesn’t say which period it covers."
     if f.get("consolidated") is not None and basis in ("consolidated", "standalone") and f["consolidated"] != (basis == "consolidated"):
@@ -5308,20 +5313,20 @@ def with_filing(co: Company, f):
                  market={**m, "price_hist": pad(m.get("price_hist")), "shares_hist": pad(m.get("shares_hist"))})
         if src:
             c["source"] = {**src, "years": {**(src.get("years") or {}), model.fy(f_end): "NSE filing"}}
-        nq = None if lend or not q else model.filing_quarters([f], keep=max(12, len(q["dates"])), have=q)
+        nq = None if not q else quarters([f], keep=max(12, len(q["dates"])), have=q)
         if nq and nq["dates"][-1] > q["dates"][-1]:  # the fourth quarter, worked out from the year
             c["quarters"] = nq
         return c, None
     if f.get("kind") != "quarter":
         return None, "This filing covers a half year; the model takes years and quarters, so it adds no period."
-    if lend:
-        return None, "Bank and NBFC models don’t keep quarters yet, so a quarter adds nothing to the model."
+    if lend and lender.quarter_row(f["facts"]) is None:
+        return None, "The filing has no interest earned, profit before tax or net profit, so its quarter can’t be added."
     qd = q["dates"] if q else []
     if qd and f_end <= qd[-1]:
         return None, f"The model already has the quarter to {f_end:%b %Y}."
     if qd and not 80 <= (f_end - qd[-1]).days <= 100:
         return None, f"The model’s quarters run to {qd[-1]:%b %Y}, so {f_end:%b %Y} would leave a gap. Add the missing quarter first."
-    return {**c, "quarters": model.filing_quarters([f], keep=max(12, len(qd)), have=q)}, None
+    return {**c, "quarters": quarters([f], keep=max(12, len(qd)), have=q)}, None
 
 
 def feed_filing(req: FeedFilingRequest, mappings=None, keep=True):

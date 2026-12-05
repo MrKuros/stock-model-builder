@@ -415,20 +415,20 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
       const qt = proj?.quarter
       const qline = qt && quarterWords({ ...qt, rev: qt.lines.find(l => l.key === 'revenue')?.gap ?? null, pat: qt.lines.find(l => l.key === 'pat')?.gap ?? null, lines: qt.lines })
       page = <div className="trk-page">
-        <PageHead page="tracking" purpose={`Reported results vs this model’s forecast: ${lender ? 'annual' : 'quarters against the current year’s run-rate,'} variance by line and driver${scored ? ', forecast hit rate, and the effect on fair value' : ''}.`}
+        <PageHead page="tracking" purpose={`Reported results vs this model’s forecast: ${lender ? 'the latest quarter on the lender lines, then the year' : 'quarters against the current year’s run-rate,'} variance by line and driver${scored ? ', forecast hit rate, and the effect on fair value' : ''}.`}
           answer={scored ? <><Changed doc={doc} setDoc={setDoc} projection={proj} answerOnly />{qline ? ` ${qline}.` : ''}</>
             : qline ? <>{qline}.</>
             : <>No new results since the model was built{since ? ` (${when(since).replace(/ \d{4}$/, '')})` : ''}. Latest filed: {lastQ ? qfy(lastQ) : fy(histYears[nHist - 1])}.</>} />
         <FeedResults company={company} doc={doc} setDoc={setDoc} onResults={onResults} />
         <ResultsReview doc={doc} setDoc={setDoc} projection={proj} />
-        {!lender && company.quarters?.dates.length ? <VarianceSheet name={company.name} quarters={company.quarters} /> : null}
+        {company.quarters?.dates.length ? <VarianceSheet name={company.name} quarters={company.quarters} lender={lender ? parsed.q_ratios ?? true : undefined} /> : null}
         {qt && <QuarterCard q={qt} />}
         {scored
           ? <><Changed doc={doc} setDoc={setDoc} projection={proj} full />
               <section className="blk" id="by-input" tabIndex={-1}><Accuracy doc={doc} setDoc={setDoc} projection={proj} /></section>
               <p className="chk-line">{checkButton()} {chk.msg && <span className="small" role="status">{chk.msg}</span>}</p></>
           : <div className="empty-state">
-              <p>{import.meta.env.VITE_DEMO === '1' ? 'To add a new year, upload the next annual report from Add company and choose “Update financials”.' : lender ? 'Checking fetches CMP and new annual results. Forecasts are recorded before new years replace the history; quarterly lender tracking is not available yet.' : 'Quarterly results are due within 45 days of quarter-end (60 for Q4). Checking fetches CMP and any results filed since.'}</p>
+              <p>{import.meta.env.VITE_DEMO === '1' ? 'To add a new year, upload the next annual report from Add company and choose “Update financials”.' : lender ? 'Checking fetches CMP and any results filed since: a new quarter joins the quarters above, a new year the history (the forecast it replaces is recorded first).' : 'Quarterly results are due within 45 days of quarter-end (60 for Q4). Checking fetches CMP and any results filed since.'}</p>
               <p className="chk-line">{checkButton('primary')} {chk.msg && <span className="small" role="status">{chk.msg}</span>}</p>
             </div>}
         <Next lead="Earlier versions of this model, one per day it changed."><a className="btn" href={href('versions')}>Versions</a></Next></div>

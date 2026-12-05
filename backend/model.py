@@ -912,24 +912,25 @@ def _q_row(x):
     return q
 
 
-def filing_quarters(filings, keep=12, have=None):
+def filing_quarters(filings, keep=12, have=None, row=_q_row, keys=tuple(QUARTERS.values()), stocks=()):
     """company["quarters"] from quarter filings (one basis), the last `keep` quarters. A fourth quarter is filed inside
     the annual results, so it is the year less its first three quarters, when all three were filed; else left out.
-    have: quarters the company already has ({dates, rows}), which the filings add to (a filing's quarter wins)."""
+    have: quarters the company already has ({dates, rows}), which the filings add to (a filing's quarter wins).
+    row: facts -> a quarter's lines (None: the filing has none); keys: the lines kept; stocks: lines read at the period
+    end (a ratio, a balance), which the fourth quarter takes from the year as filed (lender.filing_quarters)."""
     rows = {d: {k: v[i] for k, v in have["rows"].items()} for i, d in enumerate(have["dates"])} if have else {}
     for f in filings:
         end = _iso(f.get("period_end") or "")
-        if end and f.get("kind") == "quarter":
-            rows[end] = _q_row(f["facts"])
+        if end and f.get("kind") == "quarter" and (r := row(f["facts"])) is not None:
+            rows[end] = r
     for f in filings:
         end = _iso(f.get("period_end") or "")
-        if not end or f.get("kind") != "annual" or end in rows:
+        if not end or f.get("kind") != "annual" or end in rows or (y := row(f["facts"])) is None:
             continue
-        y = _q_row(f["facts"])
         firsts = [rows.get(e) for e in (_month_end(end, -9), _month_end(end, -6), _month_end(end, -3))]
         if all(firsts):
-            rows[end] = {k: None if y[k] is None or any(q[k] is None for q in firsts) else y[k] - sum(q[k] for q in firsts)
-                         for k in y}
+            rows[end] = {k: y[k] if k in stocks else None if y[k] is None or any(q.get(k) is None for q in firsts)
+                         else y[k] - sum(q[k] for q in firsts) for k in y}
     dates = sorted(rows)
     i = len(dates) - 1  # the trailing run of consecutive quarters: a gap (a fourth quarter we can't work out) ends it
     while i > 0 and 80 <= (dates[i] - dates[i - 1]).days <= 100:
@@ -937,7 +938,7 @@ def filing_quarters(filings, keep=12, have=None):
     dates = dates[i:][-keep:]
     if not dates:
         return None
-    return {"dates": dates, "rows": {k: [rows[d].get(k) for d in dates] for k in QUARTERS.values()}}
+    return {"dates": dates, "rows": {k: [rows[d].get(k) for d in dates] for k in keys}}
 
 
 def _month_end(d, months):

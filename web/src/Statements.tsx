@@ -42,7 +42,9 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
   return (
     <>
       <PageHead page="statements"
-        purpose={tab === 'QUARTERS'
+        purpose={tab === 'QUARTERS' && lender
+          ? <>Last ten quarters as filed, on the lender lines (<T k="nii" />, provisions, asset quality), beside the last full year.</>
+          : tab === 'QUARTERS'
           ? <>Last ten quarters as reported by {properName(parsed.company.name).replace(/\s+(ltd\.?|limited)$/i, '')}, the last full year, and <T k="ttm" />,
             with <T k="yoy" /> and QoQ growth.</>
           : tab === 'RATIOS' && lender ? <>The drivers as reported (loan growth, <T k="nim" />, <T k="cost_income" />, <T k="credit_cost" />…), returns, capital and asset quality,
@@ -61,9 +63,9 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
       <section className="statements" aria-labelledby="page-h">
         {tab === 'QUARTERS'
           ? quarterly
-            ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Quarterly results"><QuarterTable {...quarterly} /></div>
-            : <p className="val-empty">{lender ? 'Quarterly results aren’t modelled for banks and NBFCs yet.'
-                : company.source?.exchange === 'Uploaded statements' ? 'This import contains annual figures only. A financials workbook with quarterly history can add quarterly results.'
+            ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Quarterly results">{lender
+                ? <LenderQuarterTable {...quarterly} ratios={parsed.q_ratios} /> : <QuarterTable {...quarterly} />}</div>
+            : <p className="val-empty">{company.source?.exchange === 'Uploaded statements' ? 'This import contains annual figures only. A financials workbook with quarterly history can add quarterly results.'
                 : company.source ? `No quarterly results in the ${company.source.exchange} filings fetched. Refresh from ${company.source.exchange} once the next results are filed.`
                 : 'No quarterly data in this Excel export. Exports with the Quarters block show the last ten quarters and TTM here.'}</p>
           : <StatementTable layout={layout} section={tab} years={years} rows={rows} nPl={nPl} nHist={nHist} hide={hide} shares={shares}
@@ -94,7 +96,8 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
             – means not meaningful (zero or negative denominator).
           </p>
         )}
-        {tab === 'QUARTERS' && quarterly && (
+        {tab === 'QUARTERS' && quarterly && lender && <LenderTerms />}
+        {tab === 'QUARTERS' && quarterly && !lender && (
           <p className="muted small">
             As reported, last {Math.min(quarterly.quarters.dates.length, SHOW)} quarters (Indian FY, April–March). EBITDA = PBT + interest + depreciation −
             other income, as in the annual tables. TTM sums the last four quarters{quarterly.ttm ? ` to ${qfy(quarterly.ttm.end)}` : ''}.
@@ -252,6 +255,76 @@ function QuarterTable({ quarters, ttm, ttmPrev, year, last, prev }: QuarterProps
             {idx.map(i => <td key={dates[i]}>{fmt(f(i), kind)}</td>)}
             <td className="q-sum">{fmt(fyv, kind)}</td>
             {ttm && <td className="q-sum">{fmt(tv, kind)}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+type Ratios = Parsed['q_ratios']
+/** A lender's quarter lines: [key, label, kind, value at quarter i]. Amounts as filed; NIM, credit cost and
+ * cost-to-income annualised by the server (lender.quarter_ratios); asset quality and capital at the quarter end. */
+export function lenderLines(q: Quarters, r: Ratios): [string, ReactNode, LineKind, (i: number) => number | null][] {
+  const at = (k: string) => (i: number) => (i < 0 ? null : q.rows[k]?.[i] ?? null)
+  const ra = (k: 'nim' | 'credit_cost' | 'cost_income') => (i: number) => (i < 0 ? null : r?.[k]?.[i] ?? null)
+  return [
+    ['nii', <T k="nii" />, 'num', at('nii')], ['other_income', 'Fee & other income', 'num', at('other_income')],
+    ['opex', 'Operating expenses', 'num', at('opex')], ['ppop', <T k="ppop" />, 'num', at('ppop')],
+    ['provisions', 'Provisions', 'num', at('provisions')], ['pat', <T k="pat" />, 'num', at('pat')],
+    ['nim', <T k="nim" />, 'pct', ra('nim')], ['credit_cost', <T k="credit_cost" />, 'pct', ra('credit_cost')],
+    ['cost_income', <T k="cost_income" />, 'pct', ra('cost_income')],
+    ['gnpa_pct', <T k="gnpa">GNPA %</T>, 'pct', at('gnpa_pct')], ['nnpa_pct', <T k="nnpa">NNPA %</T>, 'pct', at('nnpa_pct')],
+    ['pcr', <T k="pcr" />, 'pct', at('pcr')], ['cet1', <T k="cet1">CET1 / CRAR</T>, 'pct', at('cet1')],
+  ]
+}
+
+/** Each lender term in one plain line, under the table that first uses them. */
+export function LenderTerms() {
+  return (
+    <ul className="muted small">
+      <li>NII (net interest income): interest earned on loans and investments, less interest paid on deposits and borrowings.</li>
+      <li>PPOP: what is left after operating expenses, before money is set aside for bad loans (provisions).</li>
+      <li>NIM (net interest margin): the quarter’s NII × 4 over average total assets, from the last two balance sheets (lenders file one every six months).</li>
+      <li>Credit cost: the quarter’s provisions × 4 over average loans, the same way. Cost-to-income: operating expenses over NII plus fee and other income.</li>
+      <li>GNPA %: loans 90 days or more overdue, as a share of all loans. NNPA %: the same after the provisions held against them. PCR: how much of the bad loans is already provided for.</li>
+      <li>CET1 / CRAR: the bank’s capital over its risk-weighted loans, as filed. An NBFC’s quarterly filing gives no asset quality or capital ratio, so those lines show –.</li>
+    </ul>
+  )
+}
+
+/** A lender's last ten quarters in ink, then the last reported year (its ratios on yearly averages). */
+function LenderQuarterTable({ quarters, year, last, prev, ratios }: QuarterProps & { ratios: Ratios }) {
+  const { dates } = quarters
+  const idx = dates.map((_, i) => i).slice(Math.max(0, dates.length - SHOW))
+  const lines = lenderLines(quarters, ratios)
+  const nii = lines[0][3], pat = lines[5][3]
+  const yoy: [string, string, (i: number) => number | null, number | null][] = [
+    ['nii_yoy', 'NII YoY', i => growth(nii(i), nii(ago(dates, i, 4))), growth(last.nii, prev?.nii)],
+    ['pat_yoy', 'PAT YoY', i => growth(pat(i), pat(ago(dates, i, 4))), growth(last.pat, prev?.pat)],
+  ]
+  return (
+    <table className="q-table">
+      <thead>
+        <tr>
+          <th scope="col">Rs cr</th>
+          {idx.map(i => <th scope="col" key={dates[i]}>{qfy(dates[i])}</th>)}
+          <th scope="col" className="q-sum">{fy(year)}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map(([k, label, kind, f]) => (
+          <tr key={k} className={k === 'pat' ? 'total' : undefined}>
+            <th scope="row">{label}</th>
+            {idx.map(i => <td key={dates[i]}>{fmt(f(i), kind)}</td>)}
+            <td className="q-sum">{fmt(last[k], kind)}</td>
+          </tr>
+        ))}
+        {yoy.map(([k, label, f, fyv]) => (
+          <tr key={k}>
+            <th scope="row">{label}</th>
+            {idx.map(i => <td key={dates[i]}>{fmt(f(i), 'pct')}</td>)}
+            <td className="q-sum">{fmt(fyv, 'pct')}</td>
           </tr>
         ))}
       </tbody>

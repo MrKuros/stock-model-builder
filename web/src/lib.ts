@@ -371,6 +371,7 @@ export interface Parsed {
   oneoffs: OneOff[]
   ttm?: Ttm | null // null: no quarters, or the last four aren't consecutive
   ttm_prev?: Ttm | null // the four quarters a year earlier, for TTM growth
+  q_ratios?: Record<'nim' | 'credit_cost' | 'cost_income', (number | null)[]> | null // a lender's quarters, annualised (lender.quarter_ratios)
   restated?: Restated | null // only on a fresh upload; null when no model of this company is saved
   import_map?: ImportMap | null // an analyst's own workbook read by rules: what came from where (null for an export)
   fetched?: { filings: Filing[] } // added by ticker: the annual results filings its years were read from
