@@ -1,7 +1,8 @@
 """Derivatives (F&O): NSE's F&O bhavcopy and ban list read by rules, the walk back over a weekend, only the latest day
 kept, and the company and library endpoints, locally and hosted. Fixtures: the real F&O bhavcopy of 4 Dec 2026 (zipped,
 real header) trimmed to three stocks (RELIANCE, TCS and KAYNES, every contract), one index (FINNIFTY, every contract)
-and NIFTY's futures with its nearest weekly options; and the real ban list for 7 Dec 2026.
+and NIFTY's futures with its nearest weekly options; the real ban list for 7 Dec 2026; and NSE's real participant-wise
+open interest files of 3 and 4 Dec 2026 and volume file of 4 Dec 2026 (whole: about 1 KB each).
 Run: .venv/bin/python -m tests.test_derivatives"""
 import tempfile
 import unittest
@@ -29,7 +30,7 @@ def published(asked=None):
     def fetch(url, limit):
         if asked is not None:
             asked.append(url)
-        if not url.startswith("https://nsearchives.nseindia.in/content/fo/"):
+        if not url.startswith(("https://nsearchives.nseindia.in/content/fo/", "https://nsearchives.nseindia.in/content/nsccl/")):
             raise AssertionError(f"read something other than NSE's published F&O files: {url}")
         p = FIX / url.rsplit("/", 1)[1]
         if not p.is_file():
@@ -92,6 +93,52 @@ class Parse(unittest.TestCase):
         self.assertEqual(dv.parse_ban("Securities in Ban For Trade Date 08-DEC-2026:\n"), ("2026-12-08", []), "nothing banned")
 
 
+class Participants(unittest.TestCase):
+    def setUp(self):
+        self.day, self.oi = dv.parse_participants((FIX / "fao_participant_oi_04122026.csv").read_text())
+        self.prev_day, self.prev = dv.parse_participants((FIX / "fao_participant_oi_03122026.csv").read_text())
+        self.vol = dv.parse_participants((FIX / "fao_participant_vol_04122026.csv").read_text())[1]
+
+    def test_file(self):
+        self.assertEqual((self.day, self.prev_day), ("2026-12-04", "2026-12-03"), "the date from the title line")
+        self.assertEqual(set(self.oi), {"Client", "DII", "FII", "Pro", "TOTAL"})
+        self.assertEqual(self.oi["FII"]["future_stock_short"], 2565785, "'Future Stock Short       ' read despite its spaces")
+        self.assertEqual(self.oi["TOTAL"]["total_long_contracts"], 23234766)
+        self.assertEqual(self.vol["Pro"]["future_index_long"], 47656)
+        self.assertTrue(dv.is_participant((FIX / "fao_participant_vol_04122026.csv").read_bytes()))
+        self.assertFalse(dv.is_participant(b"<html>Access denied</html>"))
+        with self.assertRaises(ValueError):  # a column the readings need is gone
+            dv.parse_participants((FIX / "fao_participant_oi_04122026.csv").read_text().replace("Future Index Long", "Something"))
+
+    def test_positions(self):
+        rows = {r["who"]: r for r in dv.positions(self.oi, self.prev, self.vol, self.prev_day)}
+        self.assertEqual(list(rows), ["FII", "DII", "Pro", "Client"])
+        f = rows["FII"]
+        self.assertEqual(f["net"], {"index_futures": 41451 - 130657, "stock_futures": 3487541 - 2565785,
+                                    "index_calls": 587271 - 685273, "index_puts": 792422 - 600361})
+        self.assertEqual(f["change"]["index_futures"], (41451 - 130657) - (37638 - 132152))
+        self.assertAlmostEqual(f["long_short"], 41451 / 130657)
+        self.assertEqual(f["traded"], {"bought": 20558, "sold": 15250})
+        self.assertIn("FIIs are net short index futures: they hold 3.2 short contracts for each long.", f["reading"])
+        self.assertIn("Since 3 Dec they moved towards long.", f["reading"])
+        self.assertIn("lean towards a fall", f["reading"], "more puts bought, more calls sold")
+        c = rows["Client"]
+        self.assertIn("Clients are net long index futures: they hold 1.9 long contracts for each short.", c["reading"])
+        self.assertIn("stays in a range", c["reading"], "more calls and puts sold than bought")
+        self.assertIn("big move either way", rows["DII"]["reading"])
+        alone = dv.positions(self.oi)[0]
+        self.assertEqual((alone["change"], alone["traded"]), (None, None), "no day before, no volume: left out")
+        self.assertNotIn("Since", alone["reading"])
+
+    def test_rules(self):
+        r = dict(self.oi["FII"], future_index_long=0, option_index_call_long=1, option_index_call_short=0,
+                 option_index_put_long=0, option_index_put_short=1)
+        x = dv.positions({p: r for p in dv.PARTIES})[0]
+        self.assertEqual(x["long_short"], 0)
+        self.assertIn("hold only short index futures", x["reading"])
+        self.assertIn("lean towards a rise", x["reading"])
+
+
 class Fetch(unittest.TestCase):
     def setUp(self):
         local_mode(self)
@@ -118,6 +165,37 @@ class Fetch(unittest.TestCase):
         self.assertEqual(([x["symbol"] for x in lib["rows"]], lib["not_fo"]), (["RELIANCE", "TCS"], ["INFY"]))
         self.assertEqual([x["symbol"] for x in lib["indices"]], ["NIFTY", "FINNIFTY"], "largest open futures value first")
         self.assertEqual(dv.company(self.c, "INFY", today=date(2026, 12, 6))["fo"], False)
+
+    def test_participants_two_days_kept_no_more(self):
+        older = [self.c.path(dv.PART_OI.format(date(2026, 12, 1))), self.c.path(dv.PART_VOL.format(date(2026, 12, 3)))]
+        older[0].parent.mkdir(parents=True)
+        for p in older:
+            p.write_bytes((FIX / "fao_participant_oi_03122026.csv").read_bytes())
+        asked = []
+        with patch.object(sources.Client, "fetch", side_effect=published(asked)):
+            r = dv.participants(self.c, today=date(2026, 12, 6))  # a Sunday: back to Friday 4 Dec, and Thursday 3 Dec before it
+            self.assertEqual((r["date"], r["previous"]), ("2026-12-04", "2026-12-03"))
+            self.assertTrue(r["source"].endswith("fao_participant_oi_04122026.csv") and r["previous_source"].endswith("_03122026.csv"))
+            self.assertTrue(r["volume_source"].endswith("fao_participant_vol_04122026.csv"))
+            self.assertEqual(r["rows"][0]["change"]["index_futures"], 5308)
+            self.assertFalse([p for p in older if p.exists()], "an older day's copies are deleted: never an archive")
+            self.assertTrue(self.c.path(dv.PART_OI.format(date(2026, 12, 3))).exists(), "the day before stays, for the change")
+            self.assertFalse([u for u in asked if "0512" in u or "0612" in u], "no file asked for on a weekend")
+            n = len(asked)
+            self.assertEqual(dv.participants(self.c, today=date(2026, 12, 6))["rows"], r["rows"])
+            self.assertEqual(len(asked), n, "the same day again: nothing fetched")
+
+    def test_participants_day_before_refused(self):
+        def fetch(url, limit):
+            if "_03122026" in url or "vol" in url:
+                raise sources.Offline("refused")
+            return published()(url, limit)
+        with patch.object(sources.Client, "fetch", side_effect=fetch):
+            r = dv.participants(self.c, today=date(2026, 12, 4))
+        self.assertEqual((r["previous"], r["volume_source"], r["rows"][0]["change"]), (None, None, None), "the positions still show")
+        with patch.object(sources.Client, "fetch", side_effect=lambda url, limit: b"<html>Access denied</html>"):
+            with self.assertRaises(sources.Offline):  # nothing kept to fall back on
+                dv.participants(sources.Client(Path(self.tmp.name) / "fresh"), today=date(2026, 12, 8))
 
     def test_refused_and_damaged(self):
         with patch.object(sources.Client, "fetch", side_effect=sources.Offline("refused")):
@@ -158,10 +236,15 @@ class Endpoints(unittest.TestCase):
             self.assertEqual(client.post("/api/derivatives/company", json={"symbol": "bad symbol!"}).status_code, 422)
             lib = client.post("/api/derivatives/library", json={"symbols": ["RELIANCE", "../x"]}).json()
             self.assertEqual([x["symbol"] for x in lib["rows"]], ["RELIANCE"], "only real symbols looked up")
+            who = client.post("/api/derivatives/participants").json()
+            self.assertEqual((who["date"], who["previous"], [x["who"] for x in who["rows"]]), ("2026-12-04", "2026-12-03", ["FII", "DII", "Pro", "Client"]))
         with patch.object(sources.Client, "fetch", side_effect=sources.Offline("refused")), \
                 patch.object(server, "MODELS", Path(self.tmp.name) / "other"), TestClient(server.app) as client:
             market._latest.clear()
             r = client.post("/api/derivatives/library", json={"symbols": ["TCS"]})
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.json()["error"])
+            r = client.post("/api/derivatives/participants")
             self.assertEqual(r.status_code, 200)
             self.assertTrue(r.json()["error"])
 
@@ -175,11 +258,14 @@ class Endpoints(unittest.TestCase):
             server._clients.clear()
             r = client.post("/api/derivatives/company", json={"symbol": "RELIANCE"}).json()
             self.assertEqual(r["summary"]["reading"]["key"], "long")
-            self.assertTrue(asked and all(u.startswith("https://nsearchives.nseindia.in/content/fo/") for u in asked), asked)
+            self.assertEqual(client.post("/api/derivatives/participants").json()["rows"][0]["who"], "FII")
+            self.assertTrue(asked and all(u.startswith(("https://nsearchives.nseindia.in/content/fo/", "https://nsearchives.nseindia.in/content/nsccl/"))
+                                          for u in asked), asked)
         with patch.dict("backend.pdf_ai._calls", clear=True), patch.dict("os.environ", {"DERIVATIVES_LIMIT": "1"}), \
                 patch.object(server, "derivatives_library", return_value={"error": None}), TestClient(demo_server.app) as client:
             self.assertEqual(client.post("/api/derivatives/library", json={"symbols": []}).status_code, 200)
             self.assertEqual(client.post("/api/derivatives/library", json={"symbols": []}).status_code, 429)
+            self.assertEqual(client.post("/api/derivatives/participants").status_code, 429, "the same limit as the other F&O requests")
 
 
 if __name__ == "__main__":

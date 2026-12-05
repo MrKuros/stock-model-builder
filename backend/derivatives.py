@@ -23,13 +23,15 @@ Terms, in plain words:
 - Max pain: the strike at which option buyers, together, would get the least at expiry (sellers pay out the least).
 - Highest call OI and put OI strikes: often read as a ceiling (resistance) and a floor (support). A rough reading only.
 
-Plain dicts; parse(), summary() and parse_ban() need no network."""
+Who holds what (participants() below): NSE's participant-wise open interest and volume files, by type of trader.
+
+Plain dicts; parse(), summary(), parse_ban(), parse_participants() and positions() need no network."""
 import csv
 import functools
 import io
 import re
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from backend import market, sources
 
@@ -197,3 +199,125 @@ def library(c, symbols, today=None):
             "not_fo": [s for s in want if s not in rows],
             "indices": sorted((summary(s, u, day) for s, u in rows.items() if u["index"] and u["futures"]),
                               key=lambda x: -(x["futures_oi"] or 0) * (x["underlying"] or 0))}
+
+
+# ---------- who holds what: NSE's participant-wise open interest and volume, by type of trader ----------
+# Two small CSVs NSE's clearing house publishes each trading day (about 1 KB each): open contracts (OI) and the day's
+# traded contracts, split into Client (individuals and firms trading for themselves through a broker), DII (Indian
+# funds, banks, insurers), FII (foreign investors) and Pro (brokers trading their own money). Counted in contracts,
+# not shares. Only the latest day and the trading day before it are kept (the day before gives the change).
+# FII derivatives statistics (fii_stats_DD-Mon-YYYY.xls, with Rs crore) are left out: an old binary .xls, which no
+# installed library reads (openpyxl reads .xlsx only).
+
+PART_OI = "https://nsearchives.nseindia.in/content/nsccl/fao_participant_oi_{:%d%m%Y}.csv"
+PART_VOL = "https://nsearchives.nseindia.in/content/nsccl/fao_participant_vol_{:%d%m%Y}.csv"
+PARTIES = {"FII": "FIIs", "DII": "DIIs", "Pro": "Pros", "Client": "Clients"}  # NSE's row names -> plain plural
+PART_COLS = ("future_index_long", "future_index_short", "future_stock_long", "future_stock_short",
+             "option_index_call_long", "option_index_call_short", "option_index_put_long", "option_index_put_short")
+LEAN = {  # (net index calls > 0, net index puts > 0) -> what their index options say, roughly
+    (True, True): "In index options they bought more calls and more puts than they sold: they gain from a big move either way.",
+    (False, False): "In index options they sold more calls and more puts than they bought: they gain if the index stays in a range.",
+    (True, False): "In index options they bought more calls and sold more puts: they lean towards a rise.",
+    (False, True): "In index options they bought more puts and sold more calls: they lean towards a fall, or are hedging against one.",
+}
+
+
+def is_participant(data):
+    return b"Participant wise" in data[:300]
+
+
+def parse_participants(text):
+    """A participant-wise file -> (trade date, {Client|DII|FII|Pro|TOTAL: {future_index_long: contracts, ...}}).
+    Line 1 is a title with the date ("... as on Dec 04, 2026"), line 2 the header (stray spaces in some names).
+    ValueError when a column the readings need is missing."""
+    lines = text.splitlines()
+    m = re.search(r"as on ([A-Za-z]{3}) (\d{1,2}), (\d{4})", lines[0] if lines else "")
+    day = datetime.strptime(" ".join(m.groups()).title(), "%b %d %Y").date().isoformat() if m else None
+    rows = {}
+    for r in csv.DictReader(lines[1:]):
+        x = {"_".join(k.lower().split()): (v or "").strip() for k, v in r.items() if k}
+        who = x.pop("client_type", "")
+        if who:
+            rows[who] = {k: int(n) for k, v in x.items() if (n := _num(v)) is not None}
+    if not day or any(k not in rows.get(p, {}) for p in PARTIES for k in PART_COLS):
+        raise ValueError("NSE's participant-wise file isn't laid out as expected.")
+    return day, rows
+
+
+def _nets(r):
+    return {"index_futures": r["future_index_long"] - r["future_index_short"],
+            "stock_futures": r["future_stock_long"] - r["future_stock_short"],
+            "index_calls": r["option_index_call_long"] - r["option_index_call_short"],
+            "index_puts": r["option_index_put_long"] - r["option_index_put_short"]}
+
+
+def _reading(name, lng, sht, net, change, traded, prev_day):
+    """A rough plain reading of one type of trader's positions: words and one ratio; the counts are in the table."""
+    if lng == sht:
+        out = [f"{name} hold as many long index futures as short."]
+    elif min(lng, sht) == 0:
+        out = [f"{name} hold only {'long' if lng else 'short'} index futures."]
+    else:
+        side, other = ("long", "short") if lng > sht else ("short", "long")
+        out = [f"{name} are net {side} index futures: they hold {max(lng, sht) / min(lng, sht):.1f} {side} contracts for each {other}."]
+    if change and change["index_futures"]:
+        d = date.fromisoformat(prev_day)
+        out.append(f"Since {d.day} {d:%b} they moved towards {'long' if change['index_futures'] > 0 else 'short'}.")
+    if traded and traded["bought"] != traded["sold"]:
+        out.append(f"In the day's trading they bought {'more' if traded['bought'] > traded['sold'] else 'fewer'} index futures than they sold.")
+    if net["index_calls"] and net["index_puts"]:
+        out.append(LEAN[(net["index_calls"] > 0, net["index_puts"] > 0)])
+    return " ".join(out)
+
+
+def positions(oi, prev=None, vol=None, prev_day=None):
+    """Each type of trader's positions in contracts from parse_participants rows: net = long - short for index futures,
+    stock futures, index calls and index puts; the long/short ratio of index futures; the change in each net against
+    `prev` (the trading day before's rows); the day's index futures bought and sold from `vol`; and a rough reading."""
+    out = []
+    for who, name in PARTIES.items():
+        r, p, v = oi[who], (prev or {}).get(who), (vol or {}).get(who)
+        net, lng, sht = _nets(r), r["future_index_long"], r["future_index_short"]
+        change = p and {k: net[k] - x for k, x in _nets(p).items()}
+        traded = v and {"bought": v["future_index_long"], "sold": v["future_index_short"]}
+        out.append({"who": who, "long": lng, "short": sht, "long_short": lng / sht if sht else None, "net": net,
+                    "change": change, "traded": traded, "reading": _reading(name, lng, sht, net, change, traded, prev_day)})
+    return out
+
+
+def _part(c, url, d):
+    """A participant-wise file's parsed rows for day d, or None (not published or not readable); Offline when refused."""
+    try:
+        data = market._bytes(c, url.format(d), is_participant)
+        return data and parse_participants(data.decode("utf-8-sig", "replace"))[1]
+    except ValueError:
+        return None
+
+
+def participants(c, today=None):
+    """{error, date, previous, source, previous_source, volume_source, rows}: who holds what in index and stock futures
+    and index options on the latest trading day (market.walk), with the change since the trading day before."""
+    d, data = market.walk(c, PART_OI, is_participant, today, "participant-wise open interest file", drop=(PART_VOL,))
+    try:
+        day, oi = parse_participants(data.decode("utf-8-sig", "replace"))
+    except ValueError as e:
+        c.path(PART_OI.format(d)).unlink(missing_ok=True)
+        raise sources.Offline(str(e)) from None
+    prev = p = None
+    try:  # the trading day before, for the change; NSE refusing just leaves the change out
+        for k in range(1, market.WALK + 1):  # ponytail: a holiday in between is asked for (a 404) on each call; rare
+            p = d - timedelta(days=k)
+            if p.weekday() < 5 and (prev := _part(c, PART_OI, p)) is not None:
+                break
+    except sources.Offline:
+        pass
+    keep = p if prev else d
+    for j in range(1, market.WALK + 7):  # walk keeps the OI files (drop=PART_VOL): only this day and the one before stay
+        c.path(PART_OI.format(keep - timedelta(days=j))).unlink(missing_ok=True)
+    try:
+        vol = _part(c, PART_VOL, d)
+    except sources.Offline:
+        vol = None
+    return {"error": None, "date": day, "previous": prev and p.isoformat(), "source": PART_OI.format(d),
+            "previous_source": prev and PART_OI.format(p), "volume_source": vol and PART_VOL.format(d),
+            "rows": positions(oi, prev, vol, prev and p.isoformat())}

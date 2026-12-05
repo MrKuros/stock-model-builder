@@ -4886,8 +4886,18 @@ def derivatives_library(req: SymbolsRequest):
         return {"error": str(e)}
 
 
+def derivatives_participants():
+    """Who holds what: FIIs', DIIs', pros' and clients' index and stock futures and index options, from NSE's
+    participant-wise files (POST: only this app's pages make it go online). NSE refusing is an `error`."""
+    try:
+        return derivatives.participants(nse())
+    except sources.Offline as e:
+        return {"error": str(e)}
+
+
 app.post("/api/derivatives/company")(derivatives_company)
 app.post("/api/derivatives/library")(derivatives_library)
+app.post("/api/derivatives/participants")(derivatives_participants)
 # ---- end Derivatives ----
 
 # ---- Board & management (Diligence): governance report, change disclosures and auditor, by rules (governance.py) ----

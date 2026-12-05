@@ -659,6 +659,13 @@ def derivatives_library(req: server.SymbolsRequest, request: Request):
         raise HTTPException(429, "Too many derivatives requests from this connection. Wait a few minutes and try again.")
     return server.derivatives_library(req)
 
+
+@app.post("/api/derivatives/participants")
+def derivatives_participants(request: Request):
+    if not pdf_ai.allow("derivatives:" + _client(request), limit=int(os.environ.get("DERIVATIVES_LIMIT", "30"))):
+        raise HTTPException(429, "Too many derivatives requests from this connection. Wait a few minutes and try again.")
+    return server.derivatives_participants()
+
 @app.post("/api/company/governance")
 def company_governance(req: server.GovernanceRequest, request: Request):
     """Board & management. Here no exchange list is read, so the answer is quick: links to the filings, and the

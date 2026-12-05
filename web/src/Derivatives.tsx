@@ -104,7 +104,8 @@ export function FoLibrary({ lib }: { lib: Map<string | null, string> }) {
   const ok = r && !r.error ? r : null
   return <section className="blk" aria-labelledby="mk-fo">
     <h2 id="mk-fo">Futures &amp; options{ok?.date && <span className="small muted"> · {when(ok.date)}</span>}</h2>
-    <p className="small muted">How the index futures and your library’s F&amp;O companies traded in NSE’s futures and options segment, and which shares are in the F&amp;O ban.</p>
+    <p className="small muted">How the index futures and your library’s F&amp;O companies traded in NSE’s futures and options segment, which shares are in the F&amp;O ban,
+      and who holds what: foreign investors, Indian funds, brokers and everyone else.</p>
     {!r ? <p className="small muted" role="status">Reading NSE’s F&amp;O file…</p>
       : r.error ? <Notice kind="error">Couldn’t read NSE’s F&amp;O file: {r.error}</Notice>
       : ok && <>
@@ -119,7 +120,68 @@ export function FoLibrary({ lib }: { lib: Map<string | null, string> }) {
         <Explain />
         <Source r={ok} />
       </>}
+    <FoParticipants />
   </section>
+}
+
+/** One type of trader's positions (backend/derivatives.py positions): counts in contracts, net = long − short. */
+interface Nets { index_futures: number; stock_futures: number; index_calls: number; index_puts: number }
+interface Party { who: 'FII' | 'DII' | 'Pro' | 'Client'; long: number; short: number; long_short: number | null; net: Nets
+  change: Nets | null; traded: { bought: number; sold: number } | null; reading: string }
+interface PartiesReply { error: string | null; date?: string; previous?: string | null; source?: string; previous_source?: string | null
+  volume_source?: string | null; rows?: Party[] }
+const WHO: Record<Party['who'], [string, string]> = { FII: ['FIIs', 'foreign investors'], DII: ['DIIs', 'Indian funds, banks, insurers'],
+  Pro: ['Pros', 'brokers trading their own money'], Client: ['Clients', 'everyone else'] }
+const NETS: [keyof Nets, string][] = [['index_futures', 'Index futures'], ['stock_futures', 'Stock futures'], ['index_calls', 'Index calls'], ['index_puts', 'Index puts']]
+/** A signed count of contracts, Indian digit grouping: +1,92,061, −89,206. */
+const net = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN')}`
+
+/** Market today · Futures & options · Who holds what: each type of trader's net positions, from NSE's participant-wise files. */
+function FoParticipants() {
+  const r = useCached<PartiesReply>('fo participants', () => api<PartiesReply>('/api/derivatives/participants', postJson({})))
+  const prev = r?.previous ? short(r.previous) : null
+  return <>
+    <h3 className="rk-h3" id="mk-fo-who">Who holds what{r?.date && <span className="small muted"> · open contracts at the close of {when(r.date)}</span>}</h3>
+    {!r ? <p className="small muted" role="status">Reading NSE’s participant-wise files…</p>
+      : r.error ? <Notice kind="error">Couldn’t read NSE’s participant-wise file: {r.error}</Notice>
+      : <>
+        <TableWrap label="Who holds what: net positions by type of trader" units={`Contracts; net = long − short${prev ? `; below each, the change since ${prev}` : ''}`}>
+          <table className="deal-table ix-table">
+            <thead><tr><th scope="col" className="txt">Trader</th>
+              {NETS.map(([k, label]) => <th scope="col" key={k}>{label} net</th>)}
+              <th scope="col">Index futures long per short</th></tr></thead>
+            <tbody>{r.rows!.map(p => <tr key={p.who}>
+              <th scope="row" className="txt">{WHO[p.who][0]} <span className="small muted">{WHO[p.who][1]}</span></th>
+              {NETS.map(([k]) => <td key={k}>{net(p.net[k])}
+                {p.change && <><br /><span className="small muted">{net(p.change[k])}{prev && <span className="visually-hidden"> since {prev}</span>}</span></>}</td>)}
+              <td>{p.long_short == null ? '–' : p.long_short.toFixed(2)}</td>
+            </tr>)}</tbody>
+          </table>
+        </TableWrap>
+        <p className="small"><b>A rough reading, not advice.</b> Every contract has a buyer and a seller, so one group’s long is another’s short.</p>
+        <ul className="small ix-explain">{r.rows!.map(p => <li key={p.who}>{p.reading}</li>)}</ul>
+        <details className="fold">
+          <summary>What these mean</summary>
+          <ul className="small ix-explain">
+            <li><b>FIIs</b>: foreign investors. <b>DIIs</b>: Indian mutual funds, banks and insurers. <b>Pros</b>: brokers trading with their own money.{' '}
+              <b>Clients</b>: everyone else trading through a broker, mostly individuals and firms.</li>
+            <li><b>Long</b>: bought a contract and still holding it, so a rise helps. <b>Short</b>: sold a contract and still holding it, so a fall helps.{' '}
+              <b>Net</b> is long minus short: above zero, more long than short.</li>
+            <li><b>Index futures</b> are on an index such as the Nifty 50; <b>stock futures</b> on single shares. DIIs often hold short stock futures
+              against shares they own (to lock in a price), so a large short there need not be a bet on a fall.</li>
+            <li><b>Calls</b> gain when the index rises, <b>puts</b> when it falls. Net calls or puts above zero means the group bought more of them
+              than it sold. Buying puts can be a hedge for shares already held, not a bet.</li>
+            <li><b>Long per short</b>: index futures held long for each one held short. Below 1, more short than long.</li>
+            <li>Counts are of open contracts, not rupees, and a contract’s size differs between indices and shares. The change since the day before
+              is the difference in each net figure.</li>
+          </ul>
+        </details>
+        <p className="small-note">From NSE’s <a href={r.source} target="_blank" rel="noreferrer">participant-wise open interest of {when(r.date!)}</a>
+          {r.previous_source && <> and <a href={r.previous_source} target="_blank" rel="noreferrer">of {when(r.previous!)}</a> (for the change)</>}
+          {r.volume_source && <>, and the day’s <a href={r.volume_source} target="_blank" rel="noreferrer">participant-wise trading volume</a></>}, published by
+          its clearing house each trading day after the close.</p>
+      </>}
+  </>
 }
 
 function FoTable({ label, rows, lib, empty }: { label: string; rows: FoSummary[]; lib: Map<string | null, string>; empty?: string }) {
