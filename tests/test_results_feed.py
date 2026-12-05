@@ -2,7 +2,8 @@
 with_filing): the feed read like the other topic feeds, the strict check on the link a browser sends back, the XBRL file
 read like an upload and its quarter or year added to the model, then the same /api/track/apply as Check for new
 results. Offline: the feed of 5 Dec 2026 and three of its files, trimmed to the lines the reader uses (Prostarm Info
-Systems, Ind AS, consolidated quarter; Hoac Foods, the older non-Ind AS format; Victory Electric Vehicles, a half year).
+Systems, Ind AS, consolidated quarter; Hoac Foods, the older non-Ind AS format; Victory Electric Vehicles, a half year),
+and two lenders' FY2026 standalone filings from NSE's archive, trimmed the same way (HDFC Bank, Bajaj Finance).
 Run: uv run python -m tests.test_results_feed"""
 import tempfile
 import unittest
@@ -235,6 +236,34 @@ class Endpoint(unittest.TestCase):
                 r = self.post(app, a, "/api/results/filing", {"url": bad})
                 self.assertEqual(r.status_code, 422, (app, bad, r.text))
                 self.assertEqual(a.asked, [], bad)
+
+    def test_a_bank_and_an_nbfc(self):
+        """Real lender filings (NSE's integrated format, FY2026 standalone, trimmed): HDFC Bank (banking layout) and Bajaj
+        Finance (NBFC layout). Each adds its year to a lender model whose last year is FY2025, on the lender lines
+        (interest earned and paid, not revenue), in Rs crore, and is refused against a consolidated model."""
+        full = server.Company.model_validate({**bank_company(), "source": {"basis": "standalone"}}).model_dump(mode="json")
+        old = {**full, "dates": full["dates"][:-1], "hist": full["hist"][:-1],
+               "market": {**full["market"], "price_hist": [None] * 4, "shares_hist": [None] * 4}}
+        for name, want in (("HDFCBANK", {"pat": 74671.29, "advances": 2937166.26, "deposits": 3105250.48, "nii": 128686.04,
+                                         "gnpa_pct": 0.0115, "cet1": 0.1971}),
+                           ("BAJFINANCE", {"pat": 17803.87, "advances": 367225.96, "borrowings": 254332.84, "nii": 39940.13,
+                                           "gnpa_pct": None})):
+            with self.subTest(name):
+                url = XBRL + f"{name}_FY2026_standalone.xml"
+                arch = Archive({url: (F / "results_feed" / url.rsplit("/", 1)[1]).read_bytes()})
+                got = self.post(server.app, arch, "/api/results/filing", {"url": url, "company": old}).json()
+                f, new = got["filing"], got["company"]
+                self.assertEqual((f["kind"], f["period_end"], f["consolidated"], got["why"]), ("annual", "2026-03-31", False, None))
+                self.assertEqual(new["dates"][-1][:10], "2026-03-31")
+                for k, v in want.items():
+                    if v is None:
+                        self.assertIsNone(new["hist"][-1][k], k)
+                    else:
+                        self.assertAlmostEqual(new["hist"][-1][k], v, 2, k)
+                self.assertIsNone(new["quarters"])
+                cons = {**old, "source": {"basis": "consolidated"}}
+                why = self.post(server.app, arch, "/api/results/filing", {"url": url, "company": cons}).json()["why"]
+                self.assertIn("standalone filing", why)
 
     def test_unreadable_or_missing_file(self):
         bad = XBRL + "INTEGRATED_FILING_INDAS_1_01012026000000_WEB.xml"
