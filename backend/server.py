@@ -4361,7 +4361,7 @@ def list_models(root=None):
                     "revenue": last if last is not None and math.isfinite(last) else None,
                     "flags": sum(f["severity"] in ("high", "medium", "low") for f in radar), "reviewed_at": doc.reviewed_at,
                     # results that came in since you last marked it reviewed (5.3)
-                    "symbol": sym, "price_saved": doc.company.market.price,
+                    "symbol": sym, "basis": (doc.company.source or {}).get("basis"), "price_saved": doc.company.market.price,
                     "price_at": _ago(live["age"]) if live else (doc.company.source or {}).get("price_at"),
                     "price_live": bool(live), "sector": live and live.get("sector"), "results_to": max([str(co["dates"][-1])[:10], *[str(d)[:10] for d in (q.get("dates") or [])[-1:]]]),
                     "new_results": rec.get("new_years") if rec and _before(doc.reviewed_at, rec.get("recorded_at"))

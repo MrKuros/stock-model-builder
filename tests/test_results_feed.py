@@ -53,6 +53,17 @@ class Archive:
     def path(self, url):
         return Path(tempfile.gettempdir()) / "results-feed-test-never-written.bin"  # the cache copy a bad file drops
 
+    def fetch(self, url, limit, headers=None, meta=None):
+        """A ranged request, answered as the .in archive host does (206 and Content-Range); whole=True: as the .com
+        host does (the whole file, no Content-Range)."""
+        self.ranges = getattr(self, "ranges", []) + [(url, headers["Range"])]
+        data, _ = self.get(url.replace(".nseindia.in/", ".nseindia.com/"))
+        if getattr(self, "whole", False):
+            return data
+        a, b = map(int, re.fullmatch(r"bytes=(\d+)-(\d+)", headers["Range"]).groups())
+        meta["range"] = f"bytes {a}-{min(b, len(data) - 1)}/{len(data)}"
+        return data[a:b + 1]
+
 
 def local_mode(test):
     """The local app: NSE's site may be read and caches sit under the library, whatever an imported hosted server set."""
@@ -87,6 +98,39 @@ class Feed(unittest.TestCase):
         self.assertIsNone(why)
         self.assertEqual([i["link"].rsplit("_", 3)[1] for i in items], ["1763058", "1763057"], "by name, newest first")
         self.assertEqual(feeds.results_of(Archive(), {"name": "Tata Consultancy Services"})[0], [])
+
+    def test_group_or_company_only(self):
+        """Each item says whether it is the group's (consolidated) or the company's own (standalone) results, read from
+        the start of its file in parts (here 2 KB, so the fact is a few parts in), on the .in host that answers ranges.
+        Real files: Prostarm (consolidated), Victory (standalone), Hoac (the older non-Ind AS format, consolidated), and
+        HDFC Bank's two Dec 2025 filings, one of each."""
+        patch.object(feeds, "_BASIS", {}).start()
+        self.addCleanup(patch.stopall)
+        patch.object(feeds, "BASIS_PART", 2048).start()
+        for name, want in ((PROSTARM, True), (VICTORY, False), (HOAC, True), (XBRL + "HDFCBANK_Dec2025_consolidated.xml", True),
+                           (XBRL + "HDFCBANK_Dec2025_standalone.xml", False)):
+            a = Archive()
+            self.assertEqual(feeds.basis(a, name), want, name)
+            self.assertTrue(all(u.startswith("https://nsearchives.nseindia.in/corporate/xbrl/") for u, _ in a.ranges))
+            self.assertEqual([r for _, r in a.ranges][:2], ["bytes=0-2047", "bytes=2048-4095"][:len(a.ranges)])
+            self.assertLessEqual(len(a.ranges), feeds.BASIS_PARTS)
+            a.ranges = []
+            self.assertEqual(feeds.basis(a, name), want)
+            self.assertEqual(a.ranges, [], "remembered: never asked again")
+        feeds._BASIS.clear()
+        whole = Archive()
+        whole.whole = True  # a host that ignores the Range and sends the whole file
+        self.assertIs(feeds.basis(whole, PROSTARM), True)
+        self.assertEqual(len(whole.ranges), 1)
+        gone = XBRL + "INTEGRATED_FILING_INDAS_1763057_03122026122808_WEB.xml"  # not saved here: NSE "doesn't have it"
+        self.assertIsNone(feeds.basis(Archive(), gone))
+        self.assertNotIn(gone, feeds._BASIS, "a failed read is tried again next time")
+        self.assertIsNone(feeds.basis(Archive(), "https://evil.example/corporate/xbrl/A_1.xml"))
+        items, _ = feeds.results_of(Archive(), {"symbol": "PROSTARM", "name": "Prostarm Info Systems Ltd"})
+        self.assertEqual([i["consolidated"] for i in items], [True, None])
+        a = Archive()  # Today in your companies: the other feeds aren't saved here, so only these two come
+        filed = feeds.today(a, a, a, [{"name": "Prostarm Info Systems Ltd"}], now=datetime(2026, 12, 5))["filings"]
+        self.assertEqual([(f["topic"], f.get("consolidated")) for f in filed], [("integrated", True), ("integrated", None)])
 
     def test_the_link_is_checked_before_anything_is_fetched(self):
         ok = XBRL + "INTEGRATED_FILING_INDAS_1763058_03122026122814_WEB.xml"

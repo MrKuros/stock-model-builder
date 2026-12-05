@@ -5,14 +5,14 @@ import { alertRows, checkAlerts } from './Alerts'
 import { slugOf } from './Shell'
 import { pending } from './attach'
 import { navigate, pathOf } from './route'
-import { pendingResults } from './FeedResults'
+import { basisLabel, pendingResults } from './FeedResults'
 
 interface Filing { company: string; symbol: string | null; code?: string | null; subject: string; text: string; link: string; published: string | null; exchange: 'NSE' | 'BSE'; rating?: boolean }
 interface Deal { kind: 'bulk' | 'block'; date: string | null; symbol: string; company: string; client: string; side: string; quantity: number; price: number; value_cr: number }
 interface News { source: 'SEBI' | 'RBI'; title: string; link: string; published: string | null }
 /** One item of NSE's per-topic feeds (backend/feeds.py TOPICS); `of` is the name of your company it belongs to.
  * 'integrated': results in SEBI's combined format, linked to their XBRL file, listed with Results filed. */
-interface Topical { topic: keyof typeof TOPICS | 'integrated'; company: string; of: string; symbol: string | null; text: string; link: string; published: string | null }
+interface Topical { topic: keyof typeof TOPICS | 'integrated'; company: string; of: string; symbol: string | null; text: string; link: string; published: string | null; consolidated?: boolean | null }
 interface Today { announcements: Filing[]; filings?: Topical[]; deals: Deal[]; regulators: News[]; problems: string[]; links: { deals_history: string; nse_feed: string; bse_feed: string } }
 
 /** NSE's per-topic feeds, in plain words, in the order they're shown. */
@@ -79,9 +79,12 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
             <h4 id={`today-${k}`} className="today-kind">{TOPICS[k]} <span className="muted">{rows.length}</span></h4>
             <ul className="today-list">{rows.slice(0, 10).map((f, i) => {
               const add = k === 'annual_report' ? docs(f) : null
+              const what = [basisLabel(f.consolidated), f.text].filter(Boolean).join(' · ')
+              const b = model(f)?.basis, use = f.consolidated != null && !!b && f.consolidated === (b === 'consolidated')
               return <li key={i}>
                 <span className="today-meta">{f.published ? when(f.published) : 'Date not given'}</span>
-                <span><b>{f.company}</b>{f.text && <span className="small muted today-text">{f.text}</span>}</span>
+                <span><b>{f.company}</b>{use && <> <span className="tag you" title={`${f.of}’s model uses ${b} figures`}>Use this one</span></>}
+                  {what && <span className="small muted today-text">{what}</span>}</span>
                 <span className="alert-act">
                   <a className="small" href={f.link} target="_blank" rel="noopener noreferrer">{k === 'annual_report' ? 'Report' : 'Filing'}</a>
                   {add && <a className="small" href={add} title={`Attach this annual report to ${f.of}’s documents`}

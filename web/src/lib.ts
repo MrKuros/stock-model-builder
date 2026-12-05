@@ -407,6 +407,7 @@ export interface ModelSummary {
   price?: number | null; values?: Record<Scenario, number | null>; implied?: number | null; growth?: number
   why?: string | null; flags?: number; reviewed_at?: string | null
   symbol?: string | null // NSE symbol when it was added by ticker
+  basis?: 'consolidated' | 'standalone' | null // the figures the model uses (a results filing on this basis updates it)
   ticker?: string | null // hosted demo: the Yahoo ticker Refresh prices quotes (the market feed's, or the listing's)
   new_results?: string[] | null // 5.3: years reported since you last marked it reviewed
   // 5.4: price is today's NSE price from the cache when there is one (values recomputed at it), price_saved the model's own

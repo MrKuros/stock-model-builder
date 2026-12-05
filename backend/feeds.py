@@ -33,7 +33,8 @@ TOPICS = {t: f"{NSE_ARCHIVE}/content/RSS/{f}.xml" for t, f in (
 # reads to update a model. A browser sends that link back, so results_xbrl lets through only these files
 XBRL_HOSTS = frozenset({"nsearchives.nseindia.in", "nsearchives.nseindia.com"})
 XBRL_PATH = re.compile(r"/corporate/xbrl/[A-Za-z0-9_-]{1,150}\.xml")
-RECENT_DAYS = 30  # some topic feeds stopped updating long ago: older items there aren't news
+BASIS_LOOKUPS = 8  # integrated filings one call labels group or company only (the feed holds the last day or two)
+RECENT_DAYS = 30 # some topic feeds stopped updating long ago: older items there aren't news
 REGULATORS = {"SEBI": "https://www.sebi.gov.in/sebirss.xml", "RBI": "https://www.rbi.org.in/pressreleases_rss.xml"}
 REG_HOSTS = frozenset({"www.sebi.gov.in", "www.rbi.org.in"})
 FEED_AGE = 15 * 60  # seconds a feed stays fresh: the exchanges' own feeds say 5 to 60 minutes
@@ -167,12 +168,57 @@ def results_xbrl(url):
     return f"https://{u.hostname}{u.path}"
 
 
+# The feed lists a company's group (consolidated) and company-only (standalone) results alike, and says nothing of
+# which is which. The file says it in one fact that comes after its list of periods, 15 to 75 KB in. So only the
+# start of the file is read, a part at a time (the .in archive host answers a Range request; the .com one sends it all).
+BASIS_PART, BASIS_PARTS = 64 << 10, 4
+BASIS_FACT = re.compile(rb"NatureOfReportStandaloneConsolidated[^>]*>\s*([A-Za-z -]+)<")
+_BASIS = {}  # link -> True (consolidated) or False (standalone): a filed document never changes
+
+
+def basis(c, url):
+    """Is this integrated filing group (consolidated, True) or company only (standalone, False)? None when it can't be
+    told. Read from the client's cached copy of the whole file when there is one, else from the start of the file
+    with ranged requests through the polite client; remembered for good."""
+    if url in _BASIS:
+        return _BASIS[url]
+    try:
+        url = results_xbrl(url)
+    except ValueError:
+        return None
+    p, data = c.path(url), b""
+    if p.is_file():
+        data = p.read_bytes()
+    else:
+        part = url.replace("nsearchives.nseindia.com/", "nsearchives.nseindia.in/")
+        for i in range(BASIS_PARTS):
+            meta = {}
+            try:
+                got = c.fetch(part, sources.MAX_XBRL, headers={"Range": f"bytes={i * BASIS_PART}-{(i + 1) * BASIS_PART - 1}"}, meta=meta)
+            except sources.Offline:
+                return None  # not remembered: asked again next time
+            r = re.fullmatch(r"bytes (\d+)-\d+/(\d+)", meta.get("range") or "")
+            if r and int(r[1]) != len(data):
+                return None  # not the part asked for
+            data += got
+            if not r or BASIS_FACT.search(data) or len(data) >= int(r[2]):
+                break  # the whole file came (no Content-Range), the fact is in, or the file ended
+    m = BASIS_FACT.search(data)
+    if len(_BASIS) > 5000:  # ponytail: forget everything now and then rather than track ages
+        _BASIS.clear()
+    _BASIS[url] = v = (not m[1].strip().lower().startswith((b"standalone", b"non"))) if m else None
+    return v
+
+
 def results_of(nse, company):
-    """The integrated-filing feed's items for one covered company ({symbol, name, code?}), newest first, and the
-    reason when the feed couldn't be read (else None)."""
+    """The integrated-filing feed's items for one covered company ({symbol, name, code?}), newest first, the first
+    BASIS_LOOKUPS with `consolidated` (basis), and the reason when the feed couldn't be read (else None)."""
     ours, _ = matcher([company])
     got, why = _get(nse, TOPICS["integrated"], nse_topic, "integrated")
-    return sorted((a for a in got if ours(a)), key=lambda a: a["published"] or "", reverse=True), why
+    items = sorted((a for a in got if ours(a)), key=lambda a: a["published"] or "", reverse=True)
+    for a in items[:BASIS_LOOKUPS]:
+        a["consolidated"] = basis(nse, a["link"])
+    return items, why
 
 
 def bse_announcements(data):
@@ -263,6 +309,8 @@ def today(nse, bse, reg, companies, now=None):
         for a in got:  # the feeds repeat some items: each kept once
             if (x := ours(a)) and (a["published"] or since) >= since:
                 filed.setdefault((topic, a["company"], a["text"], a["link"], a["published"]), {**a, "of": x.get("name")})
+    for a in [a for a in filed.values() if a["topic"] == "integrated"][:BASIS_LOOKUPS]:
+        a["consolidated"] = basis(nse, a["link"])
     big = []
     for kind, url in DEALS.items():
         got, why = _get(nse, url, deals, kind)

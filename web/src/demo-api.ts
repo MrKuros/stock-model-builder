@@ -122,7 +122,7 @@ async function detail(id: string, saved: ModelDoc, fetcher: typeof fetch, prices
       year: projection.years.at(-1) ?? parsed.years.at(-1) ?? '', revenue: projection.scenarios[doc.active].at(-1)?.[lender ? 'total_income' : 'revenue'] ?? null,
       price: value.price, values, implied: lender ? lv.implied_roe : value.scenarios.base.implied_growth,
       growth, flags: (parsed.forensic ?? []).filter(f => ['high', 'medium', 'low'].includes(f.severity)).length,
-      reviewed_at: doc.reviewed_at, symbol: doc.company.source?.symbol || null,
+      reviewed_at: doc.reviewed_at, symbol: doc.company.source?.symbol || null, basis: doc.company.source?.basis ?? null,
       price_saved: saved.valuation?.price ?? doc.company.market?.price ?? null, price_at: live?.at ?? doc.company.source?.price_at ?? doc.saved_at,
       price_live: !!live, ticker, sector: null, results_to: doc.company.dates.at(-1)?.slice(0, 10),
       new_results: record && (!doc.reviewed_at || doc.reviewed_at < record.recorded_at) ? record.new_years : null,
