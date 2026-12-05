@@ -115,7 +115,8 @@ ul.passed li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseli
 .odd-years { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); }
 .odd-years > li { padding: 12px 18px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; }
 .odd-years > li + li { border-top: 1px solid var(--rule); }
-.odd-years > li > .rk-act { grid-column: 2; grid-row: 1 / span 2; }
+.odd-years > li > * { grid-column: 1; }
+.odd-years > li > .rk-act { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
 .odd-years > li > .explain { grid-column: 1 / -1; }
 .odd-years h3 { font: 600 15px/1.35 var(--ui); }
 .rules-list { padding-left: 1.2em; display: grid; gap: 6px; }
@@ -172,3 +173,4 @@ ul.passed li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseli
 /* Board & management (Governance.tsx): text columns read left to right and wrap; a cell's note sits under it */
 .gov-t td.txt { text-align: left; white-space: normal; font: 13px var(--ui); min-width: 12ch; }
 .gov-t td .cell-sub { display: block; }
+.wb-in details.fold .paste { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
