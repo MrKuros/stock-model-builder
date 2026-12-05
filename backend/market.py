@@ -188,8 +188,8 @@ def _age():
     return None if sources.SITE_API else HOSTED_AGE  # a dated file never changes
 
 
-def _get(c, url, check, cached=False):
-    """The file's text, or None (no file: a weekend, a holiday, or today's not out yet)."""
+def _bytes(c, url, check, cached=False):
+    """The file's bytes, or None (no file: a weekend, a holiday, or today's not out yet)."""
     try:
         data, _ = c.get(url, max_age=_age(), check=check, cached=cached)
     except sources.NotFound:
@@ -201,38 +201,52 @@ def _get(c, url, check, cached=False):
     if not check(data):
         c.path(url).unlink(missing_ok=True)  # a block page cached before pages were checked
         raise sources.Offline("NSE sent a page instead of its daily file. Try again in a minute.")
-    return data.decode("utf-8-sig", "replace")
+    return data
 
 
-_latest = {}  # cache folder -> (time checked, date): today's file isn't asked for again within LATEST_AGE
+def _get(c, url, check, cached=False):
+    """The file's text, or None (no file that day)."""
+    data = _bytes(c, url, check, cached)
+    return None if data is None else data.decode("utf-8-sig", "replace")
 
 
-def latest(c, today=None):
-    """(date, text) of the latest full bhavcopy NSE has published; Offline when there's none in WALK days. Once NSE
-    refuses, only a kept copy is used. Older days' kept copies are deleted."""
+_latest = {}  # (cache folder, file pattern) -> (time checked, date): today's file isn't asked for again within LATEST_AGE
+
+
+def walk(c, url, check, today=None, what="bhavcopy", drop=None):
+    """(date, bytes) of the latest of NSE's dated daily files (`url` a pattern with the date in it); Offline when there's
+    none in WALK days. Once NSE refuses, only a kept copy is used. Older days' kept copies of `drop` (default `url`
+    alone) are deleted: never an archive. Market today's bhavcopy and the F&O bhavcopy (derivatives.py) both walk here."""
     today = today or datetime.now(IST).date()
-    seen = _latest.get(c.cache)
+    key = (c.cache, url)
+    seen = _latest.get(key)
     if seen and time.time() - seen[0] < LATEST_AGE and seen[1] <= today:
-        text = _get(c, BHAV.format(seen[1]), is_bhav, cached=True)
-        if text:
-            return seen[1], text
+        data = _bytes(c, url.format(seen[1]), check, cached=True)
+        if data:
+            return seen[1], data
     refused = None
     for k in range(WALK):
         d = today - timedelta(days=k)
         if d.weekday() > 4:
             continue
         try:
-            text = _get(c, BHAV.format(d), is_bhav, cached=refused is not None)
+            data = _bytes(c, url.format(d), check, cached=refused is not None)
         except sources.Offline as e:
             refused = e
             continue
-        if text:
-            _latest[c.cache] = (time.time(), d)
+        if data:
+            _latest[key] = (time.time(), d)
             for j in range(1, WALK + 7):  # never an archive: only the latest day stays
-                for url in (BHAV, HIGH_LOW):
-                    c.path(url.format(d - timedelta(days=j))).unlink(missing_ok=True)
-            return d, text
-    raise refused or sources.Offline(f"NSE has published no bhavcopy in the last {WALK} days.")
+                for u in drop or (url,):
+                    c.path(u.format(d - timedelta(days=j))).unlink(missing_ok=True)
+            return d, data
+    raise refused or sources.Offline(f"NSE has published no {what} in the last {WALK} days.")
+
+
+def latest(c, today=None):
+    """(date, text) of the latest full bhavcopy NSE has published (walk); its 52-week files go with it."""
+    d, data = walk(c, BHAV, is_bhav, today, drop=(BHAV, HIGH_LOW))
+    return d, data.decode("utf-8-sig", "replace")
 
 
 def snapshot(c, today=None):

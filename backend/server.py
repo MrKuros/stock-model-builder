@@ -4825,6 +4825,32 @@ app.post("/api/market/today")(market_today)
 app.post("/api/market/eod")(market_eod)
 # ---- end Market today ----
 
+# ---- Derivatives (F&O): NSE's published F&O bhavcopy and ban list, read by rules (derivatives.py) ----
+from backend import derivatives  # noqa: E402  kept with its endpoints
+
+
+def derivatives_company(req: SymbolRequest):
+    """A company's futures and options readings on the latest trading day ({fo: False} when NSE lists none for it).
+    NSE refusing is an `error`, never a failure."""
+    sym = _sym(req.symbol)
+    try:
+        return derivatives.company(nse(), sym)
+    except sources.Offline as e:
+        return {"error": str(e), "symbol": sym}
+
+
+def derivatives_library(req: SymbolsRequest):
+    """The library's F&O companies, the index futures and the ban list: one published file for all of them."""
+    try:
+        return derivatives.library(nse(), [s for s in req.symbols if sources.SYMBOL.fullmatch(s.strip().upper())])
+    except sources.Offline as e:
+        return {"error": str(e)}
+
+
+app.post("/api/derivatives/company")(derivatives_company)
+app.post("/api/derivatives/library")(derivatives_library)
+# ---- end Derivatives ----
+
 # ---- Board & management (Diligence): governance report, change disclosures and auditor, by rules (governance.py) ----
 from backend import governance  # noqa: E402  kept with its endpoint
 
