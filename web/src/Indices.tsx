@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { PageHead } from './Shell'
-import { placed } from './route'
-import { api, fmt, postJson, rs, signed, type Bands, type ModelDoc } from './lib'
+import { PageHead, slugOf } from './Shell'
+import { pathOf, placed } from './route'
+import { api, fmt, postJson, rs, signed, type Bands, type ModelDoc, type ModelSummary } from './lib'
+import { nseSymbol } from './Market'
+import { saveTags, useTags } from './Tags'
 import { LineChart, nth, useCached, when } from './Risk'
 import { T } from './Term'
 import { Notice } from './ui/Notice'
@@ -38,12 +40,12 @@ export const today = () => api<IndicesToday>('/api/indices', postJson({}))
 
 /** Indices (Library): every Nifty index on the latest trading day with its valuation, grouped; /indices/<name> is one
  * index over time. From NSE's published daily file (backend/indices.py). */
-export default function Indices({ sub }: { sub: string }) {
+export default function Indices({ sub, models }: { sub: string; models: ModelSummary[] | null }) {
   useEffect(() => {
     if (placed.once) document.getElementById('page-h')?.focus({ preventScroll: true })
     placed.once = true
   }, [sub])
-  return <main id="main" className="page indices" tabIndex={-1}>{sub ? <IndexDetail name={sub} /> : <IndexList />}</main>
+  return <main id="main" className="page indices" tabIndex={-1}>{sub ? <IndexDetail name={sub} models={models} /> : <IndexList />}</main>
 }
 
 function IndexList() {
@@ -107,7 +109,7 @@ const YEARS = [1, 3, 5, 10]
 const runs = new Map<string, History>() // what was read this session, per index and window
 
 /** One index: today's valuation, and its P/E, P/B and yield at each month end over 1-10 years against their median. */
-function IndexDetail({ name }: { name: string }) {
+function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | null }) {
   const [years, setYears] = useState(5)
   const [h, setH] = useState<History | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -175,6 +177,7 @@ function IndexDetail({ name }: { name: string }) {
       <p className="small-note">From NSE’s published daily indices files: the last trading day of each month and the latest day ({h.read} files,{' '}
         <a href={h.source} target="_blank" rel="noreferrer">latest file</a>).{h.missing.length > 0 && ` ${h.missing.length} month${h.missing.length === 1 ? '' : 's'} had no figure (the index didn’t exist yet, or no file was found).`}</p>
     </>}
+    <Constituents name={name} models={models} />
   </>
 }
 
@@ -229,5 +232,74 @@ export function IndexCompare({ b, doc }: { b: Bands; doc: ModelDoc }) {
         Not exactly like for like: NSE’s index figures use the last four quarters’ profit, this company’s P/E and P/B use its last reported year
         (as in the bands above), and its yield is that year’s dividends over today’s market value.</p>
     </>}
+  </section>
+}
+
+// ---------- members: NSE's published list of each index's companies (indices.members and constituents) ----------
+
+interface Members { error: string | null; members: Record<string, string[]>; read: number; total: number; complete: boolean }
+interface Constituent { name: string; industry: string; symbol: string; series: string; isin: string }
+interface ConstituentList { error: string | null; name: string; source: string; rows: Constituent[] }
+
+/** The server reads a few lists a call (each one kept a day): ask again until all are read or NSE refuses. */
+async function membersOf(companies: string[]): Promise<Members> {
+  let r = await api<Members>('/api/indices/members', postJson({ companies }))
+  for (let i = 0; i < 4 && !r.complete && !r.error; i++) r = await api<Members>('/api/indices/members', postJson({ companies }))
+  return r
+}
+
+/** "In indices: Nifty 50, Nifty 100, Nifty Bank…" for one NSE symbol, each a link to that index. */
+export function IndexMembers({ symbol }: { symbol: string }) {
+  const d = useCached<Members>(`members ${symbol}`, () => membersOf([symbol]))
+  if (!d) return <p className="small muted" role="status">Reading NSE’s lists of each index’s companies…</p>
+  const names = d.members?.[symbol] ?? []
+  return <>
+    <p><b>In indices:</b>{' '}
+      {names.length ? names.map((n, i) => <span key={n}>{i > 0 && ', '}<a href={indexHref(n)}>{n}</a></span>)
+        : d.error && !d.read ? 'not known yet' : `none of the ${d.total} Nifty indices read here`}
+      {!d.complete && names.length > 0 && ', and maybe more'}.</p>
+    <p className="small muted">An index is a basket of companies NSE picks by size or industry. Index funds and ETFs that follow it must hold these shares,
+      so joining or leaving one can move the price. From NSE’s published list of each index’s companies.{d.error && ` NSE stopped answering after ${d.read} of ${d.total} lists: ${d.error}`}</p>
+  </>
+}
+
+const SHOW = 100 // rows shown before "Show all"
+
+/** One index's companies from NSE's list, yours marked, with Open model or Model this; Keep as a list saves the ones
+ * you model as a list named after the index, for Coverage, Screens and Search. */
+function Constituents({ name, models }: { name: string; models: ModelSummary[] | null }) {
+  const d = useCached<ConstituentList>(`constituents ${name}`, () => api<ConstituentList>('/api/indices/constituents', postJson({ name })))
+  const book = useTags()
+  const [all, setAll] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const lib = new Map((models ?? []).map(m => [nseSymbol(m) ?? '', slugOf(m.id)] as const))
+  if (!d) return <p className="small muted" role="status">Reading NSE’s list of the companies in this index…</p>
+  if (d.error || !d.rows) return <p className="small muted">Companies in this index: {d.error}</p>
+  const yours = d.rows.filter(r => lib.has(r.symbol)), rest = d.rows.filter(r => !lib.has(r.symbol))
+  const rows = [...yours, ...rest], shown = all ? rows : rows.slice(0, SHOW)
+  const slugs = yours.map(r => lib.get(r.symbol)!)
+  const keep = () => book && saveTags({ ...book, lists: { ...book.lists, [d.name]: slugs } })
+    .then(() => setMsg(`Saved the list “${d.name}” with the ${slugs.length} you model. Press again after NSE changes the index.`))
+    .catch(e => setMsg(`Not saved: ${(e as Error).message}`))
+  return <section className="blk" aria-labelledby="ix-co-h">
+    <h2 id="ix-co-h">Companies in this index</h2>
+    <p className="small">{d.rows.length} companies. {yours.length ? `You model ${yours.length} of them, listed first.` : 'You model none of them yet.'}
+      {' '}NSE reviews the list twice a year (March and September).</p>
+    {slugs.length > 0 && book && !book.damaged && <p className="small"><button type="button" className="btn" onClick={() => void keep()}>Keep as a list</button>
+      {' '}<span className="muted">Saves the ones you model as the list “{d.name}”, to filter Coverage, Screens and Search by it.</span></p>}
+    {msg && <p className="small" role="status">{msg}</p>}
+    <TableWrap label={`Companies in ${d.name}`} units="as NSE lists them">
+      <table className="deal-table ix-table ix-co">
+        <thead><tr><th scope="col" className="txt">Company</th><th scope="col" className="txt">Your library</th><th scope="col" className="txt">Symbol</th>
+          <th scope="col" className="txt">NSE sector</th></tr></thead>
+        <tbody>{shown.map(r => { const slug = lib.get(r.symbol); return <tr key={r.symbol}>
+          <th scope="row" className="txt">{r.name}</th>
+          <td className="txt">{slug ? <a href={pathOf(slug, 'summary')}><b>Open model</b></a>
+            : <a href={`/add?symbol=${encodeURIComponent(r.symbol)}`} aria-label={`Model ${r.name}`}>Model this</a>}</td>
+          <td className="txt">{r.symbol}</td><td className="txt">{r.industry}</td></tr> })}</tbody>
+      </table>
+    </TableWrap>
+    {rows.length > SHOW && <p><button type="button" className="link" onClick={() => setAll(!all)}>{all ? `Show the first ${SHOW}` : `Show all ${rows.length}`}</button></p>}
+    <p className="small-note">From NSE’s <a href={d.source} target="_blank" rel="noreferrer">published list of the companies in {d.name}</a>, read when you open this page and kept a day.</p>
   </section>
 }

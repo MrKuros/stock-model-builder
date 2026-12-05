@@ -12,8 +12,8 @@ import { PriceChart } from './ui/PriceChart'
 import { niceTicks } from './Chart'
 import { useWidth } from './Ruler'
 import { api, fmt, money, postJson, px, rs, type Band, type Bands, type Delivery, type Eod, type ModelDoc, type Multiple, type Parsed, type PriceSeries, type Projection, type Technicals } from './lib'
-import { IndexCompare } from './Indices'
 import { FoCompany } from './Derivatives'
+import { IndexCompare, IndexMembers } from './Indices'
 
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
 const pc = (v: number | null | undefined) => fmt(v, 'pct')
@@ -87,6 +87,7 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
         <h2 id="rk-in-h">Prices</h2>
         <MarketFeed parsed={parsed} doc={doc} setDoc={setDoc} />
         {ncLine && <p className="small wide">NSE official close: {ncLine}. The exchange’s own closing price, beside Yahoo’s.</p>}
+        {nseSym && <div className="small wide"><IndexMembers symbol={nseSym} /></div>}
         {d.prices && <p className="small wide">{d.prices.close.length} days stored, {d.prices.dates[0]} to {d.prices.dates[d.prices.dates.length - 1]}
           {d.prices.index.some(x => x != null) ? ', with the index' : ', no index (no beta)'}.{' '}
           <button type="button" className="link" onClick={() => setDoc(x => ({ ...x, deals: { ...dealsOf(x), prices: null } }))}>Remove</button></p>}

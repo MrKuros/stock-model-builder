@@ -456,7 +456,7 @@ export default function App() {
           : route.top === 'screens'
           ? <Screens models={models} error={listError} />
           : route.top === 'indices'
-          ? <Indices sub={route.sub} />
+          ? <Indices sub={route.sub} models={models} />
           : route.top === 'market'
           ? <Market models={models} />
           : route.top === 'add'
