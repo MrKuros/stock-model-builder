@@ -1,4 +1,4 @@
-"""Today in your companies (backend/feeds.py): the exchanges' announcement feeds, NSE's ten per-topic feeds, NSE's daily bulk and block deal
+"""Today in your companies (backend/feeds.py): the exchanges' announcement feeds, NSE's eleven per-topic feeds, NSE's daily bulk and block deal
 files and SEBI's and RBI's press releases, read from saved copies; matched to covered companies by NSE symbol, BSE
 scrip code or name; the endpoint on the local and the hosted app. Run: uv run python -m tests.test_feeds"""
 import tempfile
@@ -87,7 +87,7 @@ class Feeds(unittest.TestCase):
         self.assertEqual(TestClient(server.app).post("/api/feeds/today", json={"companies": [{"name": "x" * 500}]}).status_code, 422)
 
     def test_topic_feeds_parsed(self):
-        """NSE's per-topic feeds: one parser for all ten, whatever each feed leaves out."""
+        """NSE's per-topic feeds: one parser for all eleven, whatever each feed leaves out."""
         def rows(topic):
             return feeds.nse_topic((F / FILES[feeds.TOPICS[topic]]).read_bytes(), topic)
         res = rows("results")[0]
@@ -135,7 +135,7 @@ class Feeds(unittest.TestCase):
         self.assertEqual({f["topic"] for f in out["filings"]}, {"results"}, "the other feeds still read")
         asked = Saved()
         feeds.today(asked, asked, asked, [])
-        self.assertEqual(len([u for u in asked.asked if u in feeds.TOPICS.values()]), 10, "each topic feed once")
+        self.assertEqual(len([u for u in asked.asked if u in feeds.TOPICS.values()]), 11, "each topic feed once")
 
     def test_only_published_files_are_read(self):
         """Every source here is a published file or feed: the hosted site's rule allows all of them."""

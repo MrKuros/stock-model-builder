@@ -912,10 +912,11 @@ def _q_row(x):
     return q
 
 
-def filing_quarters(filings, keep=12):
+def filing_quarters(filings, keep=12, have=None):
     """company["quarters"] from quarter filings (one basis), the last `keep` quarters. A fourth quarter is filed inside
-    the annual results, so it is the year less its first three quarters, when all three were filed; else left out."""
-    rows = {}
+    the annual results, so it is the year less its first three quarters, when all three were filed; else left out.
+    have: quarters the company already has ({dates, rows}), which the filings add to (a filing's quarter wins)."""
+    rows = {d: {k: v[i] for k, v in have["rows"].items()} for i, d in enumerate(have["dates"])} if have else {}
     for f in filings:
         end = _iso(f.get("period_end") or "")
         if end and f.get("kind") == "quarter":
@@ -936,7 +937,7 @@ def filing_quarters(filings, keep=12):
     dates = dates[i:][-keep:]
     if not dates:
         return None
-    return {"dates": dates, "rows": {k: [rows[d][k] for d in dates] for k in QUARTERS.values()}}
+    return {"dates": dates, "rows": {k: [rows[d].get(k) for d in dates] for k in QUARTERS.values()}}
 
 
 def _month_end(d, months):

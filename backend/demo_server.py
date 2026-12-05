@@ -514,6 +514,24 @@ def feeds_today(req: server.TodayRequest, request: Request):
     return server.feeds_today(req)
 
 
+# Results just filed: NSE's integrated-filing feed and the XBRL file a feed item links to (published archive files,
+# fetched when a visitor asks, never stored here: the visitor's browser keeps the model)
+@app.post("/api/results/latest")
+def results_latest(req: server.ResultsLatestRequest, request: Request):
+    if not pdf_ai.allow("results:" + _client(request), limit=int(os.environ.get("RESULTS_LIMIT", "30"))):
+        raise HTTPException(429, "Too many results lookups from this connection. Wait a few minutes and try again.")
+    return server.results_latest(req)
+
+
+@app.post("/api/results/filing")
+def results_filing(req: server.FeedFilingRequest, request: Request):
+    if req.company:
+        _bounded(req.company)
+    if not pdf_ai.allow("results:" + _client(request), limit=int(os.environ.get("RESULTS_LIMIT", "30"))):
+        raise HTTPException(429, "Too many results lookups from this connection. Wait a few minutes and try again.")
+    return server.feed_filing(req, {}, keep=False)
+
+
 @app.post("/api/funds/holders")
 async def funds_upload(request: Request, file: UploadFile, companies: str = Form("[]")):
     if not pdf_ai.allow("funds:" + _client(request), limit=int(os.environ.get("FUNDS_LIMIT", "10"))):

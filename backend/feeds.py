@@ -28,7 +28,11 @@ TOPICS = {t: f"{NSE_ARCHIVE}/content/RSS/{f}.xml" for t, f in (
     ("results", "Financial_Results"), ("annual_report", "Annual_Reports"), ("board_meeting", "Board_Meetings"),
     ("corporate_action", "Corporate_action"), ("shareholding", "Shareholding_Pattern"), ("voting", "Voting_Results"),
     ("related_party", "Related_Party_Trans"), ("buyback", "Daily_Buyback"), ("deviation", "Statement_Of_Deviation"),
-    ("pledge_reason", "Sast_ReasonForEncumbrance"))}
+    ("pledge_reason", "Sast_ReasonForEncumbrance"), ("integrated", "Integrated_Filing_Financials"))}
+# "integrated": results in SEBI's combined format (integrated filing), each item linked to its XBRL file, which the app
+# reads to update a model. A browser sends that link back, so results_xbrl lets through only these files
+XBRL_HOSTS = frozenset({"nsearchives.nseindia.in", "nsearchives.nseindia.com"})
+XBRL_PATH = re.compile(r"/corporate/xbrl/[A-Za-z0-9_-]{1,150}\.xml")
 RECENT_DAYS = 30  # some topic feeds stopped updating long ago: older items there aren't news
 REGULATORS = {"SEBI": "https://www.sebi.gov.in/sebirss.xml", "RBI": "https://www.rbi.org.in/pressreleases_rss.xml"}
 REG_HOSTS = frozenset({"www.sebi.gov.in", "www.rbi.org.in"})
@@ -130,7 +134,8 @@ def _detail(desc):
 def nse_topic(data, topic):
     """One of NSE's TOPICS feeds -> [{topic, company, symbol, text, link, published, exchange}]. The title is the
     company, sometimes with more after " - " ("... Limited - Ex-Date: 09-Dec-2026"); the description "KEY : value"
-    parts; the link the filing, or empty (then the feed's own page on NSE); pubDate in one of NSE_TIMES, or empty
+    parts, or plain values whose first names the feed ("Integrated Filing- Financials|Revision|EPS Discrepancy": the
+    rest is kept, "Revision · EPS Discrepancy"); the link the filing, or empty (then the feed's own page on NSE); pubDate in one of NSE_TIMES, or empty
     (then the date and time in the file name, ..._04122026192542.pdf)."""
     home = (_root(data).findtext("channel/link") or "").strip()
     out = []
@@ -138,10 +143,36 @@ def nse_topic(data, topic):
         title, link = " ".join(it.get("title", "").split()), it.get("link", "")
         m = re.match(r"(.*?)\s+-\s+(\w[\w -]*:.*)$", title)  # "Company - Ex-Date: 09-Dec-2026"
         d = _when(it.get("pubDate"), *NSE_TIMES) or ((s := re.search(r"_(\d{14})[_.]", link)) and _when(s.group(1), "%d%m%Y%H%M%S"))
+        desc = it.get("description", "")
+        what = _detail(desc) if ":" in desc else " · ".join(p.strip() for p in desc.split("|")[1:] if p.strip())
         out.append({"topic": topic, "company": m.group(1) if m else title, "symbol": _symbol(link), "exchange": "NSE",
-                    "text": " · ".join(x for x in (m and _detail(m.group(2)), _detail(it.get("description", ""))) if x),
+                    "text": " · ".join(x for x in (m and _detail(m.group(2)), what) if x),
                     "link": link or home, "published": d.isoformat() if d else None})
     return out
+
+
+def results_xbrl(url):
+    """A results XBRL link from the integrated-filing feed, checked before anything is fetched (a browser sends it):
+    https, NSE's archive host, one file under /corporate/xbrl/, nothing more (no port, login, query or odd
+    characters). -> the link to fetch, or ValueError."""
+    u = urllib.parse.urlsplit((url or "").strip())
+    try:
+        port = u.port
+    except ValueError:  # a port that isn't a number
+        port = -1
+    if (u.scheme != "https" or u.hostname not in XBRL_HOSTS or port is not None or "@" in u.netloc
+            or u.query or u.fragment or not XBRL_PATH.fullmatch(u.path)):
+        raise ValueError("Only a results file on NSE's archive (https://nsearchives.nseindia.in/corporate/xbrl/…xml) "
+                         "can be read this way.")
+    return f"https://{u.hostname}{u.path}"
+
+
+def results_of(nse, company):
+    """The integrated-filing feed's items for one covered company ({symbol, name, code?}), newest first, and the
+    reason when the feed couldn't be read (else None)."""
+    ours, _ = matcher([company])
+    got, why = _get(nse, TOPICS["integrated"], nse_topic, "integrated")
+    return sorted((a for a in got if ours(a)), key=lambda a: a["published"] or "", reverse=True), why
 
 
 def bse_announcements(data):

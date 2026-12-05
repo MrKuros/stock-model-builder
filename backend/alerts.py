@@ -55,9 +55,10 @@ KINDS = {
     "promoter_buy": ("event", False, "events"),
     "results_filed": ("event", False, "/#today-h"), "annual_report": ("event", False, "documents"),
 }
-# the alerts read from NSE's per-topic feeds (feeds.TOPICS, the Today panel's `filings`): kind -> (topic, what it says)
-TOPIC_ALERTS = {"results_filed": ("results", "filed financial results on NSE"),
-                "annual_report": ("annual_report", "published its annual report on NSE")}
+# the alerts read from NSE's per-topic feeds (feeds.TOPICS, the Today panel's `filings`): kind -> (topics, what it says).
+# Results come in two feeds: the older results feed and the integrated filing (SEBI's combined format, from 2025)
+TOPIC_ALERTS = {"results_filed": (("results", "integrated"), "filed financial results on NSE"),
+                "annual_report": (("annual_report",), "published its annual report on NSE")}
 RATING_BAD = re.compile(r"downgrad|lowered|negative|watch with negative|\bRWN\b|credit watch|rating watch", re.I)
 
 
@@ -220,10 +221,10 @@ def _events(a, f):
         got = _list(f.get("topics"))
         if got is None:
             return None
-        topic, says = TOPIC_ALERTS[k]
-        return [(f"{topic}{x.get('published')}{x.get('text')}{x.get('link')}", str(x.get("published") or ""),
+        topics, says = TOPIC_ALERTS[k]
+        return [(f"{x['topic']}{x.get('published')}{x.get('text')}{x.get('link')}", str(x.get("published") or ""),
                  f"{n} {says}" + (f": {x['text'][:120]}." if x.get("text") else "."), x.get("link") or None)
-                for x in got if x.get("topic") == topic]
+                for x in got if x.get("topic") in topics]
     if k == "deal":
         got = _list(f.get("deals"))
         if got is None:

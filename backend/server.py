@@ -5186,6 +5186,99 @@ def feeds_today(req: TodayRequest):
     return feeds.today(nse(), bse(), regulators(), [c.model_dump() for c in req.companies])
 
 
+# ---- Results just filed (NSE's integrated-filing feed): "Update model with these results" in one click. The filing is
+# read like an XBRL upload (/api/xbrl); the client sends it on to /api/track/apply, as Check for new results does ----
+
+class ResultsLatestRequest(BaseModel):
+    company: Covered
+
+
+@app.post("/api/results/latest")
+def results_latest(req: ResultsLatestRequest):
+    """The results this company filed in NSE's integrated-filing feed (its latest few days), newest first."""
+    items, why = feeds.results_of(nse(), req.company.model_dump())
+    return {"items": items, "problem": why}
+
+
+class FeedFilingRequest(BaseModel):
+    url: str = Field(max_length=500)  # a feed item's link; feeds.results_xbrl decides whether it is fetched
+    company: Company | None = None  # the open model's company: the filing is checked against it and its period added
+
+
+def with_filing(co: Company, f):
+    """co with the filing's period added by rules -> (company dict, None), or (None, why not, in plain words). A
+    quarter right after the model's last one joins its quarters (an annual filing also gives the fourth quarter when
+    the three before it are there); a year about a year after the last one becomes a reported year (filing_row). A
+    period the model has, a gap, the other basis (consolidated or standalone) or a half year adds nothing."""
+    c, f_end = co.model_dump(), model._iso(f.get("period_end") or "")
+    lend, basis, q = c.get("kind") == "lender", (c.get("source") or {}).get("basis"), c.get("quarters")
+    if f_end is None:
+        return None, "The filing doesn’t say which period it covers."
+    if f.get("consolidated") is not None and basis in ("consolidated", "standalone") and f["consolidated"] != (basis == "consolidated"):
+        return None, (f"This is the {'consolidated' if f['consolidated'] else 'standalone'} filing and the model uses "
+                      f"{basis} figures. A company with subsidiaries files both: use its other filing.")
+    if f.get("kind") == "annual":
+        last = c["dates"][-1]
+        if f_end <= last:
+            return None, f"The model already has {model.fy(f_end)}."
+        if not 330 <= (f_end - last).days <= 400:
+            return None, f"The model’s last year is {model.fy(last)}, so {model.fy(f_end)} would leave a gap. Add the missing year first."
+        row = (lender.filing_row if lend else model.filing_row)(f["facts"])
+        if row is None:
+            return None, "The filing has no balance sheet, so its year can’t be added."
+        new = (lender.derive if lend else model._derive)([c["hist"][-1], row])[-1]  # the years before stay as they are
+        m, src, n = c["market"], c.get("source"), len(c["dates"])
+        pad = lambda xs: [*(xs or [None] * n), None]  # noqa: E731  no price or share count yet for the new year
+        c.update(dates=[*c["dates"], f_end], hist=[*c["hist"], new],
+                 market={**m, "price_hist": pad(m.get("price_hist")), "shares_hist": pad(m.get("shares_hist"))})
+        if src:
+            c["source"] = {**src, "years": {**(src.get("years") or {}), model.fy(f_end): "NSE filing"}}
+        if not lend:
+            c["quarters"] = model.filing_quarters([f], keep=max(12, len(q["dates"]) if q else 0), have=q) or q
+        return c, None
+    if f.get("kind") != "quarter":
+        return None, "This filing covers a half year; the model takes years and quarters, so it adds no period."
+    if lend:
+        return None, "Bank and NBFC models don’t keep quarters yet, so a quarter adds nothing to the model."
+    qd = q["dates"] if q else []
+    if qd and f_end <= qd[-1]:
+        return None, f"The model already has the quarter to {f_end:%b %Y}."
+    if qd and not 80 <= (f_end - qd[-1]).days <= 100:
+        return None, f"The model’s quarters run to {qd[-1]:%b %Y}, so {f_end:%b %Y} would leave a gap. Add the missing quarter first."
+    return {**c, "quarters": model.filing_quarters([f], keep=max(12, len(qd)), have=q)}, None
+
+
+def feed_filing(req: FeedFilingRequest, mappings=None, keep=True):
+    """A results XBRL from the integrated-filing feed, fetched (only links feeds.results_xbrl allows, through the
+    polite client, size-capped) and read like an upload -> {filing, company: the open model's with the filing's period
+    added (with_filing) or None, why: the reason when None}. keep: the raw file is kept to be read again when a
+    mapping is approved, as an upload's is (not on the hosted site)."""
+    try:
+        url = feeds.results_xbrl(req.url)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    c = nse()
+    try:
+        data, _ = c.get(url, None, sources.MAX_XBRL)  # a filed document never changes: cached for good
+        x = model.parse_xbrl(data, mappings=mappings, company=req.company.model_dump() if req.company else None)
+    except sources.Offline as e:
+        raise HTTPException(503, str(e))
+    except ValueError as e:
+        c.path(url).unlink(missing_ok=True)  # a block page or a bad file: fetched again next time
+        raise HTTPException(422, f"NSE’s file couldn’t be read as results: {e}")
+    fid = hashlib.sha1(data).hexdigest()[:12]
+    if keep:
+        _write(MODELS / FILINGS / f"{fid}.xml", data)
+    f = {"id": fid, "file": url.rsplit("/", 1)[-1], "url": url, **x}
+    new, why = with_filing(req.company, f) if req.company else (None, None)
+    return {"filing": f, "company": new and Company.model_validate(new).model_dump(mode="json"), "why": why}
+
+
+@app.post("/api/results/filing")
+def results_filing(req: FeedFilingRequest):
+    return feed_filing(req, load_mappings(MODELS))
+
+
 # ---- Dividends (Monitor & publish · Dividends) and Coverage's calendar of ex-dates and board meetings (dividends.py) ----
 from backend import dividends  # noqa: E402  kept with its endpoints
 
