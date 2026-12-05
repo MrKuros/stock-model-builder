@@ -324,9 +324,9 @@ function labelled(lo: number, hi: number, fmtY: (v: number) => string) {
   return ticks
 }
 
-export function LineChart({ dates, lines, band, fmtY, label, step = 'week' }: { dates: string[]; lines: Line[]; band?: [number, number]; fmtY: (v: number) => string; label: string; step?: 'week' | 'month' | 'year' }) {
+export function LineChart({ dates, lines, band, fmtY, label, step = 'week' }: { dates: string[]; lines: Line[]; band?: [number, number]; fmtY: (v: number) => string; label: string; step?: 'week' | 'month' | 'quarter' | 'year' }) {
   const per = step === 'week' ? { every: 'weekly', one: 'Week to', hover: 'a week’s' } : step === 'year' ? { every: 'yearly', one: 'Year to', hover: 'a year’s' }
-    : { every: 'month ends', one: 'Month end', hover: 'a month’s' }
+    : step === 'quarter' ? { every: 'quarter ends', one: 'Quarter end', hover: 'a quarter’s' } : { every: 'month ends', one: 'Month end', hover: 'a month’s' }
   const [box, w] = useWidth<HTMLDivElement>(640)
   const [hover, setHover] = useState<number | null>(null)
   const n = dates.length

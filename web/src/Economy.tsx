@@ -1,4 +1,4 @@
-import { api, clock } from './lib'
+import { api, clock, noNegZero } from './lib'
 import { Notice } from './ui/Notice'
 import { PageHead } from './ui/PageHead'
 import { LineChart, useCached } from './Risk'
@@ -14,7 +14,8 @@ export interface EconomyData { series: EcoSeries[]; problems: string[]; fetched:
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const month = (iso: string) => `${MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`
 const day = (iso: string) => `${+iso.slice(8, 10)} ${month(iso)}`
-const pct = (v: number) => `${v.toFixed(2)}%`
+/** A rate with a typographic minus, never −0: 2 decimals for the latest figure, 1 on a chart's axis. */
+const pct = (v: number, d = 2) => `${noNegZero(v.toFixed(d)).replace('-', '−')}%`
 const mi = (iso: string) => +iso.slice(0, 4) * 12 + +iso.slice(5, 7) - 1
 const monthEnd = (i: number) => new Date(Date.UTC(Math.floor(i / 12), i % 12 + 1, 0)).toISOString().slice(0, 10)
 /** One point a month, with a month that has no figure left empty: the chart breaks there (the months between RBI's
@@ -61,7 +62,7 @@ export default function Economy() {
           <h3>{s.name}</h3>
           <p className="eco-now"><b className="num">{pct(s.latest.value)}</b> <span className="small muted">{s.latest.period}</span></p>
           <p className="small">{s.meaning}</p>
-          {pts.length > 1 && <LineChart dates={pts.map(p => p.date)} label={s.name} step="month" fmtY={v => `${v.toFixed(1)}%`}
+          {pts.length > 1 && <LineChart dates={pts.map(p => p.date)} label={s.name} step={s.frequency === 'quarterly' ? 'quarter' : 'month'} fmtY={v => pct(v, 1)}
             lines={[{ key: s.key, cls: 'px', values: pts.map(p => p.value), main: true }]} />}
           <Source s={s} />
         </li> })}</ul>}
