@@ -7,6 +7,7 @@ import { Checks, useAi } from './Sources'
 import { Confirm, Next, PageHead, Src, Stepper } from './Shell'
 import { shortName } from './Note'
 import { LenderReadout, isLender } from './Lender'
+import { InsurerReadout, insurerOf } from './Insurer'
 import { useHref } from './route'
 import { T } from './Term'
 import {
@@ -40,6 +41,38 @@ export const PLAIN: Record<string, [string, string]> = {
   adv_assets: ['Advances % of total assets', 'sets total assets from the loan book'],
   rwa_density: ['RWA % of total assets', 'risk-weighted assets, for the capital ratio'],
   cet1_min: ['CET1 floor', 'equity is raised at year end below it'],
+  // insurers (insurer.DRIVERS)
+  gwp_growth: ['GWP growth', 'YoY growth in gross written premium'],
+  retention: ['Retention', 'NWP ÷ GWP: premium kept after reinsurance'],
+  earned: ['Earned ÷ written', 'NEP ÷ NWP'],
+  loss_ratio: ['Loss ratio', 'claims incurred ÷ NEP'],
+  expense_ratio: ['Expense ratio', 'commission and opex ÷ NWP'],
+  inv_yield: ['Investment yield', 'income ÷ opening investments and cash'],
+  float_pct: ['Float % of NWP', 'investments not funded by net worth'],
+  other_pct: ['Other income less costs', '% of NEP'],
+  rsm_pct: ['Required solvency margin', '% of premium; sets the solvency ratio'],
+  solvency_min: ['Solvency floor', 'equity is raised at year end below it'],
+  ape_growth: ['APE growth', 'YoY growth in new business (APE)'],
+  conservation: ['Conservation', 'renewal ÷ last year’s first-year + renewal premium'],
+  vnb_margin: ['VNB margin', 'VNB ÷ APE'],
+  ev_unwind: ['EV unwind', 'expected return on EV before new business'],
+  exp_ratio: ['Expense ratio', 'commission and opex ÷ gross premium'],
+  roe_stat: ['Statutory return', 'PAT ÷ opening net worth'],
+}
+/** An insurer's drivers in the three tiers, and their rules (insurer.defaults). */
+const I_TOP: Record<string, string[]> = { general: ['gwp_growth', 'loss_ratio', 'expense_ratio'], life: ['ape_growth', 'vnb_margin', 'conservation'] }
+const I_ALSO: Record<string, string[]> = { general: ['inv_yield', 'retention', 'earned', 'tax_rate', 'payout'], life: ['ev_unwind', 'exp_ratio', 'roe_stat', 'payout'] }
+const I_RULE: Record<string, string> = {
+  gwp_growth: 'Median of the last 3 years’ GWP growth', ape_growth: 'Median of the last 3 years’ APE growth',
+  retention: '3-yr ratio of sums: NWP ÷ GWP', earned: '3-yr ratio of sums: NEP ÷ NWP', loss_ratio: '3-yr ratio of sums: claims ÷ NEP',
+  expense_ratio: '3-yr ratio of sums: commission and opex ÷ NWP', inv_yield: '3-yr ratio of sums: investment income ÷ opening investments and cash',
+  float_pct: 'Last reported year, so investments start where the books end', other_pct: '3-yr ratio of sums: other income less other costs ÷ NEP',
+  tax_rate: '3-yr ratio of sums: tax ÷ PBT', payout: '3-yr ratio of sums: dividends paid ÷ PAT',
+  rsm_pct: 'Last reported year: net worth ÷ (filed solvency ratio × premium), so the first forecast ratio is the filed one',
+  solvency_min: 'IRDAI’s control level, 1.5x', conservation: '3-yr ratio of sums: renewal premium ÷ last year’s first-year and renewal premium',
+  vnb_margin: 'Last reported year’s VNB ÷ APE (VNB typed or read from the investor presentation; 0 until then)',
+  ev_unwind: 'A typical 9% (Indian life insurers’ EV walks show 8–10%); not filed, so type the company’s own',
+  exp_ratio: '3-yr ratio of sums: commission and opex ÷ gross premium', roe_stat: '3-yr ratio of sums: PAT ÷ opening net worth',
 }
 /** A lender's drivers in the same three tiers, and their rules (lender.defaults). */
 const L_TOP = ['adv_growth', 'nim', 'credit_cost']
@@ -88,12 +121,12 @@ const RULE: Record<string, string> = {
 }
 /** The rule texts say "3-yr"; with fewer reported years the defaults use what there is. */
 const windowed = (t: string, years: number) => years >= 4 ? t : t.replace(/3-yr (revenue )?CAGR/g, (_, r = '') => years - 1 === 1 ? `1-yr ${r}growth` : `${years - 1}-yr ${r}CAGR`).replace(/3-yr/g, `${Math.min(3, years)}-yr`)
-const ruleOf = (k: string, lender = false) => (lender ? L_RULE[k] : RULE[k]) ?? '3-yr ratio of sums (each year weighted by its size)'
+const ruleOf = (k: string, lender = false, insurer = false) => (insurer ? I_RULE[k] : lender ? L_RULE[k] : RULE[k]) ?? '3-yr ratio of sums (each year weighted by its size)'
 // payout, other income, interest and minorities don't move a cash-flow-to-firm value (model.IMPACT)
 const NO_VALUE = new Set(['payout', 'oi_pct', 'int_rate', 'mi_pct', 'debt_change'])
 // defaults an attached annual filing or an approved note can move (payables, cash-flow capex, a business moved out);
 // inventory days and COGS come from the export
-export const UPGRADED = ['dpo', 'ol_pct', 'capex_pct', 'ebitda_margin']
+export const UPGRADED = ['dpo', 'ol_pct', 'capex_pct', 'ebitda_margin', 'vnb_margin'] // vnb_margin: a typed VNB (insurer)
 /** "Payable days" -> "payable days", "EBITDA margin" stays. */
 export const lower = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1))
 /** A default the filings moved, offered to all three cases in one click: the case's value now, the new default. */
@@ -129,7 +162,8 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
   const href = useHref()
   const ai = useAi()
   const { company, years: histYears, ratios, defaults, drivers } = parsed
-  const lender = isLender(parsed)
+  const lender = isLender(parsed), ins = insurerOf(parsed)
+  const bank = lender && !ins // a bank or NBFC: its names, units and words
   const { n, active, scenarios } = doc
   const a = scenarios[active]
   const setA = (f: (p: Paths) => Paths) =>
@@ -177,9 +211,9 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
     if (p) return <Src kind="you">Edited · from {docOf(p)} p. {p.source.page}</Src>
     const yearly = valueOf(k).path
     if (s === 'analyst' && yearly) return <Src kind="you">From the analyst’s forecast, year by year: {yearly.map(x => fmt(x, kind)).join(', ')}</Src>
-    if (s === 'manual' || (s !== 'history' && isYou(k))) return <Src kind="you">Edited · default {path(seeded[active][k], kind, lender)}</Src>
-    return <Src kind="rule">Default: {parsed.default_notes?.[k] ?? windowed(k === 'debt_change' ? 'zero' : k === 'growth' ? '3-yr CAGR' : lender && ['adv_assets', 'rwa_density'].includes(k) ? 'last year'
-      : k === 'cet1_min' ? 'regulatory floor + cushion' : k === 'adv_growth' ? '3-yr median' : '3-yr history', parsed.years.length)}</Src>
+    if (s === 'manual' || (s !== 'history' && isYou(k))) return <Src kind="you">Edited · default {path(seeded[active][k], kind, bank)}</Src>
+    return <Src kind="rule">Default: {parsed.default_notes?.[k] ?? windowed(k === 'debt_change' ? 'zero' : k === 'growth' ? '3-yr CAGR' : lender && ['adv_assets', 'rwa_density', 'float_pct', 'rsm_pct'].includes(k) ? 'last year'
+      : k === 'cet1_min' ? 'regulatory floor + cushion' : k === 'solvency_min' ? 'IRDAI control level' : ['adv_growth', 'gwp_growth', 'ape_growth'].includes(k) ? '3-yr median' : '3-yr history', parsed.years.length)}</Src>
   }
   const impact = v?.note?.impact
   const be = v?.note?.breakevens ?? {}
@@ -196,14 +230,14 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
   const resetActive = () => setDoc(d => ({ ...d, scenarios: { ...d.scenarios, [active]: seeded[active] },
     assumption_sources: { ...d.assumption_sources, [active]: {} } }))
   const dioUsed = (ratios[nHist - 1]?.dio ?? 0) >= 1
-  const top = lender ? L_TOP : TOP
-  const also = (lender ? L_ALSO : ALSO).filter(k => shown(k) && (k !== 'dio' || dioUsed))
+  const top = ins ? I_TOP[ins] : lender ? L_TOP : TOP
+  const also = (ins ? I_ALSO[ins] : lender ? L_ALSO : ALSO).filter(k => shown(k) && (k !== 'dio' || dioUsed))
   const rest = drivers.map(d => d[0]).filter(k => shown(k) && !top.includes(k) && !also.includes(k))
   const restEdited = rest.filter(isYou).length
   const ownCount = drivers.map(d => d[0]).filter(k => shown(k) && (srcOf(k) === 'manual' || !!propOf(srcOf(k)) || (srcOf(k) !== 'history' && isYou(k)))).length
 
   const row = (k: string, big = false) => (
-    <DriverRow key={k} k={k} big={big} lender={lender} kind={kindOf(k)} open={open === k} onToggle={() => setOpen(o => (o === k ? null : k))}
+    <DriverRow key={k} k={k} big={big} lender={bank} kind={kindOf(k)} open={open === k} onToggle={() => setOpen(o => (o === k ? null : k))}
       value={valueOf(k)} rule={seeded[active][k]} you={!!propOf(srcOf(k)) || srcOf(k) === 'manual' || (srcOf(k) !== 'history' && isYou(k))}
       src={srcWords(k)} history={ratios.map(r => r[k])} years={histYears} effect={perStep(k, impact, kindOf(k), lender)} need={needOf(k)} name={name}
       burn={burnOf(k)} onChange={p => setA(prev => ({ ...prev, [k]: boundPath(k, p) }))} onReset={() => resetOne(k)}>
@@ -219,7 +253,13 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
   return (
     <>
       <PageHead page="forecast"
-        purpose={lender ? <>Loan growth, <T k="nim" />, <T k="credit_cost" />, <T k="cost_income" /> and a <T k="cet1" /> floor: rule defaults from {name}’s last
+        purpose={ins === 'life' ? <><T k="ape" /> growth, <T k="vnb_margin" />, renewals and a <T k="solvency" /> floor: rule defaults from {name}’s
+          {' '}{parsed.years.length} reported years (insurers file results in XBRL from FY2025), and your edits. Every edit re-runs the forecast and the
+          appraisal value; no AI.</>
+          : ins ? <><T k="gwp" /> growth, <T k="loss_ratio" />, <T k="expense_ratio" />, investment yield and a <T k="solvency" /> floor: rule defaults
+          from {name}’s {parsed.years.length} reported years (insurers file results in XBRL from FY2025), and your edits. Every edit re-runs the forecast
+          and the residual-income value; no AI.</>
+          : lender ? <>Loan growth, <T k="nim" />, <T k="credit_cost" />, <T k="cost_income" /> and a <T k="cet1" /> floor: rule defaults from {name}’s last
           {' '}{Math.min(3, parsed.years.length)} reported years, and your edits. Every edit re-runs the statements and residual-income value; no AI.</>
           : <>The drivers of the three-statement forecast: rule defaults from {name}’s last {Math.min(3, parsed.years.length)} reported years, and your edits.
           Every edit re-runs the statements and the DCF; no AI.</>}
@@ -231,8 +271,8 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
 
       <div className="f-tool">
         <p>Editing the <b>{NAMES[active]}</b> scenario <span className="small muted">(switch in the top bar)</span></p>
-        <button type="button" className="btn" aria-expanded={suggest} aria-controls="draft" onClick={() => setSuggest(s => !s)}>
-          Suggest from documents <span className="ai-tag">AI</span></button>
+        {!ins && <button type="button" className="btn" aria-expanded={suggest} aria-controls="draft" onClick={() => setSuggest(s => !s)}>
+          Suggest from documents <span className="ai-tag">AI</span></button>}
       </div>
       <p className="status-line" aria-live="polite">
         {proj && offIdx < 0 && <span className="ok">Balance sheet balances in all forecast years</span>}
@@ -244,7 +284,7 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
       {upgrades.length > 0 && (
         <div className="banner" role="status">
           <p>Rule defaults moved after filings or approved notes changed:{' '}
-            {upgrades.map((u, i) => <span key={u.key}>{i > 0 && '; '}{lower(inputName(u.key, u.label, lender))} {fmt(u.from, u.kind)} → <b className="num">{fmt(u.to, u.kind)}</b></span>)}.
+            {upgrades.map((u, i) => <span key={u.key}>{i > 0 && '; '}{lower(inputName(u.key, u.label, bank))} {fmt(u.from, u.kind)} → <b className="num">{fmt(u.to, u.kind)}</b></span>)}.
             Assumptions unchanged.</p>
           <div className="banner-act"><button type="button" className="btn" onClick={onApply}>Use new defaults</button>
             <button type="button" className="link" onClick={onKeep}>Keep mine</button></div>
@@ -255,7 +295,9 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
 
       <section className="f-tier" aria-labelledby="t1-h" id="inputs">
         <h2 id="t1-h">Key value drivers</h2>
-        <p className="why">{lender ? 'Loan growth, NIM and credit cost carry most of the fair-value sensitivity.'
+        <p className="why">{ins === 'life' ? 'APE growth and VNB margin carry most of the fair-value sensitivity.'
+          : ins ? 'Premium growth and the loss and expense ratios carry most of the fair-value sensitivity.'
+          : lender ? 'Loan growth, NIM and credit cost carry most of the fair-value sensitivity.'
           : 'Revenue growth and EBITDA margin carry most of the fair-value sensitivity.'}</p>
         <ul className="drows big">{top.filter(shown).map(k => row(k, true))}</ul>
       </section>
@@ -269,7 +311,8 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
         <ul className="drows">{rest.map(k => row(k))}</ul>
       </details>
       <details className="fold f-more">
-        <summary><span><b>Copy or reset scenarios</b> · bear/bull = base {lender ? '∓/±3 pp loan growth, ∓/±15 bps NIM, ±/∓25 bps credit cost'
+        <summary><span><b>Copy or reset scenarios</b> · bear/bull = base {ins === 'life' ? '∓/±3 pp APE growth, ∓/±2 pp VNB margin'
+          : ins ? '∓/±3 pp GWP growth, ±/∓2 pp loss ratio' : lender ? '∓/±3 pp loan growth, ∓/±15 bps NIM, ±/∓25 bps credit cost'
           : '∓/±3 pp revenue growth, ∓/±1.5 pp EBITDA margin'}</span></summary>
         <div className="next-act">
           <button type="button" className="btn" onClick={() => copyBase(setDoc, scenarios)}>Re-seed bear and bull from base</button>
@@ -282,7 +325,8 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
 
       {lender ? <section className="f-tier" aria-labelledby="proj-h" id="projection">
         <h2 id="proj-h">Forecast output</h2>
-        <LenderReadout parsed={parsed} projection={projection} active={active} n={n} />
+        {ins ? <InsurerReadout parsed={parsed} projection={projection} active={active} n={n} />
+          : <LenderReadout parsed={parsed} projection={projection} active={active} n={n} />}
       </section> : <Produces parsed={parsed} projection={projection} active={active} n={n} borrowed={borrowed} />}
       <Next lead={lender ? 'Full projected P&L, balance sheet and ratios.' : 'Full projected P&L, balance sheet and cash flow.'}><a className="btn" href={href('statements')}>Statements</a></Next>
     </>
@@ -412,8 +456,8 @@ function RuleFold({ k, kind, rule, active, parsed, doc }: { k: string; kind: Kin
   return (
     <details className="sub-fold">
       <summary>Default {path(rule, kind)}: method</summary>
-      <p className="small">{sources?.drivers[k] ?? windowed(ruleOf(k, parsed.kind === 'lender'), parsed.years.length)}.</p>
-      {!['debt_change', 'cet1_min', 'adv_assets', 'rwa_density'].includes(k) && <p className="arith num">
+      <p className="small">{sources?.drivers[k] ?? windowed(ruleOf(k, parsed.kind === 'lender', !!parsed.insurer), parsed.years.length)}.</p>
+      {!['debt_change', 'cet1_min', 'adv_assets', 'rwa_density', 'solvency_min', 'ev_unwind'].includes(k) && <p className="arith num">
         {(k === 'growth' ? histYears.slice(-4) : used).map(y => {
           const i = histYears.indexOf(y)
           return <span key={y}>{y} {k === 'growth' ? money(hist[i].revenue) : fmt(ratios[i][k], kind)}</span>

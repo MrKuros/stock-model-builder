@@ -27,6 +27,7 @@ import BrowserPeers from './BrowserPeers'
 import Scorecard from './Scorecard'
 import { compareHref, peerSlugs } from './compare'
 import { LenderFinancials, LenderImpliedPage, LenderValuationPage, isLender, lenderOf } from './Lender'
+import { InsurerFinancials, InsurerValuationPage, LifeImpliedPage, insurerOf } from './Insurer'
 import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, type Here, type MenuItem, type RailNote } from './Shell'
 import { AddAlert, AlertBell, targetOf } from './Alerts'
 import { TagSheet } from './Tags'
@@ -71,7 +72,7 @@ type Check = { state: 'idle' | 'running' | 'done'; msg: ReactNode }
  * so the projection and every input are kept; /api/project runs again only when an input changes. */
 export default function Workspace({ route, models, parsed, doc, setDoc: setDocRaw, setDefaults, setParsed, save, notice, onRetry, onRestore, onNotice, onDelete }: Props) {
   const { company, years: histYears, drivers } = parsed
-  const lender = isLender(parsed)
+  const lender = isLender(parsed), life = insurerOf(parsed) === 'life'
   const { n, scenarios, valuation, filings, notes, flag_notes, assumption_sources, excluded_years } = doc
   const peers = doc.peers ?? null
   const track = doc.track ?? []
@@ -304,7 +305,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   const lastQ = company.quarters?.dates.at(-1)
   const deal = proj?.deals, lv = lenderOf(proj), q = proj?.quality, risk = proj?.risk
   const nDeals = deals?.precedents?.length ?? 0, nParts = deals?.sotp?.parts?.length ?? 0, nAdj = deals?.qoe?.adjustments?.length ?? 0
-  const implied = lender ? lv?.implied_roe : v?.scenarios?.base?.implied_growth
+  const implied = life ? lv?.implied_vnb_g : lender ? lv?.implied_roe : v?.scenarios?.base?.implied_growth
   const irr = deal?.lbo?.returns?.irr, accretion = deal?.merger?.years?.[0]?.accretion // an output can be { error } only
   const nDocs = doc.reports.length
   const railNotes: Partial<Record<Page, RailNote>> = {
@@ -327,10 +328,10 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
     ...(versions.length > 1 ? { versions: { text: String(versions.length) } } : {}),
     ...(us ? Object.fromEntries(INDIA_ONLY.map(p => [p, { text: 'India only' }])) : {}),
   }
-  const here: Here = { slug, version: route.version, page: route.page, sub: route.sub, name: company.name, short, models, hasQuarters, notes: railNotes, lender }
+  const here: Here = { slug, version: route.version, page: route.page, sub: route.sub, name: company.name, short, models, hasQuarters, notes: railNotes, lender, implied: life ? 'Implied VNB growth' : undefined }
 
   // ---- page change: title, place (Back returns to it), anchor, focus on the heading ----
-  const label = lender && route.page === 'reverse-dcf' ? 'Implied RoE' : PAGES.find(p => p[0] === route.page)![1]
+  const label = lender && route.page === 'reverse-dcf' ? (life ? 'Implied VNB growth' : 'Implied RoE') : PAGES.find(p => p[0] === route.page)![1]
   const stmt = route.page === 'statements' ? STATEMENTS.find(s => s[0] === route.sub)?.[1] : null
   useEffect(() => { document.title = `${short} · ${label}${stmt ? ` · ${stmt}` : ''} · Stock Model Builder` }, [short, label, stmt])
   const shown = useRef<string | null>(null) // with placed.once, a remount (another company) still counts as a move
@@ -372,12 +373,12 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
         {CHECK}<span>Check for new results</span></button>
   let page: ReactNode
   switch (route.page) {
-    case 'financials': page = lender ? <LenderFinancials parsed={parsed} />
+    case 'financials': page = insurerOf(parsed) ? <InsurerFinancials parsed={parsed} /> : lender ? <LenderFinancials parsed={parsed} />
       : <Fundamentals parsed={parsed} tracking={tracking} notes={doc.notes} hasAnnual={doc.reports.some(isAnnual)} />; break
     case 'statements': page = <StatementsPage parsed={parsed} doc={doc} projection={proj} sub={route.sub} slug={slug} excel={excelButton('primary', 'Download Excel')} />; break
     case 'forecast': page = <ModelView {...common} anchor={route.anchor} upgrades={upgrades} onApply={applyUpgrades} onKeep={() => setUpgrades([])} />; break
-    case 'valuation': page = lender ? <LenderValuationPage {...common} /> : <ValuationPage {...common} />; break
-    case 'reverse-dcf': page = lender ? <LenderImpliedPage {...common} /> : <PricedIn {...common} />; break
+    case 'valuation': page = insurerOf(parsed) ? <InsurerValuationPage {...common} /> : lender ? <LenderValuationPage {...common} /> : <ValuationPage {...common} />; break
+    case 'reverse-dcf': page = life ? <LifeImpliedPage {...common} /> : lender ? <LenderImpliedPage {...common} /> : <PricedIn {...common} />; break
     case 'risks': page = <RisksPage parsed={parsed} doc={doc} setDoc={setDoc} upgrades={upgrades} onApply={applyUpgrades} onKeep={() => setUpgrades([])}
       onProposals={onProposals} toggleYear={toggleYear} pendingYear={pendingYear} />; break
     case 'documents': page = <Documents {...common} versions={versions} upgrades={upgrades} onApply={applyUpgrades} onProposals={onProposals}

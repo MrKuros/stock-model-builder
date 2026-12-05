@@ -214,6 +214,7 @@ export interface Here {
   slug: string; version: string | null; page: Page; sub: string; name: string; short: string; models: ModelSummary[] | null
   hasQuarters: boolean; notes: Partial<Record<Page, RailNote>>
   lender?: boolean // a bank or NBFC: Reverse DCF reads Implied RoE, and there is no cash-flow statement
+  implied?: string // what Reverse DCF reads instead (a life insurer: Implied VNB growth)
 }
 
 /** The pages by job, each with a quiet live note (what the tool says now). A lender's pages that don't apply stay
@@ -231,7 +232,7 @@ function RailList({ here }: { here: Here }) {
             return <li key={p} className={na ? 'na' : undefined}>
               <a href={href(p, p === 'statements' && here.page === 'statements' ? here.sub : '')} title={PAGE_META[p].purpose}
                 aria-current={here.page === p ? (p === 'statements' ? 'true' : 'page') : undefined}>
-                <span className="rl">{here.lender && p === 'reverse-dcf' ? 'Implied RoE' : label}</span>{n && <span className={`rn${n.tone ? ` ${n.tone}` : ''}`}>{n.text}</span>}</a>
+                <span className="rl">{here.lender && p === 'reverse-dcf' ? here.implied ?? 'Implied RoE' : label}</span>{n && <span className={`rn${n.tone ? ` ${n.tone}` : ''}`}>{n.text}</span>}</a>
               {p === 'statements' && here.page === 'statements' && <ul className="rail-sub">
                 {STATEMENTS.filter(s => (s[0] !== 'quarters' || here.hasQuarters || here.sub === 'quarters') && !(here.lender && s[0] === 'cash-flow')).map(s => (
                   <li key={s[0]}><a href={href('statements', s[0])} aria-current={here.sub === s[0] ? 'page' : undefined}>{s[1]}</a></li>))}
@@ -336,7 +337,7 @@ export function BottomBar({ here }: { here: Here | Top }) {
 /** Words of a plain request ("run an LBO", "check the balance sheet") that name no page. */
 const STOP = new Set(['a', 'an', 'the', 'this', 'my', 'of', 'for', 'to', 'run', 'check', 'show', 'open', 'see', 'view', 'go', 'company'])
 interface Item { key: string; label: string; find: string; href: string; path?: string; extra?: ReactNode; side?: ReactNode }
-type Co = { slug: string; short: string; name: string; page: Page; sub: string; lender?: boolean }
+type Co = { slug: string; short: string; name: string; page: Page; sub: string; lender?: boolean; implied?: string }
 
 /** `/`: go to any page, tool or company; pages match their label and synonyms (irr, buyout, comps, balance sheet…).
  * With no company open (the list pages), pages go to the most recent company. The switcher: any company, keeping
@@ -353,7 +354,7 @@ export function Finder({ mode, onClose, models, here }: {
   const co = here ?? (recent ? { slug: slugOf(recent.id), short: recent.symbol || recent.company.replace(/\s+(ltd\.?|limited)$/i, ''), name: recent.company } : null)
   const na = (pg: Page) => !!here?.lender && PAGE_META[pg].lender === 'na'
   const pages: Item[] = co && mode === 'goto' ? [
-    ...PAGES.map(([pg, label]) => ({ key: `p-${pg}`, label: here?.lender && pg === 'reverse-dcf' ? 'Implied RoE' : label, path: PAGE_META[pg].group,
+    ...PAGES.map(([pg, label]) => ({ key: `p-${pg}`, label: here?.lender && pg === 'reverse-dcf' ? here.implied ?? 'Implied RoE' : label, path: PAGE_META[pg].group,
       find: `${label} ${PAGE_META[pg].group} ${PAGE_META[pg].keywords}`, href: pathOf(co.slug, pg),
       extra: <span className="fi-sub">{co.short}{na(pg) ? ' · n/a for a lender' : ''}</span> })),
     ...FINDER_EXTRAS.filter(x => !na(x.page) && !(here?.lender && x.sub === 'cash-flow')).map(x => ({

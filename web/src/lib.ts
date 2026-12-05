@@ -23,10 +23,13 @@ export type Scenario = typeof SCENARIOS[number]
 export type Scenarios = Record<Scenario, Paths>
 
 /** Bull and bear start from base: growth ± 3 pp, EBITDA margin ± 1.5 pp, everything else equal. A lender (lender.SHIFT):
- * loan growth ± 3 pp, NIM ± 15 bps, credit cost ∓ 25 bps. */
-export const SHIFT: Record<string, number> = { growth: 0.03, ebitda_margin: 0.015, adv_growth: 0.03, nim: 0.0015, credit_cost: -0.0025 }
+ * loan growth ± 3 pp, NIM ± 15 bps, credit cost ∓ 25 bps. An insurer (insurer.SHIFT): premium growth ± 3 pp, loss ratio
+ * ∓ 2 pp, VNB margin ± 2 pp. */
+export const SHIFT: Record<string, number> = { growth: 0.03, ebitda_margin: 0.015, adv_growth: 0.03, nim: 0.0015, credit_cost: -0.0025,
+  gwp_growth: 0.03, loss_ratio: -0.02, ape_growth: 0.03, vnb_margin: 0.02 }
 export const BOUNDS: Record<string, [number, number]> = {
   growth: [-1, 3], ebitda_margin: [-1, 1], tax_rate: [0, 1], payout: [0, 1], adv_growth: [-1, 3], adv_assets: [0.01, 1],
+  gwp_growth: [-1, 3], ape_growth: [-1, 3], retention: [0, 1],
   dso: [0, 1000], dpo: [0, 1000], dio: [0, 1000],
 }
 export const bound = (k: string, x: number) => (BOUNDS[k] ? Math.min(BOUNDS[k][1], Math.max(BOUNDS[k][0], x)) : x)
@@ -48,8 +51,10 @@ export const drifted = (s: Scenarios) => {
 }
 /** Bull and bear again from base (after a confirm when they hold edits); they take base's sources too. */
 export function copyBase(setDoc: (f: (d: ModelDoc) => ModelDoc) => void, scenarios: Scenarios) {
-  const lender = 'nim' in scenarios.base
-  if (drifted(scenarios) && !window.confirm(lender ? 'Replace your bull and bear assumptions with base ± 3 pp loan growth, ± 15 bps NIM and ∓ 25 bps credit cost?'
+  const b = scenarios.base
+  if (drifted(scenarios) && !window.confirm('nim' in b ? 'Replace your bull and bear assumptions with base ± 3 pp loan growth, ± 15 bps NIM and ∓ 25 bps credit cost?'
+    : 'loss_ratio' in b ? 'Replace your bull and bear assumptions with base ± 3 pp GWP growth and ∓ 2 pp loss ratio?'
+    : 'vnb_margin' in b ? 'Replace your bull and bear assumptions with base ± 3 pp APE growth and ± 2 pp VNB margin?'
     : 'Replace your bull and bear assumptions with base ± 3 pp growth and ± 1.5 pp EBITDA margin?')) return
   setDoc(d => ({ ...d, scenarios: seed(d.scenarios.base),
     assumption_sources: { ...d.assumption_sources, bull: { ...d.assumption_sources.base }, bear: { ...d.assumption_sources.base } } }))
@@ -157,6 +162,14 @@ export interface LenderValuation {
     grid: (number | null)[][]
   }>
   intrinsic?: Intrinsic // the dividend discount and a residual income whose excess return fades (model.intrinsic)
+  // an insurer (insurer.valuation): a general one is valued as a lender; a life one by appraisal value, these fields
+  insurer?: 'life' | 'general'
+  ev0?: number | null; vnb0?: number | null; evps?: number | null; pev?: number | null; vnb_multiple_cmp?: number | null
+  implied_vnb_g?: number | null
+}
+/** A life insurer's scenario (insurer.valuation): each year's VNB, its present value, and the multiples at fair value. */
+export interface LifeScenario {
+  vnb: number[] | null; df: number[] | null; pv: number[] | null; vnb_multiple: number | null; pev_value: number | null
 }
 /** One driver moved down / up one step, others at base (model.drivers_impact): value per share either way. */
 export interface Impact { key: string; label: string; step: number; down: number | null; up: number | null; swing: number | null }
@@ -365,7 +378,8 @@ export interface Sources {
 /** notes['adj:moved_out']: a business sold or moved to a JV, typed by you with a reason (wins over an approved note). */
 export interface MovedOut { year: string; revenue: number; ebitda: number | null; assets?: number | null; debt?: number | null; reason: string }
 export interface Parsed {
-  kind?: 'lender' // a bank or NBFC: lender.py's drivers, layout, ratios and forensic checks
+  kind?: 'lender' // a bank, NBFC or insurer: lender.py's (or insurer.py's) drivers, layout, ratios and forensic checks
+  insurer?: 'life' | 'general' | null // an insurer (insurer.py): its own drivers, pages and terms
   company: Company
   hist?: Row[] // company.hist with the filings' payables, leases and cash-flow capex (missing on an old server)
   sources?: Sources

@@ -66,7 +66,7 @@ export function useAi() {
 export const TOPICS: Record<string, string> = {
   segments: 'Segment revenue', maturity: 'Debt maturity', capex: 'Capex', contingent: 'Contingent liabilities',
   related: 'Related-party transactions', pledge: 'Promoter pledge', exceptional: 'Exceptional items', auditor: 'Auditor’s report',
-  moved_out: 'Business moved out', kpis: 'Operating numbers',
+  moved_out: 'Business moved out', kpis: 'Operating numbers', insurer: 'Embedded value and new business',
 }
 /** Every annual-report note's title: the AI topics and a lender's asset quality and capital, read by rules (no AI). */
 export const NOTE_TITLES: Record<string, string> = { ...TOPICS, asset_quality: 'Asset quality & capital' }
@@ -83,6 +83,7 @@ export const arHeadline = (topic: string, v: ArValue) => (topic === 'asset_quali
   : topic === 'exceptional' ? `${v.rows[0]?.label ?? '–'} Rs ${v.rows[0]?.amount != null ? money(v.rows[0].amount) : '–'} cr` // a profit and its charges: no sum
   : topic === 'moved_out' ? `revenue Rs ${money(v.total)} cr leaves the group`
   : topic === 'kpis' ? `${v.rows.length} operating number${v.rows.length === 1 ? '' : 's'}` // mixed units: no sum
+  : topic === 'insurer' ? v.rows.map(r => `${r.label} Rs ${r.amount != null ? money(r.amount) : '–'} cr`).join(', ') // EV and VNB: no sum
   : `Rs ${money(v.total)} cr`)
 
 /** "GNPA 4.58%, NNPA 2.33%, PCR 50.3%, CRAR 20.40%": a lender's asset quality and capital as read. */

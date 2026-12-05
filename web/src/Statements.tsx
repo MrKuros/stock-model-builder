@@ -18,6 +18,7 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
   const href = useHref()
   const { company, years: histYears, layout } = parsed
   const lender = parsed.kind === 'lender' || company.kind === 'lender'
+  const ins = parsed.insurer ?? null // an insurer: the lender pages' book-value layout, its own lines and words
   // a lender's ratios tab reads the drivers as they were (parsed.ratios) beside the reported lines
   const hist = lender ? (parsed.hist ?? company.hist).map((h, i) => ({ ...parsed.ratios[i], ...h })) // with approved annual-report asset quality (lender.with_ar)
     : parsed.hist ?? company.hist
@@ -48,6 +49,10 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
           : tab === 'QUARTERS'
           ? <>Last ten quarters as reported by {properName(parsed.company.name).replace(/\s+(ltd\.?|limited)$/i, '')}, the last full year, and <T k="ttm" />,
             with <T k="yoy" /> and QoQ growth.</>
+          : tab === 'RATIOS' && ins ? <>The drivers as reported ({ins === 'life' ? <><T k="ape" /> growth, <T k="conservation" />, <T k="vnb_margin" /></>
+            : <><T k="gwp" /> growth, <T k="loss_ratio" />, <T k="expense_ratio" /></>}…), returns, <T k="solvency" /> and {ins === 'life' ? <><T k="persistency" /> and embedded value</> : <><T k="combined" /></>},
+            every year. Reported in black; forecast in blue, marked E.</>
+          : tab === 'CASH FLOW' && ins ? <>Insurers aren’t modelled on cash flow: premiums held for claims are the operating business.</>
           : tab === 'RATIOS' && lender ? <>The drivers as reported (loan growth, <T k="nim" />, <T k="cost_income" />, <T k="credit_cost" />…), returns, capital and asset quality,
             every year. Reported in black; forecast in blue, marked E.</>
           : tab === 'CASH FLOW' && lender ? <>Lenders aren’t modelled on cash flow: deposits and loans are the operating business.</>
@@ -80,11 +85,17 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
           Forecast base is Rs {money((hist[nHist - 1].revenue ?? 0) - moved.revenue_out)} cr, not the reported Rs {money(hist[nHist - 1].revenue ?? 0)} cr:
           Rs {money(moved.revenue_out)} cr of {histYears[nHist - 1]} revenue ({moved.reason || 'divested business'}) deconsolidated, so the step down
           into {projection!.years[0]} is deliberate. <a href={href('forecast', 'growth')}>Edit in Forecast</a></p>}
-        {lender && tab !== 'RATIOS' && hist.some(h => h.provisions == null) && <p className="muted small">
+        {lender && !ins && tab !== 'RATIOS' && hist.some(h => h.provisions == null) && <p className="muted small">
           {fy(histYears[hist.findIndex(h => h.provisions == null)])}–{fy(histYears[nHist - 1 - [...hist].reverse().findIndex(h => h.provisions == null)])}{' '}
           come from the export: provisions sit inside operating expenses (PPOP blank) and advances include other assets. From the first filed
           year these are split as filed.</p>}
-        {tab === 'RATIOS' && lender && <p className="muted small">
+        {tab === 'RATIOS' && ins && <p className="muted small">
+          {ins === 'life' ? <>APE = first-year regular premium + 10% of single premium. Persistency and the solvency ratio as filed. VNB and EV are typed
+            or read from the investor presentation (Valuation page); RoEV = (EV − last year’s EV + dividends) ÷ last year’s EV.</>
+            : <>Loss ratio on NEP, expense ratio on NWP; combined = the two added. Investment yield on the investments and cash at the start of the
+            year. Solvency ratio as filed.</>} Forecast solvency = net worth ÷ required margin, with equity raised at year end below the floor.
+          Insurers file results in XBRL from FY2025. – means not available.</p>}
+        {tab === 'RATIOS' && lender && !ins && <p className="muted small">
           NIM, fee income and the RoA tree on average total assets; credit cost on average advances; cost of funds on average deposits and
           borrowings. CET1 (forecast) = net worth ÷ RWA, with equity raised at year end below the floor. GNPA, NNPA and CET1 (or the CRAR some banks file in its place) as filed by the
           bank (not filed by NBFCs in XBRL). Excel-export years hold provisions inside operating expenses. – means not available.</p>}
@@ -135,8 +146,9 @@ function StatementTable({ layout, section, years, rows, nPl, nHist: nRep, hide, 
   let lines: Line[] = []
   let at = ''
   // a lender's ratios tab: its drivers, returns, capital and asset quality, each under its own head
-  const sections = lender && section === 'RATIOS' ? ['ASSUMPTIONS', 'RATIOS', 'CAPITAL', 'ASSET QUALITY (reported)'] : [section]
-  const HEADS: Record<string, string> = { ASSUMPTIONS: 'Drivers', RATIOS: 'Returns and funding', CAPITAL: 'Capital', 'ASSET QUALITY (reported)': 'Asset quality (reported)' }
+  const sections = lender && section === 'RATIOS' ? ['ASSUMPTIONS', 'RATIOS', 'CAPITAL', 'ASSET QUALITY (reported)', 'EMBEDDED VALUE (typed or read from the investor presentation)'] : [section]
+  const HEADS: Record<string, string> = { ASSUMPTIONS: 'Drivers', RATIOS: 'Returns and funding', CAPITAL: 'Capital', 'ASSET QUALITY (reported)': 'Asset quality (reported)',
+    'EMBEDDED VALUE (typed or read from the investor presentation)': 'Embedded value (typed or from the investor presentation)' }
   for (const [label, key, kind] of layout) {
     if (kind === 'head') { at = label; if (sections.length > 1 && sections.includes(label)) lines.push([HEADS[label], `h-${label}`, 'num', () => undefined]) }
     else if (key && sections.includes(at) && !hide?.has(key) && !(OPTIONAL.has(key) && rows.every(r => !r[key])))

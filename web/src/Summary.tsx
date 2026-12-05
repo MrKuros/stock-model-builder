@@ -9,6 +9,7 @@ import { growth } from './Statements'
 import { latestScored, quarterWords, unreviewed } from './Tracking'
 import { useAi } from './Sources'
 import { ImpliedCard, LenderKeyFinancials, isLender } from './Lender'
+import { InsurerKeyFinancials, LifeImpliedCard, insurerOf } from './Insurer'
 import { Next, PageHead, Stepper, Verdict } from './Shell'
 import { PriceAxis } from './ui/PriceAxis'
 import { Notice } from './ui/Notice'
@@ -61,14 +62,14 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
   const peers = doc.peers
   const read = peers?.approved_at ? projection?.peers?.peers.filter(r => r.metrics && peers.chosen.includes(r.symbol ?? '')).length ?? 0 : 0
   const fixLink = fix && <a className="primary" href={href(fix.page, fix.anchor)}>{fix.label}</a>
-  const lender = isLender(parsed)
+  const lender = isLender(parsed), ins = insurerOf(parsed)
 
   const warnings = (v as { warnings?: string[] } | null)?.warnings ?? []
   const route = readRoute()
 
   return (
     <>
-      <PageHead page="summary" purpose={`${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: ${lender ? 'residual-income valuation' : 'three-statement forecast and DCF'}, financials through ${fy(years[years.length - 1])}, ${doc.n}-year forecast.`}
+      <PageHead page="summary" purpose={`${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: ${ins === 'life' ? 'appraisal value (embedded value + new business)' : lender ? 'residual-income valuation' : 'three-statement forecast and DCF'}, financials through ${fy(years[years.length - 1])}, ${doc.n}-year forecast.`}
         loading={!v && !answer} answer={answer} />
       {fixLink && <p className="fix-line">{fixLink}</p>}
       {!doc.reviewed_at && <Ready price={price} doc={doc} onReview={onReview} />}
@@ -95,13 +96,13 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
         {noValue ? <p className="small">The current assumptions do not produce a positive fair value. Review the forecast and valuation checks.</p>
           : v ? <PriceAxis size="full" price={price} bear={values.bear} base={values.base} bull={values.bull} cmpHref={href('valuation', 'v-price')} />
           : <p className="answer skel-line" aria-busy="true"><span className="sr">Calculating</span></p>}
-        <a className="go" href={href('valuation')}>{lender ? 'Residual income and sensitivity' : 'DCF valuation and sensitivity'}</a>
+        <a className="go" href={href('valuation')}>{ins === 'life' ? 'Appraisal value and sensitivity' : lender ? 'Residual income and sensitivity' : 'DCF valuation and sensitivity'}</a>
       </article>
 
       <div className="summary-workbench">
       <div className="cards summary-analysis">
 
-        {lender ? <ImpliedCard parsed={parsed} projection={projection} /> : <article className="acard" aria-labelledby="q2">
+        {ins === 'life' ? <LifeImpliedCard projection={projection} /> : lender ? <ImpliedCard parsed={parsed} projection={projection} /> : <article className="acard" aria-labelledby="q2">
           <h2 id="q2">Reverse DCF</h2>
           {noValue || price == null ? <p className="serif">No fair value or no CMP, so nothing to solve for.</p>
             : implied == null ? <p className="serif">No flat revenue growth between −30% and +80% reconciles base-case FV to CMP.</p>
@@ -138,7 +139,7 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
           <a className="go" href={href('peers')}>{peers?.approved_at ? 'Relative valuation' : 'Choose peers'}</a>
         </article>
       </div>
-      {lender ? <LenderKeyFinancials parsed={parsed} projection={projection} /> : <KeyFinancials parsed={parsed} projection={projection} />}
+      {ins ? <InsurerKeyFinancials parsed={parsed} projection={projection} /> : lender ? <LenderKeyFinancials parsed={parsed} projection={projection} /> : <KeyFinancials parsed={parsed} projection={projection} />}
       </div>
       <TryIt doc={doc} setDoc={setDoc} projection={projection} lender={lender} />
 
@@ -275,7 +276,9 @@ function TryIt({ doc, setDoc, projection, lender }: { doc: ModelDoc; setDoc: Pro
   const set = (k: string) => (x: number) => setDoc(d => ({ ...d, scenarios: { ...d.scenarios, [d.active]: { ...d.scenarios[d.active], [k]: { start: x, end: null } } } }))
   const fv = <b className="num ours">{value != null && value > 0 ? `Rs ${rs(value)}/share` : 'n/a'}</b>
   // a year-by-year input can't sit in one box: say what it does and send it to the forecast
-  const keys: [string, string][] = lender ? [['adv_growth', 'Loan growth'], ['credit_cost', 'Credit cost']] : [['growth', 'Revenue growth'], ['ebitda_margin', 'EBITDA margin']]
+  const keys: [string, string][] = 'vnb_margin' in a ? [['ape_growth', 'APE growth'], ['vnb_margin', 'VNB margin']] // an insurer's drivers
+    : 'loss_ratio' in a ? [['gwp_growth', 'GWP growth'], ['loss_ratio', 'Loss ratio']]
+    : lender ? [['adv_growth', 'Loan growth'], ['credit_cost', 'Credit cost']] : [['growth', 'Revenue growth'], ['ebitda_margin', 'EBITDA margin']]
   return (
     <section className="try" aria-labelledby="try-h">
       <h2 id="try-h">Quick sensitivity <span className="cnt">{NAMES[doc.active]} case</span></h2>

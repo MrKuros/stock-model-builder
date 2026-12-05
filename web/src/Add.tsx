@@ -171,7 +171,7 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
       </div>
       <p className="small muted" id={`${id}-hint`} aria-live="polite">
         {error ? <span className="bad">{error} </span> : searching ? 'Looking on NSE… ' : text.length >= 2 && none && !saved.length ? `NSE has no listed share called “${text}”. Check the spelling or try the symbol. ` : null}
-        Use <kbd>↑</kbd> <kbd>↓</kbd> to pick, <kbd>Enter</kbd> to build, <kbd>W</kbd> to watch. Banks and NBFCs build on the lender template; insurers aren’t supported, and the app says so as soon as you pick one.
+        Use <kbd>↑</kbd> <kbd>↓</kbd> to pick, <kbd>Enter</kbd> to build, <kbd>W</kbd> to watch. Banks and NBFCs build on the lender template; life and general insurers on the insurer template, from their results filed since FY2025.
       </p>
       {text.length >= 2 && asked === text && !hits.length && !saved.length && <Unlisted />}
       <dl className="add-what">
