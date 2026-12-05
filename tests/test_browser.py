@@ -339,6 +339,31 @@ def check_tags(browser, url, models):
     print("OK: tag every company at once; Coverage filters and groups by the tag from the address; Screens runs on it")
 
 
+def check_library_views(browser, url, slug, bank_slug):
+    """What the library pages say matches what they do: Insiders doesn't call companies without an NSE symbol "not
+    read yet"; Compare's chart tags tell two names apart and its margin key leaves out the lender it doesn't draw;
+    Search filings with a tag that has no documents says so and searches nothing."""
+    browser.command("POST", "/goog/cdp/execute", {"cmd": "Emulation.setDeviceMetricsOverride", "params": {
+        "width": 1280, "height": 900, "deviceScaleFactor": 1, "mobile": False}})
+    browser.navigate(url + "/insiders")
+    answer = wait_for("insiders headline", lambda: browser.script(
+        "const t = document.querySelector('main').innerText; return t.includes('promoters bought') && t"))
+    assert "no NSE symbol" in answer and "been read yet" not in answer, answer
+    browser.navigate(f"{url}/compare?c={slug},{bank_slug}")
+    wait_for("compare charts", lambda: browser.script("return document.querySelectorAll('.cmp-chart').length") == 2)
+    tags = browser.script("return [...document.querySelectorAll('section[aria-labelledby=cmp-rev-h] .lvl-t')].map(t => t.textContent)")
+    assert len(tags) == 2 and len(set(tags)) == 2, tags
+    key = browser.script("return document.querySelector('section[aria-labelledby=cmp-mar-h] .cmp-key').innerText")
+    assert "Test Industries" in key and "Test Bank" not in key, key
+    browser.navigate(url + "/search?tag=Nobody")
+    wait_for("search for a tag without documents", lambda: "No company tagged “Nobody” has documents attached." in browser.script(
+        "return document.querySelector('main').innerText"))
+    browser.keys('input[type="search"]', "advances")
+    browser.click_text("Search")
+    assert not browser.script("return document.querySelector('.srch-out').innerText.trim()"), "nothing to search, so no result line"
+    print("OK: Insiders, Compare and Search filings say what they do (no-symbol companies, distinct chart tags, empty tag)")
+
+
 def check_design(browser, url, slug):
     """Check principal research pages at desktop, laptop and phone widths.
 
@@ -518,6 +543,7 @@ def main():
                 assert not errors, f"Browser console errors: {errors}"
                 check_top_pages(browser, url)
                 check_tags(browser, url, models)
+                check_library_views(browser, url, slug, bank_slug)
                 print("OK: browser upload → summary → keyboard forecast edit → disk autosave → reload → live-formula Excel download")
                 print(f"Growth {before:.4%} → {expected:.4%}; {len(formulas)} live Model formulas; temporary library only")
             except Exception:
