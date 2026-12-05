@@ -3,14 +3,16 @@ import { api, money, postJson, type ModelSummary } from './lib'
 import { Notice } from './ui/Notice'
 import { alertRows, checkAlerts } from './Alerts'
 import { slugOf } from './Shell'
-import { pathOf } from './route'
 import { pending } from './attach'
+import { navigate, pathOf } from './route'
+import { pendingResults } from './FeedResults'
 
 interface Filing { company: string; symbol: string | null; code?: string | null; subject: string; text: string; link: string; published: string | null; exchange: 'NSE' | 'BSE'; rating?: boolean }
 interface Deal { kind: 'bulk' | 'block'; date: string | null; symbol: string; company: string; client: string; side: string; quantity: number; price: number; value_cr: number }
 interface News { source: 'SEBI' | 'RBI'; title: string; link: string; published: string | null }
-/** One item of NSE's per-topic feeds (backend/feeds.py TOPICS); `of` is the name of your company it belongs to. */
-interface Topical { topic: keyof typeof TOPICS; company: string; of: string; symbol: string | null; text: string; link: string; published: string | null }
+/** One item of NSE's per-topic feeds (backend/feeds.py TOPICS); `of` is the name of your company it belongs to.
+ * 'integrated': results in SEBI's combined format, linked to their XBRL file, listed with Results filed. */
+interface Topical { topic: keyof typeof TOPICS | 'integrated'; company: string; of: string; symbol: string | null; text: string; link: string; published: string | null }
 interface Today { announcements: Filing[]; filings?: Topical[]; deals: Deal[]; regulators: News[]; problems: string[]; links: { deals_history: string; nse_feed: string; bse_feed: string } }
 
 /** NSE's per-topic feeds, in plain words, in the order they're shown. */
@@ -45,6 +47,9 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
   if (!companies.length) return null
   const filed = t?.filings ?? []
   const quiet = t && !t.announcements.length && !filed.length && !t.deals.length
+  const model = (f: Topical) => models.find(x => x.company === f.of)
+  // Results tracking opens and reads the filing there (FeedResults), so you see the review step it lands in
+  const update = (f: Topical) => { const m = model(f); if (!m) return; pendingResults.push({ company: m.company, url: f.link }); navigate(pathOf(slugOf(m.id), 'tracking')) }
   const docs = (f: Topical) => { const m = models.find(x => x.company === f.of); return m ? pathOf(slugOf(m.id), 'documents', '', null, 'add') : null }
   return (
     <section className="today" aria-labelledby="today-h" aria-busy={busy}>
@@ -68,8 +73,8 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
       </div>}
       {filed.length > 0 && <div className="today-block">
         <h3>Filed with NSE, by kind <span className="small muted">{filed.length}</span></h3>
-        {(Object.keys(TOPICS) as Topical['topic'][]).map(k => {
-          const rows = filed.filter(f => f.topic === k)
+        {(Object.keys(TOPICS) as (keyof typeof TOPICS)[]).map(k => {
+          const rows = filed.filter(f => f.topic === k || (k === 'results' && f.topic === 'integrated'))
           return rows.length > 0 && <section key={k} aria-labelledby={`today-${k}`}>
             <h4 id={`today-${k}`} className="today-kind">{TOPICS[k]} <span className="muted">{rows.length}</span></h4>
             <ul className="today-list">{rows.slice(0, 10).map((f, i) => {
@@ -83,6 +88,8 @@ export function TodayPanel({ models }: { models: ModelSummary[] }) {
                     onClick={e => { // a plain click: Documents opens and attaches this file; a new tab just opens Documents
                       if (/\.pdf$/i.test(f.link) && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) pending.doc = { url: f.link, kind: 'annual', title: f.text, slug: decodeURIComponent(add.split('/')[2]) }
                     }}>Add to Documents</a>}
+                  {f.topic === 'integrated' && model(f) && <button type="button" className="link small" onClick={() => update(f)}
+                    title={`Read these results’ figures and add the new quarter or year to ${f.of}’s model`}>Update model with these results</button>}
                 </span>
               </li>
             })}</ul>

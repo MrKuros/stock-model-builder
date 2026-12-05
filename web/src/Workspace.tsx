@@ -31,6 +31,7 @@ import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneT
 import { AddAlert, AlertBell, targetOf } from './Alerts'
 import { TagSheet } from './Tags'
 import { ago, pendingMerge, streamFetch } from './Fetch'
+import { FeedResults } from './FeedResults'
 import { Accuracy, Changed, QuarterCard, ResultsReview, VarianceSheet, latestScored, quarterWords, unreviewed } from './Tracking'
 import { path } from './Draft'
 import { HrefCtx, PAGES, REPORTED, STATEMENTS, pathOf, placed, type Href, type Page, type Route } from './route'
@@ -418,6 +419,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
           answer={scored ? <><Changed doc={doc} setDoc={setDoc} projection={proj} answerOnly />{qline ? ` ${qline}.` : ''}</>
             : qline ? <>{qline}.</>
             : <>No new results since the model was built{since ? ` (${when(since).replace(/ \d{4}$/, '')})` : ''}. Latest filed: {lastQ ? qfy(lastQ) : fy(histYears[nHist - 1])}.</>} />
+        <FeedResults company={company} doc={doc} setDoc={setDoc} onResults={onResults} />
         <ResultsReview doc={doc} setDoc={setDoc} projection={proj} />
         {!lender && company.quarters?.dates.length ? <VarianceSheet name={company.name} quarters={company.quarters} /> : null}
         {qt && <QuarterCard q={qt} />}

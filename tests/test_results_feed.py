@@ -163,6 +163,13 @@ class Reading(unittest.TestCase):
         self.assertEqual(new["source"]["years"][model.fy(end)], "NSE filing")
         self.assertEqual(len(new["market"]["price_hist"]), len(new["dates"]))
         self.assertIn("already has", server.with_filing(server.Company.model_validate(full), f)[1])
+        self.assertIsNone(new["quarters"], "no quarters before: none made up")
+        # the three quarters before the year end: the year less them is the fourth quarter
+        three = [model._month_end(end, -9), model._month_end(end, -6), model._month_end(end, -3)]
+        old["quarters"] = {"dates": three, "rows": {k: [10.0] * 3 for k in model.QUARTERS.values()}}
+        q = server.with_filing(server.Company.model_validate(old), f)[0]["quarters"]
+        self.assertEqual(q["dates"][-1], end)
+        self.assertAlmostEqual(q["rows"]["sales"][-1], full["hist"][-1]["revenue"] - 30.0, 6)
 
     def test_a_lenders_year(self):
         full = server.Company.model_validate({**bank_company(), "source": {"basis": "standalone"}}).model_dump()

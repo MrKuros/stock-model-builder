@@ -5233,8 +5233,9 @@ def with_filing(co: Company, f):
                  market={**m, "price_hist": pad(m.get("price_hist")), "shares_hist": pad(m.get("shares_hist"))})
         if src:
             c["source"] = {**src, "years": {**(src.get("years") or {}), model.fy(f_end): "NSE filing"}}
-        if not lend:
-            c["quarters"] = model.filing_quarters([f], keep=max(12, len(q["dates"]) if q else 0), have=q) or q
+        nq = None if lend or not q else model.filing_quarters([f], keep=max(12, len(q["dates"])), have=q)
+        if nq and nq["dates"][-1] > q["dates"][-1]:  # the fourth quarter, worked out from the year
+            c["quarters"] = nq
         return c, None
     if f.get("kind") != "quarter":
         return None, "This filing covers a half year; the model takes years and quarters, so it adds no period."
