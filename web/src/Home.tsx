@@ -186,6 +186,7 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
         {narrowed && <p className="cov-for small">
           {what ? <>Companies {what}: </> : 'These companies: '}
           {what && <><a href={`/screens${viewSearch({ tag: view.tag, list: view.list, sector: '', industry: '', group: 'none' })}`}>Screen them</a> · </>}
+          {what && (view.tag || view.list) && <><a href={`/search${viewSearch({ tag: view.tag, list: view.list, sector: '', industry: '', group: 'none' })}`}>Search their filings</a> · </>}
           {scope.length > 1 && <><a href={compareHref(named(scope))}>Compare {scope.length > 5 ? 'the first five, A to Z' : 'them'}</a> · </>}
           {scope.length > 0 && <><AddAlert many={scope.map(targetOf)} label={`Add an alert to each of ${scope.length}`} className="link" /> · </>}
           <button type="button" className="link" onClick={() => setView(v => ({ ...v, tag: '', list: '', sector: '', industry: '' }))}>Show all</button></p>}

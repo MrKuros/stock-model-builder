@@ -7,6 +7,8 @@ import { PageText, type Answer, type Cite } from './Ask'
 import { latestRows } from './screens'
 import { marks, type SearchHit } from './search'
 import { EmptyState } from './ui/EmptyState'
+import { PickOptions, pickOf, pickTo, useTags } from './Tags'
+import { listed, readView, tagged, viewSearch } from './library'
 
 /** What POST /api/search sends back: the local app's backend/search.py, or this browser's library on the shared
  * site (demo-documents.ts searchLibrary). Without words: only what the filters can offer. */
@@ -39,6 +41,8 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
   const [year, setYear] = useState('')
   const [company, setCompany] = useState('')
   const [sector, setSector] = useState('')
+  const [on, setOn] = useState(() => { const v = readView(location.search); return { tag: v.tag, list: v.list } }) // ?tag=, ?list= (Coverage links here)
+  const book = useTags()
   const [lib, setLib] = useState<Reply | null>(null) // the library as the page opened (documents per company, years)
   const [got, setGot] = useState<Reply | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -51,10 +55,18 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
     placed.once = true
     api<Reply>('/api/search', postJson({})).then(setLib).catch(e => setError((e as Error).message))
   }, [])
+  useEffect(() => { // the address keeps the tag or list, so it can be bookmarked
+    if (location.pathname !== '/search') return
+    const url = `/search${viewSearch({ ...on, sector: '', industry: '', group: 'none' }, location.search)}${location.hash}`
+    if (url !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', url)
+  }, [on])
 
   const cos = latestRows(models ?? []).filter(m => lib?.documents[slugOf(m.id)]).sort((a, b) => name(a.company).localeCompare(name(b.company)))
-  const sectors = [...new Set(cos.map(sectorOf).filter((s): s is string => !!s))].sort()
-  const slugs = company ? [company] : sector ? cos.filter(m => sectorOf(m) === sector).map(m => slugOf(m.id)) : null
+  // a tag or list, then a sector, narrow the companies searched; a company picked searches only it
+  const group = book && (on.tag || on.list) ? (on.tag ? tagged(book, on.tag) : listed(book, on.list)) : null
+  const inGroup = group ? cos.filter(m => group.has(slugOf(m.id))) : cos
+  const sectors = [...new Set(inGroup.map(sectorOf).filter((s): s is string => !!s))].sort()
+  const slugs = company ? [company] : group || sector ? inGroup.filter(m => !sector || sectorOf(m) === sector).map(m => slugOf(m.id)) : null
 
   const run = async (answer: boolean, query = q) => {
     const words = query.trim()
@@ -72,7 +84,7 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
     }
   }
   // a filter changed after a search: the same words again, keyword results only
-  const filters = `${kind}|${year}|${company}|${sector}`
+  const filters = `${kind}|${year}|${company}|${sector}|${pickOf(on)}|${slugs?.length ?? ''}`
   const ran = useRef(filters)
   useEffect(() => {
     if (ran.current === filters) return
@@ -133,12 +145,16 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
               <div className="field"><label className="field-l" htmlFor={`${id}-c`}>Company</label>
                 <select id={`${id}-c`} className="sel" value={company} onChange={e => { setCompany(e.target.value); if (e.target.value) setSector('') }}>
                   <option value="">All companies</option>
-                  {cos.map(m => <option key={m.id} value={slugOf(m.id)}>{name(m.company)} ({lib?.documents[slugOf(m.id)]})</option>)}</select></div>
+                  {inGroup.map(m => <option key={m.id} value={slugOf(m.id)}>{name(m.company)} ({lib?.documents[slugOf(m.id)]})</option>)}</select></div>
+              {book && (on.tag || on.list || Object.keys(book.tags).length > 0 || Object.keys(book.lists).length > 0) && <div className="field"><label className="field-l" htmlFor={`${id}-g`}>Tag or list</label>
+                <select id={`${id}-g`} className="sel" value={pickOf(on)} onChange={e => { setOn(pickTo(e.target.value)); setCompany(''); setSector('') }}>
+                  <option value="">Every company</option><PickOptions b={book} value={pickOf(on)} /></select></div>}
               {sectors.length > 0 && <div className="field"><label className="field-l" htmlFor={`${id}-s`}>Sector</label>
                 <select id={`${id}-s`} className="sel" value={sector} onChange={e => { setSector(e.target.value); if (e.target.value) setCompany('') }}>
                   <option value="">All sectors</option>
                   {sectors.map(s => <option key={s} value={s}>{s}</option>)}</select></div>}
             </div>
+            {group && !inGroup.length && <p className="small muted" role="status">No company {on.tag ? `tagged “${on.tag}”` : `in the list “${on.list}”`} has documents attached, so there is nothing to search.</p>}
             {ai && !aiOn && <p className="small muted">{HOSTED ? 'AI answers are unavailable on this shared site right now, so' : <>AI is off (<code>LLM_CMD</code> isn’t set), so</>} this
               lists the pages that use your words; no answer is written.</p>}
           </form>
