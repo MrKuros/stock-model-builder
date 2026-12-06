@@ -55,6 +55,9 @@
 @media (max-width: 760px) {
   .ask-fab { right: 12px; bottom: calc(68px + env(safe-area-inset-bottom)); }
   .ask-fab kbd { display: none; }
+  .ask-fab > span { display: none; } /* a phone: the round icon alone, so it hides less of the page (its name is in aria-label) */
+  .ask-fab { width: 52px; height: 52px; padding: 0; justify-content: center; border-radius: 50%; }
+  .ask-fab svg { width: 22px; height: 22px; }
   .ask-dock { left: 8px; right: 8px; width: auto; bottom: calc(68px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 140px); }
 }
 /* the effect bar is pinned to the same bottom edge: the button sits just above it instead of on it

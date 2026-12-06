@@ -8,7 +8,7 @@ import { ago, streamFetch } from './Fetch'
 import { fy, qfy } from './lib'
 import { Q_WORD, quarterWords } from './Tracking'
 import { T } from './Term'
-import { word } from './view'
+import { isSimple, word } from './view'
 import { Prices, Spark, WatchSection } from './Watch'
 import { AddAlert, AlertsSection, targetOf } from './Alerts'
 import { NO_SECTOR, coverageCsv, filterRows, groupRows, readView, sectors, viewSearch, type Group, type View } from './library'
@@ -161,7 +161,7 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
             {secs.map(([s, is]) => <optgroup key={s} label={s}>{s !== NO_SECTOR && <option value={`s:${s}`}>All of {s}</option>}
               {is.map(i => <option key={i} value={`i:${i}`}>{i}</option>)}</optgroup>)}</select></label>}
           <label>Sort <select className="sel" value={sort} onChange={e => setSort(e.target.value as Sort)}>
-            {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{k === 'cheap' && isSimple() ? 'Upside to expected estimate' : v}</option>)}</select></label>
           <details className="cov-more">
             <summary>More</summary>
             <div className="cov-more-body">
@@ -259,7 +259,7 @@ function Row({ m, hist, versions, onDelete, tags, onTag, picked, onPick, onTaggi
       <div className="c-vd">
         <span className="c-vd-top"><Verdict price={m.price} values={v} words={false} />{g && <b className="c-gap">{g}</b>}</span>
         {v?.base != null && <span className="c-num">{word('fv')} <b className="num ours">Rs {rs(v.base)}</b> · {m.price != null ? <>{word('cmp')} <b className="num mkt">Rs {rs(m.price)}</b></>
-          : <a href={pathOf(slug, 'valuation', '', null, 'v-price')}>Enter CMP</a>}</span>}
+          : <a href={pathOf(slug, 'valuation', '', null, 'v-price')}>Enter {word('cmp')}</a>}</span>}
         <PriceNote m={m} />
       </div>
       <div className="c-look">

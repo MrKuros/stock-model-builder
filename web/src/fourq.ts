@@ -56,17 +56,18 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] ?? '')
 
 /** 1. Is the price below the estimate? Price against the base estimate, and the bear–bull range around it. */
-export function priceAnswer(price: number | null, v: { bear: number | null; base: number | null; bull: number | null }): Answer {
+export function priceAnswer(price: number | null, v: { bear: number | null; base: number | null; bull: number | null }, mid = 'base'): Answer {
   const base = pos(v.base), bear = pos(v.bear), bull = pos(v.bull)
   if (base == null) return { mark: 'none', word: 'No estimate', text: 'The model gives no positive fair value yet, so there is nothing to compare the price with.' }
-  if (price == null) return { mark: 'none', word: 'No price', text: `No current price entered. The base estimate is Rs ${rs(base)} a share.` }
-  const P = `The price, Rs ${rs(price)},`, B = `the base estimate of Rs ${rs(base)}`
+  if (price == null) return { mark: 'none', word: 'No price', text: `No current price entered. The ${mid} estimate is Rs ${rs(base)} a share.` }
+  const P = `The price, Rs ${rs(price)},`, B = `the ${mid} estimate, Rs ${rs(base)},`
   const range = bear != null && bull != null ? `Rs ${rs(bear)} to Rs ${rs(bull)}` : null
-  const off = `${Math.round(Math.abs(price / base - 1) * 100)}%`
-  if (bear != null && price < bear) return { mark: 'green', word: 'Below range', text: `${P} is below the whole estimate range (${range ?? `from Rs ${rs(bear)}`}), ${off} under ${B}.` }
-  if (price <= base) return { mark: 'green', word: 'Below', text: `${P} is ${off} below ${B}${range ? ` (range ${range})` : ''}.` }
-  if (bull == null || price <= bull) return { mark: 'amber', word: 'Above', text: `${P} is ${off} above ${B}${range ? `, inside the range (${range})` : ''}.` }
-  return { mark: 'red', word: 'Above range', text: `${P} is above the whole estimate range (${range ?? `up to Rs ${rs(bull)}`}), ${off} over ${B}.` }
+  // the gap measured from the price, as everywhere else on the site ("31% downside"), so the two never disagree
+  const off = `${Math.round(Math.abs(base / price - 1) * 100)}%`
+  if (bear != null && price < bear) return { mark: 'green', word: 'Below range', text: `${P} is below the whole estimate range (${range ?? `from Rs ${rs(bear)}`}); ${B} is ${off} above it.` }
+  if (price <= base) return { mark: 'green', word: 'Below', text: `${P} is below ${B} which is ${off} above it${range ? ` (range ${range})` : ''}.` }
+  if (bull == null || price <= bull) return { mark: 'amber', word: 'Above', text: `${P} is inside the estimate range${range ? ` (${range})` : ''}; ${B} is ${off} below it.` }
+  return { mark: 'red', word: 'Above range', text: `${P} is above the whole estimate range (${range ?? `up to Rs ${rs(bull)}`}); ${B} is ${off} below it.` }
 }
 
 const HEALTH: Record<Mark, string> = { green: 'Strong', amber: 'Mixed', red: 'Weak', none: 'Not known' }
@@ -152,7 +153,7 @@ export function changeAnswer(x: {
   latest: string; saved: string | null
 }): Answer {
   const words = (gs: [string, number | null][]) => list(gs.filter((g): g is [string, number] => g[1] != null)
-    .map(([l, g]) => `${l} ${pc(Math.abs(g))} ${g >= 0 ? 'ahead' : 'behind'}`))
+    .map(([l, g]) => Math.abs(g) < 0.0005 ? `${l} on forecast` : `${l} ${pc(Math.abs(g))} ${g >= 0 ? 'ahead' : 'behind'}`))
   const [inLine, far] = RULES.results
   if (x.annual) {
     const e = x.annual.err

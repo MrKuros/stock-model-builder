@@ -9,7 +9,7 @@ import { Notice } from './ui/Notice'
 import { openAsk } from './Ask'
 import { useHref } from './route'
 import { T, type TermKey } from './Term'
-import { word } from './view'
+import { isSimple, word } from './view'
 import {
   api, clock, fmt, fy, gap, money, postJson, properName, rs, verdict, when, type Cagr, type ModelDoc, type NoteRef, type OneOffNote, type Parsed,
   type LenderValuation, type Path, type Projection, type RuleCheck, type Row, type ScenarioValue, type ThesisNote, type Valuation,
@@ -126,6 +126,13 @@ export function verdictWords(parsed: Parsed, projection: Projection | null, impl
   const k = verdict(price, { bear, base: value, bull }).kind
   const g = gap(price, value)
   const [Be, Ba, Bu] = (['bear', 'base', 'bull'] as const).map(c => word(c).toLowerCase()) // Simple view: cautious, expected, optimistic
+  if (isSimple() && k !== 'fix') { // plain words: where the price sits against the estimates, then the gap to the expected one
+    const where = k === 'dear' ? 'above every estimate' : k === 'cheap' ? 'below every estimate' : 'within the estimates'
+    const first = <>The price, {P}, is {where} ({V(bear!)} to {V(bull!)}); {g} to the {Ba} estimate of {V(value)}.</>
+    if (!implied) return { answer: first, fix: null }
+    const ig = sv.implied_growth ?? null, ours = baseCagr(parsed, projection)
+    return { answer: <>{first} {ig == null ? null : <>Today’s price implies revenue {ig >= 0 ? 'growth' : 'shrinking'} of {pc(Math.abs(ig))} a year{ours != null ? <>; the estimate assumes {pc(ours)}</> : null}.</>}</>, fix: null }
+  }
   const first = k === 'dear' ? <>{at} is above {Bu}-case fair value of {V(bull!)}; {g} to {Ba}-case {V(value)}.</>
     : k === 'cheap' ? <>{at} is below {Be}-case fair value of {V(bear!)}; {g} to {Ba}-case {V(value)}.</>
     : k === 'fix' ? <>{at}: {g} to {Ba}-case fair value of {V(value)}; {bear == null || bear <= 0 ? Be : Bu}-case FV is n/a, so no full range.</>

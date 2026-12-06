@@ -19,7 +19,7 @@ import { readRoute, useHref } from './route'
 import { T } from './Term'
 import { Chip } from './ui/Chip'
 import { RULES, changeAnswer, companyHealth, insurerHealth, lenderHealth, priceAnswer, riskAnswer, type Answer, type Mark } from './fourq'
-import { word } from './view'
+import { isSimple, word } from './view'
 import { SEV_WORD, capOf, fmt, fy, money, properName, rs, sevCounts, when, type Cagr, type ModelDoc, type Parsed, type Projection, type Severity } from './lib'
 
 const pc = (v: number) => fmt(v, 'pct')
@@ -74,11 +74,11 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
 
   return (
     <>
-      <PageHead page="summary" purpose={`${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: ${ins === 'life' ? 'appraisal value (embedded value + new business)' : lender ? 'residual-income valuation' : 'three-statement forecast and DCF'}, financials through ${fy(years[years.length - 1])}, ${doc.n}-year forecast.`}
+      <PageHead page="summary" purpose={isSimple() ? `${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: what one share may be worth, from its figures through ${fy(years[years.length - 1])} and a ${doc.n}-year forecast.` : `${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: ${ins === 'life' ? 'appraisal value (embedded value + new business)' : lender ? 'residual-income valuation' : 'three-statement forecast and DCF'}, financials through ${fy(years[years.length - 1])}, ${doc.n}-year forecast.`}
         loading={!v && !answer} answer={answer} />
       {fixLink && <p className="fix-line">{fixLink}</p>}
       {v && <FourQ items={[
-        ['Is the price below the estimate?', priceAnswer(price, values), href('valuation'), lender ? 'Valuation and range' : 'DCF valuation and range'],
+        ['Is the price below the estimate?', priceAnswer(price, values, word('base').toLowerCase()), href('valuation'), lender ? 'Valuation and range' : 'DCF valuation and range'],
         ['Is the business healthy?', ins ? insurerHealth({ solvency: lastH.solvency ?? lastR.solvency, combined: lastR.combined ?? lastH.combined, roe: lastR.roe ?? lastH.roe, life: ins === 'life', year })
           : lender ? lenderHealth({ gnpa: lastH.gnpa_pct, cet1: lastH.cet1, crar: lastH.crar, roa: lastR.roa, year })
           : companyHealth({ ndEbitda: lastH.nd_ebitda, fcf: hist.map(h => h.fcf), roce: lastH.roce ?? lastR.roce, year }),
@@ -103,9 +103,9 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
       <article className="summary-valuation" aria-labelledby="q1">
         <h2 id="q1" className="summary-valuation-h">{word('cmp')} and {word('fair_value').toLowerCase()} <span className="cnt">Rs per share</span></h2>
         <dl className="summary-values" aria-label="CMP and scenario fair values, rupees per share">
-          <div className="market-value"><dt><T k="cmp" /></dt><dd className="num mkt">{price == null ? <a href={href('valuation', 'v-price')}>Enter CMP</a> : `Rs ${rs(price)}`}</dd></div>
+          <div className="market-value"><dt><T k="cmp" /></dt><dd className="num mkt">{price == null ? <a href={href('valuation', 'v-price')}>Enter {word('cmp')}</a> : `Rs ${rs(price)}`}</dd></div>
           {(['bear', 'base', 'bull'] as const).map(scenario => <div key={scenario} className={scenario === 'base' ? 'base-value' : undefined}>
-            <dt>{word(scenario)} {word('fair_value').toLowerCase()}</dt><dd className={`num${scenario === 'base' ? ' ours' : ''}`}>
+            <dt>{isSimple() ? word(scenario) : `${word(scenario)} ${word('fair_value').toLowerCase()}`}</dt><dd className={`num${scenario === 'base' ? ' ours' : ''}`}>
               {(values[scenario] ?? 0) > 0 ? `Rs ${rs(values[scenario]!)}` : 'n/a'}</dd>
           </div>)}
         </dl>
@@ -259,7 +259,7 @@ function Ready({ price, doc, onReview }: { price: number | null; doc: ModelDoc; 
   const edits = Object.values(doc.assumption_sources).some(src => Object.values(src ?? {}).some(x => x !== 'history'))
   const steps: [string, boolean, string, string | null][] = [
     ['Check the import', true, href('statements'), null],
-    ['Enter CMP', price != null, href('valuation', 'v-price'), null],
+    [`Enter ${word('cmp')}`, price != null, href('valuation', 'v-price'), null],
     ['Review the forecast drivers', edits || seen(visitKey('forecast')), href('forecast'), 'forecast'],
     ['Read the red flags', seen(visitKey('risks')), href('risks'), 'risks'],
   ]

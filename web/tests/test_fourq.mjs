@@ -36,7 +36,7 @@ try {
   assert.equal(priceAnswer(950, v).mark, 'red')
   assert.equal(priceAnswer(950, { ...v, base: -5 }).mark, 'none')
   assert.equal(priceAnswer(null, v).mark, 'none')
-  assert.match(priceAnswer(388, v).text, /below the whole estimate range \(Rs 600 to Rs 900\), 48% under/)
+  assert.match(priceAnswer(388, v).text, /below the whole estimate range \(Rs 600 to Rs 900\); the base estimate, Rs 740, is 91% above it/)
 
   // 2. health: a company, a bank, an NBFC (CRAR), an insurer; missing figures said
   const strong = companyHealth({ ndEbitda: -1.2, fcf: [1, 2, 3, 4, 5], roce: 0.35, year: 'FY2026' })

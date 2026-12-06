@@ -125,7 +125,7 @@
 .fq-list > li.fq-green { border-top-color: var(--clear); }
 .fq-list > li.fq-amber { border-top-color: var(--watch); }
 .fq-list > li.fq-red { border-top-color: var(--flag); }
-.fq-q { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; justify-content: space-between; }
+.fq-q { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; } /* the mark always sits under the question */
 .fq-q h3 { font: 600 14px/1.3 var(--ui); margin: 0; }
 .fq-list p { margin: 0; font-size: 13px; line-height: 1.55; }
 .fq-list .go { margin-top: auto; align-self: flex-start; font-size: 11.5px; }

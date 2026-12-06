@@ -300,10 +300,10 @@ export function AskDock({ parsed, doc, setDoc, slug }: Props) {
   return (
     <>
       <button ref={fab} type="button" className="ask-fab" hidden={open} aria-expanded={open} aria-controls={`${id}-p`}
-        aria-keyshortcuts="A" title="Ask the filings (A)" onClick={() => setOpen(true)}>
+        aria-keyshortcuts="A" aria-label="Ask the filings" title="Ask the filings (A)" onClick={() => setOpen(true)}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8.5 14.5h-6v-13h6l3 3v2.5M8.5 1.5v3h3M4.5 6.5h4M4.5 9h2.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
           <circle cx="11.25" cy="11.25" r="2.25" fill="none" stroke="currentColor" strokeWidth="1.2" /><path d="M13 13l1.75 1.75" stroke="currentColor" strokeWidth="1.2" /></svg>
-        <span>Ask the filings</span><kbd aria-hidden="true">A</kbd>
+        <span aria-hidden="true">Ask the filings</span><kbd aria-hidden="true">A</kbd>
       </button>
       <section ref={panel} id={`${id}-p`} className="ask-dock" hidden={!open} aria-labelledby={`${id}-h`}
         onKeyDown={e => { if (e.key === 'Escape' && !cite) { e.stopPropagation(); close() } }}>
