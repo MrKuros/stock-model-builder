@@ -6,7 +6,7 @@ import { api, gap, postJson, verdict, type ModelSummary, type Scenario, type Ver
 import type { TickerHit } from './ui/TickerSearch'
 import { PriceAxis } from './ui/PriceAxis'
 import { AlertBell } from './Alerts'
-import { EXPERT, isSimple, setView, useView, viewChosen, word, type View } from './view'
+import { EXPERT, isSimple, setView, useView, useViewPick, viewChosen, word, type View } from './view'
 
 const HOSTED = import.meta.env.VITE_DEMO === '1'
 const THEME = 'financial-model:theme'
@@ -324,9 +324,10 @@ export function AboutSheet() {
 /** Asked once, on the first visit: who is reading. A slim banner at the top of the page column, so it never covers a
  * button; closing it keeps the full (Pro) view. */
 export function ViewChooser() {
-  useView() // a pick on the Simple / Pro switch closes this too
-  if (viewChosen() != null) return null
-  const pick = (v: View) => setView(v)
+  const [picked, setPicked] = useState(false)
+  useViewPick() // any pick on the Simple / Pro switch closes this too, Pro included
+  if (picked || viewChosen() != null) return null
+  const pick = (v: View) => { setView(v); setPicked(true) }
   return (
     <section className="view-pick" aria-labelledby="vp-h">
       <h2 id="vp-h">How should this site talk to you?</h2>

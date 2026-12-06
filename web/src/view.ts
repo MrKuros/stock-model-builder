@@ -30,6 +30,8 @@ function subscribe(f: () => void) {
   return () => { window.removeEventListener(EVENT, f); window.removeEventListener('storage', other) }
 }
 export const useView = (): View => useSyncExternalStore(subscribe, () => now, () => 'pro')
+/** Redraws on every pick, even one that keeps the same view (the first-visit question closes on any pick). */
+export const useViewPick = (): string => useSyncExternalStore(subscribe, () => `${now}:${viewChosen() ?? ''}`, () => 'pro:')
 
 /** Labels with a pro form and a plain form: [pro, plain]. Labels only; data keys (bear/base/bull) never change.
  * Phrases are lower case where they sit mid-sentence; capitalise at the start of a line. */
