@@ -122,7 +122,7 @@ export function TaxSection({ l }: { l: Ledger }) {
           sub={<><T k="stcg" /> {rsx(now.short)} · <T k="ltcg" /> {rsx(now.long)}</>} />
         <Card k="Change in tax if every holding were sold today" v={rsx(n.extra)}
           sub={<>Unsold gains: short-term {rsx(all.short - now.short)} · long-term {rsx(all.long - now.long)}</>} />
-        <Card k="Long-term gains free of tax" v={`${rs0(now.exempt_used)} of ${rs0(now.exempt)}`} sub="Used by this year’s sales" />
+        <Card k="Long-term gains free of tax" v={rs0(now.exempt_used)} sub={`Used by this year’s sales, of ${rs0(now.exempt)} a year`} />
       </dl>
       {notes.length > 0 && <ul className="small pf-notes">{notes.map(x => <li key={x}>{x}</li>)}</ul>}
       {l.tax.length > 0 && <details className="fold">
