@@ -3,6 +3,7 @@ import { api, clock, postJson, rs, type ModelSummary, type Watched, type WatchLi
 import { ago, streamFetch } from './Fetch'
 import { Menu } from './Shell'
 import { AddAlert, watchTarget } from './Alerts'
+import { lookHref } from './route'
 
 const FRESH = 15 * 60_000 // a price this recent isn't asked for again (the server's cache says the same)
 const DEMO = import.meta.env.VITE_DEMO === '1'
@@ -115,7 +116,7 @@ export function WatchSection({ list, models, onChange }: { list: WatchList | nul
       : <><p className="purpose">Build a model for fair value and forensic checks.</p>
       <ul className="watch-list">{rows.map(w => (
         <li key={w.symbol}>
-          <span className="c-name"><b>{w.name}</b><span className="c-meta">{w.symbol}{w.industry ? ` · ${w.industry}` : ''}</span></span>
+          <span className="c-name"><b><a href={lookHref(w.symbol)}>{w.name}</a></b><span className="c-meta">{w.symbol}{w.industry ? ` · ${w.industry}` : ''}</span></span>
           <span className="w-px">{w.price != null ? <>CMP <b className="num mkt">Rs {rs(w.price)}</b> · {ago(w.at)}</> : 'No CMP yet'}</span>
           <a className="primary" href={`/add?symbol=${encodeURIComponent(w.symbol)}`}>Build model</a>
           <AddAlert target={watchTarget(w)} label="Alert" />

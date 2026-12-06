@@ -1,0 +1,29 @@
+/* ================= Quick look (Look.tsx): a listed company at a glance ================= */
+.look-page > section[aria-labelledby] { margin-top: var(--sp-6); }
+.lk-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--sp-3); margin-top: var(--sp-4); }
+.lk-card { padding: var(--sp-3) var(--sp-4); display: grid; gap: var(--sp-2); align-content: start; min-width: 0; }
+.lk-card > h2 { margin: 0; font: 600 var(--t-h3)/1.3 var(--ui); }
+.lk-card p { margin: 0; }
+.lk-px { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.lk-px > b { font: 600 var(--fs-kpi)/1.1 var(--num); font-variant-numeric: tabular-nums; }
+.lk-ends { display: flex; justify-content: space-between; gap: var(--sp-2); color: var(--ink-2); }
+.lk-mult { display: grid; gap: 6px; }
+.lk-mult + .lk-mult { border-top: 1px solid var(--rule); padding-top: var(--sp-2); }
+/* a track with today's mark; the shaded band is the usual range, the thin tick its median */
+.lk-bar { position: relative; height: 10px; margin: 6px 0 2px; border-radius: 5px; background: var(--inset); }
+.lk-band { position: absolute; top: 0; bottom: 0; background: var(--ours-tint); border-radius: 5px; }
+.lk-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink-3); }
+.lk-now { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--ours); border: 2px solid var(--panel); }
+.lk-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: var(--sp-2); margin: var(--sp-4) 0 0; }
+.lk-facts > div { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r-lg); padding: 10px 12px; min-width: 0; }
+.lk-facts dt { font-size: var(--fs-12); color: var(--ink-2); }
+.lk-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.lk-facts dd .num, .lk-facts dd > b { font-weight: 600; font-size: var(--fs-16); }
+.lk-facts dd p { margin: 0; }
+.lk-news { list-style: none; margin: 0 0 var(--sp-2); padding: 0; display: grid; }
+.lk-news li { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.look-page details.fold { margin-top: var(--sp-5); }
+.look-page details.fold .para { padding: 0 16px 12px; }
+@media (max-width: 760px) {
+  .lk-px > b { font-size: var(--fs-28); }
+}

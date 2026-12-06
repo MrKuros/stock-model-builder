@@ -176,6 +176,8 @@ export const GLOSSARY = {
   bonus: ['Bonus issue', 'Free extra shares given to shareholders, such as 1 new share for each 1 held'],
   split: ['Stock split', 'Each share divided into several, such as one Rs 10 share into five Rs 2 shares'],
   buyback: ['Buyback', 'The company buys its own shares from shareholders and cancels them'],
+  // quick look
+  range52: ['52-week range', 'The lowest and highest price of the last 12 months; shows where today’s price sits in the past year’s swings'],
 } as const satisfies Record<string, readonly [string, string]>
 export type TermKey = keyof typeof GLOSSARY
 
@@ -348,6 +350,9 @@ export const WHY: Record<TermKey, string> = {
   dii: 'Mutual funds and insurers are large, long-term holders in Indian markets.',
   red_flag: 'A red flag is a reason to look closer, not proof that something is wrong.',
   w52: 'It shows where the price sits in its recent range.',
+  range52: 'It shows whether today’s price is near the year’s low or high.',
+  stcg: 'It is taxed at 20% (sales from 23 July 2024), more than long-term gains, so holding time changes the tax.',
+  ltcg: 'Gains above Rs 1.25 lakh a year are taxed at 12.5% (sales from 23 July 2024).',
   fcf: 'It is the cash left after running and investing in the business; it can pay dividends or repay debt.',
   bonus: 'There are more shares, each priced lower, so the value of a holding stays the same.',
   split: 'Each share is cheaper, but the value of a holding stays the same.',

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { PageHead, slugOf } from './Shell'
-import { pathOf, placed } from './route'
+import { lookHref, pathOf, placed } from './route'
 import { api, fmt, money, postJson, px, signed, type Eod, type ModelSummary } from './lib'
 import { useCached, when } from './Risk'
 import { Notice } from './ui/Notice'
@@ -28,7 +28,6 @@ interface Today {
   floors: { move: number; delivery: number }; near: number; top: number
 }
 
-const quote = (s: string) => `https://www.nseindia.in/get-quotes/equity?symbol=${encodeURIComponent(s)}`
 export { nseSymbol } // kept in library.ts, for Coverage's index filter
 
 type EodReply = { error: string | null; date: string | null; source: string | null; rows: Record<string, Omit<Eod, 'source'>> }
@@ -117,7 +116,7 @@ function Sectors({ rows, source }: { rows: Sector[]; source: string }) {
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: 'weighted', dir: -1 })
   const val = (x: Sector) => sort.key === 'weighted' ? move(x) : x[sort.key]
   const sorted = [...rows].sort((a, b) => { const p = val(a), q = val(b); return (typeof p === 'string' ? p.localeCompare(q as string) : p - (q as number)) * sort.dir })
-  const tag = (x: { symbol: string; change_pct: number }) => <><a href={quote(x.symbol)} target="_blank" rel="noreferrer" title={`${x.symbol} on NSE`}>{x.symbol}</a> {signed(x.change_pct, 'pct')}</>
+  const tag = (x: { symbol: string; change_pct: number }) => <><a href={lookHref(x.symbol)}>{x.symbol}</a> {signed(x.change_pct, 'pct')}</>
   return <section className="blk" aria-labelledby="mk-sectors">
     <h2 id="mk-sectors">Sectors<span className="small muted"> · {rows.length} NSE sectors</span></h2>
     <p className="small muted">Turnover-weighted change, best day first; the deeper the colour, the bigger the move (full at 3%).</p>
@@ -169,7 +168,7 @@ function List({ id, label, note, rows, count, lib, near }: { id: string; label: 
         <tbody>{(all ? rows : rows.slice(0, FIRST)).map(r => {
           const slug = lib.get(r.symbol)
           return <tr key={`${r.symbol}-${r.series}`}>
-            <th scope="row" className="txt"><a href={quote(r.symbol)} target="_blank" rel="noreferrer" title={`${r.symbol} on NSE`}>{r.symbol}</a>
+            <th scope="row" className="txt"><a href={lookHref(r.symbol)}>{r.symbol}</a>
               {r.series !== 'EQ' && <span className="small muted"> {r.series}</span>}</th>
             <td>{r.close == null ? '–' : px(r.close)}</td>
             <td className={r.change_pct != null && r.change_pct <= -0.0005 ? 'bad' : undefined}>{signed(r.change_pct, 'pct')}</td>

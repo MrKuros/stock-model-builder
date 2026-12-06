@@ -50,7 +50,7 @@ export function moved(page: string, anchor = ''): [Page, string] {
 
 export interface Route {
   slug: string | null; page: Page; sub: string; version: string | null; anchor: string; y: number | null
-  top: 'home' | 'add' | 'portfolio' | 'funds' | 'screens' | 'indices' | 'ipos' | 'market' | 'economy' | 'compare' | 'search' | 'insiders' | 'none' | null // a top-level page (no company), 'none' = no page at this address
+  top: 'home' | 'add' | 'portfolio' | 'funds' | 'screens' | 'indices' | 'ipos' | 'market' | 'economy' | 'compare' | 'search' | 'insiders' | 'look' | 'none' | null // a top-level page (no company), 'none' = no page at this address
 }
 
 /** The address as a route; an old address comes back with `redirect` set to its new one. */
@@ -76,6 +76,7 @@ export function readRoute(): Route & { redirect?: string } {
   if (parts[0] === 'insiders' && parts.length === 1) return { ...base, top: 'insiders' }
   if (parts[0] === 'compare' && parts.length === 1) return { ...base, top: 'compare' } // the picks stay in ?c= (Compare.tsx)
   if (parts[0] === 'search' && parts.length === 1) return { ...base, top: 'search' }
+  if (parts[0] === 'look' && parts.length === 2) return { ...base, top: 'look', sub: parts[1].toUpperCase() } // sub: the listing
   if (parts[0] !== 'c' || !parts[1]) return { ...base, top: 'none' }
   const [page, a] = moved(parts[2] ?? 'summary', anchor)
   const sub = page === 'statements' ? (STATEMENTS.some(s => s[0] === parts[3]) ? parts[3] : STATEMENTS[0][0]) : ''
@@ -84,6 +85,9 @@ export function readRoute(): Route & { redirect?: string } {
   const url = pathOf(r.slug!, page, sub, version, a)
   return url === location.pathname + location.search + location.hash ? r : { ...r, redirect: url }
 }
+
+/** A listing's Quick look (Look.tsx): an NSE symbol or a BSE scrip code; Yahoo's .NS, and .BO after a code, dropped. */
+export const lookHref = (symbol: string) => `/look/${encodeURIComponent(symbol.toUpperCase().replace(/\.NS$|(?<=^\d{6})\.BO$/, ''))}`
 
 export function pathOf(slug: string, page: Page | OldPage = 'summary', sub = '', version: string | null = null, anchor = '') {
   const [p, a] = moved(page, anchor)

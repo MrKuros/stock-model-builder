@@ -2,7 +2,7 @@ import CompanyImport from './CompanyImport'
 import { ipoTarget } from './Ipos'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { PageHead, latestOf, slugOf } from './Shell'
-import { navigate, pathOf } from './route'
+import { lookHref, navigate, pathOf } from './route'
 import { api, clock, postJson, when, type ModelSummary, type Parsed, type Report, type WatchList } from './lib'
 import { pendingMerge, sameCompany, streamFetch } from './Fetch'
 import { keepFixes, parseWorkbook, WorkbookReview } from './WorkbookReview'
@@ -152,6 +152,7 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
               setActive(a => (a + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % Math.max(options.length, 1))
             } else if (e.key === 'Enter') { e.preventDefault(); act(cur) }
             else if ((e.key === 'w' || e.key === 'W') && arrowed && shown && cur?.kind === 'add') { e.preventDefault(); act(cur, true) }
+            else if ((e.key === 'l' || e.key === 'L') && arrowed && shown && cur?.kind === 'add') { e.preventDefault(); navigate(lookHref(cur.symbol)) }
             else if (e.key === 'Escape' && shown) { e.preventDefault(); setOpen(false) }
           }} />
         {shown && <ul className="add-list" role="listbox" id={`${id}-list`} aria-label="Matches">
@@ -163,6 +164,7 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
                 ? <span className="al-act">
                     <button type="button" className="primary" tabIndex={-1} onClick={e => { e.stopPropagation(); act(o) }}>Build model</button>
                     <button type="button" className="btn" tabIndex={-1} onClick={e => { e.stopPropagation(); act(o, true) }}>Watch price</button>
+                    <a className="btn" tabIndex={-1} href={lookHref(o.symbol)} onClick={e => { e.stopPropagation(); e.preventDefault(); navigate(lookHref(o.symbol)) }}>Quick look</a>
                   </span>
                 : <span className="tag">{o.kind === 'open' ? 'Open' : o.symbol}</span>}
             </li>
@@ -171,7 +173,7 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
       </div>
       <p className="small muted" id={`${id}-hint`} aria-live="polite">
         {error ? <span className="bad">{error} </span> : searching ? 'Looking on NSE… ' : text.length >= 2 && none && !saved.length ? `NSE has no listed share called “${text}”. Check the spelling or try the symbol. ` : null}
-        Use <kbd>↑</kbd> <kbd>↓</kbd> to pick, <kbd>Enter</kbd> to build, <kbd>W</kbd> to watch.
+        Use <kbd>↑</kbd> <kbd>↓</kbd> to pick, <kbd>Enter</kbd> to build, <kbd>W</kbd> to watch, <kbd>L</kbd> for a quick look.
       </p>
       {text.length >= 2 && asked === text && !hits.length && !saved.length && <Unlisted />}
       <dl className="add-what">

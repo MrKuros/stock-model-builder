@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { FLOATING, PAGES, RAIL, STATEMENTS, navigate, pathOf, type Page } from './route'
+import { FLOATING, PAGES, RAIL, STATEMENTS, lookHref, navigate, pathOf, type Page } from './route'
 import { FINDER_EXTRAS, PAGE_META } from './pages'
 import { PageIndex } from './ui/PageIndex'
-import { gap, verdict, type ModelSummary, type Scenario, type VerdictKind } from './lib'
+import { api, gap, postJson, verdict, type ModelSummary, type Scenario, type VerdictKind } from './lib'
+import type { TickerHit } from './ui/TickerSearch'
 import { PriceAxis } from './ui/PriceAxis'
 import { AlertBell } from './Alerts'
 import { EXPERT, isSimple, setView, useView, viewChosen, word, type View } from './view'
@@ -454,7 +455,21 @@ export function Finder({ mode, onClose, models, here }: {
   const hit = (ts: string[]) => (it: Item) => ts.every(t => it.find.toLowerCase().includes(t))
   // a label that contains what you typed comes first ("balance sheet": the Balance sheet tab before Statements)
   const ranked = pageToks.length ? [...pages, ...lib].filter(hit(pageToks)).sort((a, b) => +!a.label.toLowerCase().includes(words) - +!b.label.toLowerCase().includes(words)) : []
-  const items = [...ranked, ...cos.filter(hit(toks)), { key: 'add', label: '+ Add company', find: '', href: '/add' }]
+  // any listed company not in the library: its Quick look (Yahoo's search, once typing pauses)
+  const [found, setFound] = useState<TickerHit[]>([])
+  const text = q.trim()
+  useEffect(() => {
+    setFound([])
+    if (text.length < 2) return
+    const ctl = new AbortController()
+    const t = window.setTimeout(() => api<{ results: TickerHit[] }>('/api/market/search', postJson({ q: text.slice(0, 60) }, ctl.signal))
+      .then(r => setFound(r.results.slice(0, 5))).catch(() => { /* no list: the library still matches */ }), 300)
+    return () => { window.clearTimeout(t); ctl.abort() }
+  }, [text])
+  const have = new Set(latestOf(models).map(m => m.symbol && lookHref(m.symbol)))
+  const listed: Item[] = found.filter(h => !have.has(lookHref(h.symbol))).map(h => ({ key: `q-${h.symbol}`, label: h.name, path: 'Quick look', find: '',
+    href: lookHref(h.symbol), extra: <span className="fi-sub">{h.symbol.replace(/\.(NS|BO)$/, '')} · {h.exchange}{h.industry ? ` · ${h.industry}` : ''}</span> }))
+  const items = [...ranked, ...cos.filter(hit(toks)), ...listed, { key: 'add', label: '+ Add company', find: '', href: '/add' }]
   const go = (it: Item | undefined) => { if (!it) return; onClose(); navigate(it.href) }
   const opt = (i: number) => `${id}-o${i}`
   return (
