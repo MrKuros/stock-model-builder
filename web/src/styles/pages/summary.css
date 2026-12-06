@@ -117,20 +117,31 @@
 #all-pages { margin-top: var(--sp-6); }
 #all-pages .page-index { margin-top: var(--sp-2); }
 .summary-valuation .pa.full { max-width: 760px; }
-/* Four questions under the page head: one row of four on a wide screen, two on a tablet, stacked on a phone.
-   The top rule's colour repeats the mark's word. */
-.fourq { margin: 0 0 22px; }
-.fq-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.fq-list > li { background: var(--panel); border: 1px solid var(--rule); border-top: 3px solid var(--rule-2); border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* At a glance: four questions under the page head. Four across on a wide screen, two on a tablet, one on a phone.
+   One spacing scale inside each card (question, mark, sentence, link), the link pinned to the bottom so the four line up,
+   and the rules shown inline under the cards when asked for (no separate box). The top rule's colour repeats the mark. */
+.fourq { margin: var(--sp-5) 0 var(--sp-6); }
+.fq-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-1) var(--sp-4); margin-bottom: var(--sp-3); }
+.fq-head h2 { margin: 0; font: 600 var(--fs-16)/1.3 var(--ui); }
+.fq-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
+.fq-list > li { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: var(--sp-4); background: var(--panel);
+  border: 1px solid var(--rule); border-top: 3px solid var(--rule-2); border-radius: 6px; }
 .fq-list > li.fq-green { border-top-color: var(--clear); }
 .fq-list > li.fq-amber { border-top-color: var(--watch); }
 .fq-list > li.fq-red { border-top-color: var(--flag); }
-.fq-q { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; } /* the mark always sits under the question */
-.fq-q h3 { font: 600 14px/1.3 var(--ui); margin: 0; }
-.fq-list p { margin: 0; font-size: 13px; line-height: 1.55; }
-.fq-list .go { margin-top: auto; align-self: flex-start; font-size: 11.5px; }
-.fq-how { margin-top: 8px; }
-.fq-how ul { margin: 8px 0 0; padding-left: 1.2em; display: grid; gap: 4px; }
+.fq-list h3 { margin: 0; font: 600 var(--fs-14)/1.35 var(--ui); }
+.fq-list .sev { margin-top: var(--sp-2); }
+.fq-list p { margin: var(--sp-3) 0 0; font-size: 13px; line-height: 1.55; color: var(--ink-2); }
+.fq-list .go { margin-top: auto; padding-top: var(--sp-4); font-size: var(--fs-12); }
+.fq-how { margin-top: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-left: 3px solid var(--rule-2); color: var(--ink-2); }
+.fq-how p { margin: 0; }
+.fq-how ul { margin: var(--sp-2) 0 0; padding-left: 1.2em; display: grid; gap: var(--sp-1); }
 .assumes { margin: 2px 0 12px; font-size: 13px; line-height: 1.55; color: var(--ink-2); max-width: 75ch; }
 @media (max-width: 1100px) { .fq-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .fq-list { grid-template-columns: minmax(0, 1fr); } }
+/* One vertical rhythm on Summary: every block below the page head is 24px from the next (it ranged from 16 to 40px) */
+.summary-valuation, .ready, .summary-workbench, .try, .note-x { margin-top: 0; margin-bottom: var(--sp-5); }
+.src-line-s { margin-top: 0; }
+#all-pages { margin-top: var(--sp-5); }
+.src-line-s ~ .next-box { margin-top: var(--sp-5); }
+.summary-workbench .kf-foot { margin: var(--sp-3) 18px 0; line-height: 1.5; } /* inside the card, not hanging off its edge */

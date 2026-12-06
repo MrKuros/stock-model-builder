@@ -152,8 +152,12 @@ export function changeAnswer(x: {
   quarter?: { name: string; status: 'ahead' | 'behind' | 'in_line' | null; gaps: [string, number | null][] } | null
   latest: string; saved: string | null
 }): Answer {
-  const words = (gs: [string, number | null][]) => list(gs.filter((g): g is [string, number] => g[1] != null)
-    .map(([l, g]) => Math.abs(g) < 0.0005 ? `${l} on forecast` : `${l} ${pc(Math.abs(g))} ${g >= 0 ? 'ahead' : 'behind'}`))
+  const words = (gs: [string, number | null][]) => {
+    const known = gs.filter((g): g is [string, number] => g[1] != null)
+    const on = known.filter(g => Math.abs(g[1]) < 0.0005).map(g => g[0]) // lines exactly on forecast, said once together
+    const off = known.filter(g => Math.abs(g[1]) >= 0.0005).map(([l, g]) => `${l} ${pc(Math.abs(g))} ${g >= 0 ? 'ahead' : 'behind'}`)
+    return list([...off, ...(on.length ? [`${list(on)} on forecast`] : [])])
+  }
   const [inLine, far] = RULES.results
   if (x.annual) {
     const e = x.annual.err

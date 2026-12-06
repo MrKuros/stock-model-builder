@@ -56,7 +56,7 @@ const TERM: Record<string, ReactNode> = { ebitda_margin: <T k="ebitda_margin" />
 
 /** "H1 FY27 behind FY27E run-rate: revenue −2.1%, PAT −8.0%", for the answer line, Summary and the coverage list. */
 export function quarterWords(q: Pick<QuarterTrack, 'quarter' | 'period' | 'year' | 'status'> & { rev?: number | null; pat?: number | null; nii?: number | null; lines?: QuarterLine[] }): string {
-  const part = (label: string, g: number | null | undefined) => g == null ? null : `${label} ${signed(g, 'pct')}`
+  const part = (label: string, g: number | null | undefined) => g == null ? null : Math.abs(g) < 0.0005 ? `${label} on forecast` : `${label} ${signed(g, 'pct')}` // never "0.0%"
   // a lender's overall status reads NII and PAT (lender.quarter_track)
   const nii = q.nii ?? q.lines?.find(l => l.key === 'nii')?.gap
   const bits = [nii != null ? part('NII', nii) : part('revenue', q.rev), part('PAT', q.pat)].filter(Boolean)

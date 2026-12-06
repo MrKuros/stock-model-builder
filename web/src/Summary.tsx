@@ -205,16 +205,23 @@ const pct0 = (x: number) => `${+(x * 100).toFixed(1)}%`
 /** Four questions, answered first: a mark (its word says what the colour says), one plain sentence, and the page with
  * the evidence. The marks are rules of thumb from fourq.ts, listed in the fold. Same card in every view. */
 function FourQ({ items }: { items: [q: string, a: Answer, to: string, link: string][] }) {
+  const [how, setHow] = useState(false)
   return (
     <section className="fourq" aria-labelledby="fq-h">
-      <h2 id="fq-h" className="sr">Four questions</h2>
+      <div className="fq-head">
+        <h2 id="fq-h">At a glance</h2>
+        <button type="button" className="link small" aria-expanded={how} aria-controls="fq-how" onClick={() => setHow(h => !h)}>
+          {how ? 'Hide how these are judged' : 'How these are judged'}</button>
+      </div>
       <ul className="fq-list">{items.map(([q, a, to, link]) => <li key={q} className={`fq-${a.mark}`}>
-        <div className="fq-q"><h3>{q}</h3><Chip sev={SEV_OF[a.mark]}>{a.word}</Chip></div>
+        <h3>{q}</h3>
+        <Chip sev={SEV_OF[a.mark]}>{a.word}</Chip>
         <p>{a.text}</p>
         <a className="go" href={to}>{link}</a>
       </li>)}</ul>
-      <details className="fold fq-how"><summary>Rules of thumb on the model’s numbers; estimates, not advice</summary>
-        <ul className="small">
+      {how && <div id="fq-how" className="fq-how small">
+        <p>Rules of thumb on the model’s own numbers. They are estimates, not advice.</p>
+        <ul>
           <li>Price: green at or below the base estimate, amber above it but inside the bear–bull range, red above the range.</li>
           <li>Health, company: net debt in years of operating profit (net debt ÷ EBITDA) {cut(RULES.netDebtEbitda, String, true)};
             share of the last 5 years with positive free cash flow {cut(RULES.fcfPositive, pct0)}; <T k="roce" /> {cut(RULES.returns, pct0)}.</li>
@@ -225,7 +232,7 @@ function FourQ({ items }: { items: [q: string, a: Answer, to: string, link: stri
           <li>Red flags: red with any high flag, amber with any medium one, else green.</li>
           <li>Results: green when ahead of or in line with the forecast, amber when behind, red when more than {pct0(RULES.results[1])} behind.</li>
         </ul>
-      </details>
+      </div>}
     </section>
   )
 }
@@ -314,7 +321,7 @@ function KeyFinancials({ parsed, projection }: { parsed: Parsed; projection: Pro
             {cols.map((c, i) => <td key={c.y} className={c.e ? 'proj' : undefined}>{f(c, i)}</td>)}</tr>)}</tbody>
         </table>
       </div>
-      {cap && <p className="small muted">CMP Rs {rs(v.price!)} · <T k="mcap" /> Rs {money(cap.mcap)} cr · <T k="ev" /> Rs {money(cap.ev)} cr ·{' '}
+      {cap && <p className="small muted kf-foot">{word('cmp')} Rs {rs(v.price!)} · <T k="mcap" /> Rs {money(cap.mcap)} cr · <T k="ev" /> Rs {money(cap.ev)} cr ·{' '}
         <T k="net_debt" /> Rs {money(cap.ev - cap.mcap)} cr</p>}
     </section>
   )

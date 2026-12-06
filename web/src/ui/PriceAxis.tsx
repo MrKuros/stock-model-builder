@@ -47,13 +47,17 @@ export function PriceAxis({ size = 'row', price, bear, base, bull, ghost, rows, 
   )
 }
 
-interface Tag { x: number; text: string; cls: string; line?: number }
-/** Labels along one line: each centred on its value, moved to a second line where it would touch the one before. */
+interface Tag { x: number; text: string; cls: string; line?: number; anchor?: 'l' | 'c' | 'r' }
+/** Labels along one line: each centred on its value unless that would run past an edge (then it starts or ends at its
+ * value), moved to the next line down where it would touch a label already there. */
 function stagger(tags: Tag[], w: number) {
   const ends: number[] = [] // where the last tag on each line ends, in px
   for (const t of [...tags].sort((a, b) => a.x - b.x)) {
-    const width = t.text.length * 7.2 + 12, px = (t.x / 100) * w // bold 12px text, a little room either side
-    const start = t.x < 6 ? px : t.x > 94 ? px - width : px - width / 2 // the same anchoring as the render below
+    // ponytail: widths estimated per character (bold, up to 14px on a phone), generous so labels never touch;
+    // measure with canvas measureText if the estimate ever proves too wide
+    const width = t.text.length * 8.2 + 14, px = (t.x / 100) * w
+    t.anchor = px - width / 2 < 0 ? 'l' : px + width / 2 > w ? 'r' : 'c'
+    const start = t.anchor === 'l' ? px : t.anchor === 'r' ? px - width : px - width / 2
     const line = ends.findIndex(e => start >= e)
     t.line = line < 0 ? ends.length : line // a new line when no line has room: labels never overlap
     ends[t.line] = start + width
@@ -89,7 +93,7 @@ function FullAxis({ price, rows, single, domain, cmpHref }: { price: number | nu
         <span />
         <div className="pa-top" style={{ height: `${lines * 18}px` }} aria-hidden="true">
           {top.map((t, i) => <span key={i} className={`pa-tag ${t.cls}`} style={{ left: pc(t.x), top: `${(t.line ?? 0) * 18}px`,
-            transform: t.x < 6 ? 'none' : t.x > 94 ? 'translateX(-100%)' : 'translateX(-50%)' }}>{t.text}</span>)}
+            transform: t.anchor === 'l' ? 'none' : t.anchor === 'r' ? 'translateX(-100%)' : 'translateX(-50%)' }}>{t.text}</span>)}
           {price == null && cmpHref && <a className="pa-ghost" href={cmpHref}>{word('cmp')}?</a>}
         </div>
         {rows.map((r, i) => {
