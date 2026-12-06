@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend import ai
 from backend import guidance
+from backend import listed
 from backend import model
 from backend import pdf_ai
 from backend import server
@@ -615,6 +616,23 @@ def us_fetch(req: server.UsRequest, request: Request):
     if not pdf_ai.allow("us:" + _client(request), limit=int(os.environ.get("US_LIMIT", "10"))):
         raise HTTPException(429, "Too many US company builds from this connection. Wait a few minutes and try again.")
     return server.us_fetch(req)
+
+
+# Add company by name or NSE symbol (listed.py): NSE's published list of listed shares to find it (kept a day), Yahoo
+# Finance's annual statements and price to build it, streamed step by step; the visitor's browser keeps the model
+@app.post("/api/nse/search")
+def listed_search(req: server.SearchRequest, request: Request):
+    if not pdf_ai.allow("search:" + _client(request), limit=int(os.environ.get("SEARCH_LIMIT", "120"))):
+        raise HTTPException(429, "Too many searches from this connection. Wait a few minutes and try again.")
+    return listed.search(server.nse(), req.q)
+
+
+@app.post("/api/listed/fetch")
+def listed_fetch(req: server.SymbolRequest, request: Request):
+    sym = server._sym(req.symbol)  # a bad symbol is refused before it counts against the limit
+    if not pdf_ai.allow("listed:" + _client(request), limit=int(os.environ.get("LISTED_LIMIT", "10"))):
+        raise HTTPException(429, "Too many company builds from this connection. Wait a few minutes and try again.")
+    return server._stream(listed.build(server.nse(), sym), f"building {sym}", listed.UPLOAD[0].lower() + listed.UPLOAD[1:])
 
 
 @app.post("/api/us/price")

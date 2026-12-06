@@ -175,6 +175,8 @@ NEED = ("revenue", "op_income", "dep", "pbt", "tax", "pat", "equity", "total_ass
 
 def _annual(sym, lines, now=None):
     """{year end: {line: Rs crore (shares: crore)}} from Yahoo's annual statements. Unavailable when not in rupees."""
+    """{year end: {line: value}} for Yahoo's annual `lines` (TotalRevenue...), Rs crore (and crore shares).
+    Unavailable when the statements aren't in rupees."""
     now = int(now or datetime.now(timezone.utc).timestamp())
     d = _get(f"/ws/fundamentals-timeseries/v1/finance/timeseries/{urllib.parse.quote(sym)}",
              {"type": ",".join("annual" + v for v in lines), "period1": 1262304000, "period2": now})
@@ -227,6 +229,63 @@ def fundamentals(sym, now=None):
     if not rows:
         raise Unavailable(f"Yahoo has no annual statements for {sym}.")
     return rows
+
+
+# A whole model's lines (statements()), by Yahoo's names, read into the reviewed import's keys
+# (server.FinancialImportRequest). Checked against the filed (XBRL) figures of several companies (tests/test_listed.py).
+STATEMENTS = ("TotalRevenue", "OperatingIncome", "ReconciledDepreciation", "InterestExpense", "PretaxIncome", "TaxProvision",
+              "NetIncomeCommonStockholders", "CashDividendsPaid", "CommonStock", "CapitalStock", "CommonStockEquity", "TotalDebt",
+              "TotalAssets", "NetPPE", "GoodwillAndOtherIntangibleAssets", "ConstructionInProgress", "OtherShortTermInvestments",
+              "InvestmentinFinancialAssets", "LongTermEquityInvestment", "AccountsReceivable", "Inventory",
+              "CashAndCashEquivalents", "OperatingCashFlow", "InvestingCashFlow", "FinancingCashFlow", "OrdinarySharesNumber")
+INVESTMENTS = ("OtherShortTermInvestments", "InvestmentinFinancialAssets", "LongTermEquityInvestment")
+CORE = ("TotalRevenue", "OperatingIncome", "ReconciledDepreciation", "PretaxIncome", "TaxProvision",
+        "NetIncomeCommonStockholders", "CommonStockEquity", "TotalAssets")  # a year without one of these is left out
+ZERO = {"InterestExpense": "finance costs", "CashDividendsPaid": "dividends paid", "TotalDebt": "borrowings",
+        "ConstructionInProgress": "capital work in progress", "AccountsReceivable": "receivables", "Inventory": "inventory",
+        "CashAndCashEquivalents": "cash"}  # a line Yahoo doesn't list for a year reads as 0, and the build says so
+
+
+def statement_rows(by):
+    """{year end: {line: Rs crore}} (_annual) -> {dates, rows, zero, shares}: the years with every CORE line, oldest
+    first, as the reviewed import's rows; `zero` names the ZERO lines read as 0; `shares` is the last year's count
+    (crore). The rules: other income is what PBT has beyond operating profit (PBT + finance costs - operating income),
+    so EBITDA is operating income + depreciation; net block is property, plant and equipment plus intangibles, less
+    capital work in progress (Yahoo's PP&E includes it); investments are the INVESTMENTS lines (short-term,
+    long-term financial, equity stakes); borrowings include lease liabilities; reserves are equity less share capital."""
+    dates, rows, zero = [], [], set()
+    for end in sorted(by):
+        y = by[end]
+        if any(y.get(k) is None for k in CORE):
+            continue
+
+        def z(k):
+            if y.get(k) is None:
+                zero.add(ZERO[k])
+            return y.get(k) or 0.0
+        cap, cwip = y.get("CommonStock") or y.get("CapitalStock") or 0.0, z("ConstructionInProgress")
+        block = (y.get("NetPPE") or 0.0) + (y.get("GoodwillAndOtherIntangibleAssets") or 0.0)
+        dates.append(end)
+        rows.append({"revenue": y["TotalRevenue"], "other_income": y["PretaxIncome"] + z("InterestExpense") - y["OperatingIncome"],
+                     "dep": y["ReconciledDepreciation"], "interest": z("InterestExpense"), "pbt": y["PretaxIncome"],
+                     "tax": y["TaxProvision"], "pat": y["NetIncomeCommonStockholders"], "dividend": abs(z("CashDividendsPaid")),
+                     "share_cap": cap, "reserves": y["CommonStockEquity"] - cap, "borrowings": z("TotalDebt"),
+                     "total_liab": y["TotalAssets"], "total_assets": y["TotalAssets"],
+                     # ponytail: a PP&E smaller than the work in progress can't include it: then the two are kept apart
+                     "net_block": block - cwip if block > cwip else block, "cwip": cwip,
+                     "investments": sum(y.get(k) or 0.0 for k in INVESTMENTS),
+                     "receivables": z("AccountsReceivable"), "inventory": z("Inventory"), "cash": z("CashAndCashEquivalents"),
+                     "cfo": y.get("OperatingCashFlow"), "cfi": y.get("InvestingCashFlow"), "cff": y.get("FinancingCashFlow")})
+    return {"dates": dates, "rows": rows, "zero": sorted(zero), "shares": (by[dates[-1]].get("OrdinarySharesNumber") or None) if dates else None}
+
+
+def statements(sym, now=None):
+    """statement_rows for a ticker; Unavailable when no year has every CORE line (a bank, NBFC or insurer reports
+    other lines)."""
+    out = statement_rows(_annual(sym, STATEMENTS, now))
+    if not out["dates"]:
+        raise Unavailable(f"Yahoo has no full annual statements for {sym}.")
+    return out
 
 
 if __name__ == "__main__":  # offline self-check of the parsing; LIVE=1 also asks Yahoo
