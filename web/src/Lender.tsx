@@ -28,7 +28,7 @@ export const isLender = (parsed: Parsed) => parsed.kind === 'lender' || parsed.c
 
 /** The answer line for a lender (Summary, Valuation, the note): CMP against the residual-income range, then the RoE the
  * price implies against the base case's and the last reported year's. */
-export function lenderWords(parsed: Parsed, projection: Projection | null): { answer: ReactNode; fix: Fix | null } {
+export function lenderWords(parsed: Parsed, projection: Projection | null, implied = true): { answer: ReactNode; fix: Fix | null } {
   const v = lenderOf(projection)
   if (!v) return { answer: <>Running the valuation…</>, fix: null }
   const sv = v.scenarios.base, value = sv.per_share, price = v.price
@@ -49,7 +49,7 @@ export function lenderWords(parsed: Parsed, projection: Projection | null): { an
     : k === 'fix' ? <>{at}: {g} to base-case fair value of {V(value)}; a scenario has no value, so no full range.</>
     : <>{at} is within the bear–bull fair-value range ({V(bear!)}–{V(bull!)}); {g} to base-case {V(value)}.</>
   const r = parsed.ratios[parsed.ratios.length - 1]?.roe ?? null, end = projection!.years[projection!.years.length - 1]
-  const second = v.implied_roe == null ? null
+  const second = !implied || v.implied_roe == null ? null
     : <> Market-implied <T k="roe_ss">steady-state RoE</T> {pc(v.implied_roe)} vs {pc(sv.roe_t)} in our base case ({fy(end)} PAT on opening book){r != null ? <> and {pc(r)} reported <T k="roe_l" /> in {fy(parsed.years[parsed.years.length - 1])}</> : null}.</>
   return { answer: <>{first}{second}</>, fix: null }
 }

@@ -100,9 +100,9 @@ export function baseCagr(parsed: Parsed, projection: Projection | null): number 
 export interface Fix { page: 'forecast' | 'valuation'; anchor: string; label: string }
 /** The base case's answer line, by rules: CMP against bear/base/bull fair value, then the reverse DCF's implied
  * revenue CAGR against the base case and the last three years. Summary and the research note both open with it. */
-export function verdictWords(parsed: Parsed, projection: Projection | null): { answer: ReactNode; fix: Fix | null } {
+export function verdictWords(parsed: Parsed, projection: Projection | null, implied = true): { answer: ReactNode; fix: Fix | null } {
   const v = projection?.valuation ?? null
-  if (v?.kind === 'lender') return lenderWords(parsed, projection)
+  if (v?.kind === 'lender') return lenderWords(parsed, projection, implied)
   if (!v) return { answer: <>Running the DCF…</>, fix: null }
   const sv = v.scenarios.base, value = sv.per_share, price = v.price
   const bear = v.scenarios.bear.per_share, bull = v.scenarios.bull.per_share
@@ -128,10 +128,11 @@ export function verdictWords(parsed: Parsed, projection: Projection | null): { a
     : k === 'cheap' ? <>{at} is below bear-case fair value of {V(bear!)}; {g} to base-case {V(value)}.</>
     : k === 'fix' ? <>{at}: {g} to base-case fair value of {V(value)}; {bear == null || bear <= 0 ? 'bear' : 'bull'}-case FV is n/a, so no full range.</>
     : <>{at} is within the bear–bull fair-value range ({V(bear!)}–{V(bull!)}); {g} to base-case {V(value)}.</>
-  const implied = sv.implied_growth ?? null, l3 = last3Of(parsed), ours = baseCagr(parsed, projection)
+  if (!implied) return { answer: first, fix: null } // Summary says it beside the fair value instead
+  const ig = sv.implied_growth ?? null, l3 = last3Of(parsed), ours = baseCagr(parsed, projection)
   const vs = [ours != null ? <>{pc(ours)} in our base case</> : null, l3 != null ? <>{pc(l3)} over the last 3 years</> : null].filter(Boolean)
-  const second = implied == null ? <>No flat revenue growth between −30% and +80% reconciles base-case FV to CMP.</>
-    : <>Market-implied revenue CAGR {pc(implied)}{vs.length ? <> vs {vs[0]}{vs[1] ? <> and {vs[1]}</> : null}</> : null}.</>
+  const second = ig == null ? <>No flat revenue growth between −30% and +80% reconciles base-case FV to CMP.</>
+    : <>Market-implied revenue CAGR {pc(ig)}{vs.length ? <> vs {vs[0]}{vs[1] ? <> and {vs[1]}</> : null}</> : null}.</>
   return { answer: <>{first} {second}</>, fix: null }
 }
 

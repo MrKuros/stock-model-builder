@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { last3Of, subjectOf, useWrite, verdictWords } from './Note'
-import { riskWords } from './Risks'
+import { baseCagr, grow, last3Of, subjectOf, useWrite, verdictWords } from './Note'
+import { flagTitle, riskWords } from './Risks'
 import { peerWords } from './Peers'
 import { yearSources } from './Documents'
 import { ago } from './Fetch'
@@ -8,7 +8,7 @@ import { qfy } from './lib'
 import { growth } from './Statements'
 import { latestScored, quarterWords, unreviewed } from './Tracking'
 import { useAi } from './Sources'
-import { ImpliedCard, LenderKeyFinancials, isLender } from './Lender'
+import { ImpliedCard, LenderKeyFinancials, isLender, lenderOf } from './Lender'
 import { InsurerKeyFinancials, LifeImpliedCard, insurerOf } from './Insurer'
 import { More, Next, PageHead, Stepper } from './Shell'
 import { PriceAxis } from './ui/PriceAxis'
@@ -17,6 +17,8 @@ import { PageIndex } from './ui/PageIndex'
 import { BOUNDS, markVisit, seen, visitKey } from './Model'
 import { readRoute, useHref } from './route'
 import { T } from './Term'
+import { Chip } from './ui/Chip'
+import { RULES, changeAnswer, companyHealth, insurerHealth, lenderHealth, priceAnswer, riskAnswer, type Answer, type Mark } from './fourq'
 import { NAMES, SEV_WORD, capOf, fmt, fy, money, properName, rs, sevCounts, when, type Cagr, type ModelDoc, type Parsed, type Projection, type Severity } from './lib'
 
 const pc = (v: number) => fmt(v, 'pct')
@@ -40,7 +42,7 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
   const sv = v?.scenarios.base
   const price = v?.price ?? null
   const values = { bear: v?.scenarios.bear.per_share ?? null, base: sv?.per_share ?? null, bull: v?.scenarios.bull.per_share ?? null }
-  const { answer, fix } = verdictWords(parsed, projection)
+  const { answer, fix } = verdictWords(parsed, projection, false) // the implied line sits beside the fair value
   const noValue = !!v && (values.base == null || values.base <= 0)
   const implied = sv?.implied_growth ?? null
   const l3 = last3Of(parsed)
@@ -63,6 +65,8 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
   const read = peers?.approved_at ? projection?.peers?.peers.filter(r => r.metrics && peers.chosen.includes(r.symbol ?? '')).length ?? 0 : 0
   const fixLink = fix && <a className="primary" href={href(fix.page, fix.anchor)}>{fix.label}</a>
   const lender = isLender(parsed), ins = insurerOf(parsed)
+  const hist = parsed.hist ?? company.hist, lastH = hist[hist.length - 1] ?? {}, lastR = parsed.ratios[parsed.ratios.length - 1] ?? {}
+  const year = years[years.length - 1]
 
   const warnings = (v as { warnings?: string[] } | null)?.warnings ?? []
   const route = readRoute()
@@ -72,6 +76,20 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
       <PageHead page="summary" purpose={`${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: ${ins === 'life' ? 'appraisal value (embedded value + new business)' : lender ? 'residual-income valuation' : 'three-statement forecast and DCF'}, financials through ${fy(years[years.length - 1])}, ${doc.n}-year forecast.`}
         loading={!v && !answer} answer={answer} />
       {fixLink && <p className="fix-line">{fixLink}</p>}
+      {v && <FourQ items={[
+        ['Is the price below the estimate?', priceAnswer(price, values), href('valuation'), lender ? 'Valuation and range' : 'DCF valuation and range'],
+        ['Is the business healthy?', ins ? insurerHealth({ solvency: lastH.solvency ?? lastR.solvency, combined: lastR.combined ?? lastH.combined, roe: lastR.roe ?? lastH.roe, life: ins === 'life', year })
+          : lender ? lenderHealth({ gnpa: lastH.gnpa_pct, cet1: lastH.cet1, crar: lastH.crar, roa: lastR.roa, year })
+          : companyHealth({ ndEbitda: lastH.nd_ebitda, fcf: hist.map(h => h.fcf), roce: lastH.roce ?? lastR.roce, year }),
+          href(lender ? 'financials' : 'quality'), lender ? 'Historical trends' : 'Credit & scores'],
+        ['What could go wrong?', riskAnswer(parsed.forensic, flagTitle), href('risks'), 'Red flags'],
+        ['What changed?', changeAnswer({
+          annual: fresh ? { year: s!.year.year, label: company.kind === 'lender' ? 'Advances' : 'Revenue', err: rev?.err ?? null } : null,
+          quarter: qt ? { name: `${qt.period} ${fy(qt.year)}`, status: qt.status,
+            gaps: qt.lines.filter(l => ['revenue', 'nii', 'pat'].includes(l.key)).map(l => [l.key === 'pat' ? 'profit (PAT)' : l.label.toLowerCase().replace(/^nii$/, 'NII'), l.gap]) } : null,
+          latest: lastQ ? qfy(lastQ) : fy(years[years.length - 1]), saved: since ? when(since).replace(/ \d{4}$/, '') : null }),
+          href('tracking'), 'Results tracking'],
+      ]} />}
       {warnings.length > 0 && <Notice kind="warn" title="Check the valuation inputs" action={<a href={href('valuation', 'how')}>DCF assumptions</a>}>
         {warnings.map((w, i) => <p key={i}>{w}</p>)}</Notice>}
       {doc.active !== 'base' && <p className="small-note">This page shows the base case. {NAMES[doc.active]}-case fair value:
@@ -93,6 +111,7 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
         {noValue ? <p className="small">The current assumptions do not produce a positive fair value. Review the forecast and valuation checks.</p>
           : v ? <PriceAxis size="full" price={price} bear={values.bear} base={values.base} bull={values.bull} cmpHref={href('valuation', 'v-price')} />
           : <p className="answer skel-line" aria-busy="true"><span className="sr">Calculating</span></p>}
+        {!noValue && <Assumes parsed={parsed} doc={doc} projection={projection} />}
         <a className="go" href={href('valuation')}>{ins === 'life' ? 'Appraisal value and sensitivity' : lender ? 'Residual income and sensitivity' : 'DCF valuation and sensitivity'}</a>
       </article>
       {!doc.reviewed_at && <Ready price={price} doc={doc} onReview={onReview} />}
@@ -175,6 +194,60 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
 }
 
 const HOSTED = import.meta.env.VITE_DEMO === '1'
+
+const SEV_OF: Record<Mark, Severity> = { green: 'ok', amber: 'medium', red: 'high', none: 'not_checked' }
+const cut = ([a, b]: readonly [number, number], f: (x: number) => string, lower = false) =>
+  lower ? `green up to ${f(a)}, red over ${f(b)}` : `green from ${f(a)}, red under ${f(b)}`
+const pct0 = (x: number) => `${+(x * 100).toFixed(1)}%`
+
+/** Four questions, answered first: a mark (its word says what the colour says), one plain sentence, and the page with
+ * the evidence. The marks are rules of thumb from fourq.ts, listed in the fold. Same card in every view. */
+function FourQ({ items }: { items: [q: string, a: Answer, to: string, link: string][] }) {
+  return (
+    <section className="fourq" aria-labelledby="fq-h">
+      <h2 id="fq-h" className="sr">Four questions</h2>
+      <ul className="fq-list">{items.map(([q, a, to, link]) => <li key={q} className={`fq-${a.mark}`}>
+        <div className="fq-q"><h3>{q}</h3><Chip sev={SEV_OF[a.mark]}>{a.word}</Chip></div>
+        <p>{a.text}</p>
+        <a className="go" href={to}>{link}</a>
+      </li>)}</ul>
+      <details className="fold fq-how"><summary>Rules of thumb on the model’s numbers; estimates, not advice</summary>
+        <ul className="small">
+          <li>Price: green at or below the base estimate, amber above it but inside the bear–bull range, red above the range.</li>
+          <li>Health, company: net debt in years of operating profit (net debt ÷ EBITDA) {cut(RULES.netDebtEbitda, String, true)};
+            share of the last 5 years with positive free cash flow {cut(RULES.fcfPositive, pct0)}; <T k="roce" /> {cut(RULES.returns, pct0)}.</li>
+          <li>Health, bank or NBFC: <T k="gnpa" /> {cut(RULES.gnpa, pct0, true)}; CET1 {cut(RULES.cet1, pct0)} (NBFC CRAR {cut(RULES.crar, pct0)});{' '}
+            <T k="roa" /> {cut(RULES.roa, pct0)}.</li>
+          <li>Health, insurer: solvency {cut(RULES.solvency, x => `${x}x`)}; combined ratio {cut(RULES.combined, pct0, true)}; RoE {cut(RULES.returns, pct0)}.</li>
+          <li>Health overall: green when every measure is green, red when two or more are red, else amber.</li>
+          <li>Red flags: red with any high flag, amber with any medium one, else green.</li>
+          <li>Results: green when ahead of or in line with the forecast, amber when behind, red when more than {pct0(RULES.results[1])} behind.</li>
+        </ul>
+      </details>
+    </section>
+  )
+}
+
+/** What the base estimate assumes, against what today's price implies: the reverse DCF's revenue growth, a lender's
+ * implied RoE, a life insurer's implied VNB growth. Said once on Summary, here beside the fair value. */
+function Assumes({ parsed, doc, projection }: { parsed: Parsed; doc: ModelDoc; projection: Projection | null }) {
+  const v = projection?.valuation, l = lenderOf(projection)
+  if (!v) return null
+  let says: ReactNode = null
+  if (l && insurerOf(parsed) === 'life') says = <>This estimate assumes new-business value (<T k="vnb" />) grows {pc(l.g)} a year after the forecast
+    {l.price != null && l.implied_vnb_g != null ? <>; today’s price implies {pc(l.implied_vnb_g)}</> : null}.</>
+  else if (l) {
+    const roe = l.scenarios.base.roe_t
+    says = roe == null ? null : <>This estimate assumes a long-run return on equity (<T k="roe_ss">RoE</T>) of {pc(roe)}
+      {l.price != null && l.implied_roe != null ? <>; today’s price implies {pc(l.implied_roe)}</> : null}.</>
+  } else {
+    const ours = baseCagr(parsed, projection), implied = v.scenarios.base.implied_growth ?? null
+    says = ours == null ? null : <>This estimate assumes revenue will {grow(ours)} a year for {doc.n} years
+      {v.price == null ? null : implied == null ? <>; no growth rate between −30% and +80% a year matches today’s price</>
+        : <>; today’s price implies it would {grow(implied)} a year</>}.</>
+  }
+  return says && <p className="assumes">{says}</p>
+}
 
 /** First run: what to do before relying on the model, each step ticked from the model's state; gone once reviewed. */
 function Ready({ price, doc, onReview }: { price: number | null; doc: ModelDoc; onReview: () => void }) {

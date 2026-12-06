@@ -64,6 +64,8 @@ const plain = (f: Forensic) => {
   return f.key === 'other_income' && lit(f) && !(f.value != null && f.threshold != null && f.value > f.threshold)
     ? { ...p, title: 'Other income off trend (exceptionals)', why: 'Other income includes exceptional items; a swing off its median distorts reported PAT growth.' } : p
 }
+/** A flag's plain title (Summary's four questions name the top two). */
+export const flagTitle = (f: Forensic) => plain(f).title
 /** Where a rule's numbers are in the statements, and the forecast input it links to. */
 const NUMBERS: Record<string, [sub: string, row: string]> = {
   cash: ['cash-flow', 'cfo'], cash5: ['cash-flow', 'cfo'], dso: ['balance-sheet', 'receivables'], dio: ['balance-sheet', 'inventory'],
