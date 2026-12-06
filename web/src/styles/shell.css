@@ -197,17 +197,17 @@ dialog.finder { padding: 0; width: min(640px, calc(100vw - 32px)); margin-top: 1
 @media (max-width: 760px) { .tape .t-bell { display: none; } }
 
 /* Simple / Pro view (view.ts, Shell.tsx): the first-visit chooser, the rail's "Show all pages", the not-advice line */
-.view-pick { position: fixed; right: 16px; bottom: 16px; z-index: 55; width: min(360px, calc(100vw - 32px)); padding: 14px 16px 10px; background: var(--raise);
-  border: 1px solid var(--rule-2); border-radius: 10px; box-shadow: 0 10px 28px rgb(0 0 0 / .18); }
-.view-pick h2 { margin: 0 28px 10px 0; font: 600 15px/1.3 var(--ui); }
-.view-pick .vp-act { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.view-pick { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
+  padding: 10px 44px 10px 16px; background: var(--accent-soft); border: 1px solid var(--rule-2); border-radius: 8px; }
+.view-pick h2 { margin: 0; font: 600 15px/1.3 var(--ui); }
+.view-pick .vp-act { display: flex; flex-wrap: wrap; gap: 8px; }
 .view-pick .vp-act .btn { display: grid; gap: 3px; justify-items: start; align-content: start; text-align: left; padding: 8px 10px; min-height: 52px; }
 .view-pick .vp-act .btn span { font-weight: 400; color: var(--ink-2); font-size: 12px; }
-.view-pick p { margin: 8px 0 0; }
+.view-pick p { margin: 0; }
 .view-pick .vp-x { position: absolute; top: 8px; right: 8px; min-height: 28px; padding: 2px 8px; font-size: 16px; }
 .tbtn[aria-pressed="true"] { color: var(--ink); background: var(--accent-soft); border-color: var(--accent); }
 .rail-all { display: block; margin: 4px 10px 0; text-align: left; }
 .not-advice { margin: 0; }
 .side-foot .not-advice { font-size: 11.5px; line-height: 1.4; }
 .about p { margin: 0 0 10px; max-width: 60ch; }
-@media (max-width: 760px) { .view-pick { left: 16px; right: 16px; width: auto; bottom: calc(70px + env(safe-area-inset-bottom)); } }
+

@@ -313,7 +313,8 @@ export function AboutSheet() {
   )
 }
 
-/** Asked once, on the first visit: who is reading. Not a wall: a small card; closing it keeps the full (Pro) view. */
+/** Asked once, on the first visit: who is reading. A slim banner at the top of the page column, so it never covers a
+ * button; closing it keeps the full (Pro) view. */
 export function ViewChooser() {
   const [open, setOpen] = useState(() => viewChosen() == null)
   if (!open) return null

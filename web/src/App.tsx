@@ -417,7 +417,6 @@ export default function App() {
       here={open && route.slug ? { slug: route.slug, short: doc!.company.source?.symbol || shortName(doc!.company.name), name: doc!.company.name, page: route.page, sub: route.sub, lender: isLender(parsed!) } : null} />
     <KeysDialog open={keys} onClose={() => setKeys(false)} />
     <AboutSheet />
-    <ViewChooser />
     {ready && <p className="toast" role="status">{ready.name} is ready · <a href={ready.href} onClick={() => setReady(null)}>Open</a>{' '}
       <button type="button" className="link" onClick={() => setReady(null)}>Dismiss</button></p>}
   </>
@@ -438,6 +437,7 @@ export default function App() {
       <HomeRail here={top} count={n} watching={watch?.watch.length ?? null} foot={building ? <p><a href="/add">Adding {build.b.name ?? build.b.symbol}…</a></p> : undefined} />
       <div className="col">
         <PhoneTop menu={[]} />
+        <ViewChooser />
         <Fragment key={history.state?.k}>{/* a new visit (navigate's state.k) opens the page afresh from its address */}
         {route.slug
           ? <main id="main" className="page" tabIndex={-1}>

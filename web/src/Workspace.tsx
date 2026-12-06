@@ -28,7 +28,7 @@ import Scorecard from './Scorecard'
 import { compareHref, peerSlugs } from './compare'
 import { LenderFinancials, LenderImpliedPage, LenderValuationPage, isLender, lenderOf } from './Lender'
 import { InsurerFinancials, InsurerValuationPage, LifeImpliedPage, insurerOf } from './Insurer'
-import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, verdictWord, type Here, type MenuItem, type RailNote } from './Shell'
+import { BottomBar, CHECK, ViewChooser, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, verdictWord, type Here, type MenuItem, type RailNote } from './Shell'
 import { AddAlert, AlertBell, targetOf } from './Alerts'
 import { TagSheet } from './Tags'
 import { ago, pendingMerge, streamFetch } from './Fetch'
@@ -515,6 +515,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
         {tape}
         <Rail here={here} foot={foot} />
         <div className="col">
+          <ViewChooser />
           {effect && <EffectBar e={effect} now={mine} price={price} active={doc.active} save={save} onUndo={undo}
             changes={yoursKeys.map(k => {
               const kind = (byKey[k]?.[2] ?? 'pct') as Kind, p = scenarios[doc.active][k], d = rules[doc.active][k]
