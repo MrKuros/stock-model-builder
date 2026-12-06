@@ -271,7 +271,7 @@ function WhereFrom({ parsed, doc, onCompany }: { parsed: Parsed; doc: ModelDoc; 
       <ul className="from-list">
         {yearSources(company, years).map(([l, y]) => <li key={l}><b>{y}</b>: {l}{l === 'NSE filings' || l === 'BSE filings' ? ` (annual results, ${s?.basis ?? 'consolidated'}), read by rules` : l === 'SEC 10-K filings' ? ' (US-GAAP figures in US$ million, consolidated), read by rules' : l === 'uploaded financial statements' ? ', read by rules; figures checked by you at import' : ', read by rules'}.</li>)}
         {s?.missing.map(m => <li key={m} className="miss">Not available: {m}.</li>)}
-        <li>CMP and share count: {doc.valuation.price != null ? 'entered by you' : s?.symbol ? `NSE, checked ${ago(s.price_at)}` : s?.exchange === 'SEC' ? `CMP from Yahoo Finance, checked ${ago(s.price_at)}; shares from the SEC filings` : s?.exchange !== 'Uploaded statements' ? 'from the Excel export'
+        <li>CMP and share count: {doc.valuation.price != null ? 'entered by you' : s?.symbol ? `${HOSTED ? 'Yahoo Finance' : 'NSE'}, checked ${ago(s.price_at)}` : s?.exchange === 'SEC' ? `CMP from Yahoo Finance, checked ${ago(s.price_at)}; shares from the SEC filings` : s?.exchange !== 'Uploaded statements' ? 'from the Excel export'
           : company.market?.price == null ? 'no CMP yet; enter one on DCF valuation' : 'from the import (typed, or read from the file); not a live quote'}.</li>
       </ul>
       {(s?.mismatches.length ?? 0) > 0 && <More title="Differences between the filings and the export over 1% (the filings’ numbers are used)" n={s!.mismatches.length}>

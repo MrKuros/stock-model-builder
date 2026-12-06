@@ -810,6 +810,7 @@ export const properName = (n: string) => (/[a-z]/.test(n) ? n : n.replace(/[A-Z]
 export function sourceLabel(s: string | null | undefined): string {
   const t = (s ?? '').toLowerCase()
   if (t.startsWith('sec 10-k')) return 'SEC 10-K filings' // a US company (backend/sec.py)
+  if (t.startsWith('yahoo')) return 'Yahoo Finance’s annual statements' // added by name on the shared site (backend/listed.py)
   if (t.includes('nse')) return 'NSE filings'
   if (t.includes('bse')) return 'BSE filings'
   if (t === 'reviewed financial statement' || t === 'imported financial statement') return 'uploaded financial statements'

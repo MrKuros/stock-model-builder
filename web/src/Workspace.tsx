@@ -458,7 +458,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   // ---- the tape: one line, the same place on every page: who, CMP against fair value, case, years, go to, Excel, ⋯ ----
   const HOSTED = import.meta.env.VITE_DEMO === '1'
   const inert = REPORTED.includes(route.page)
-  const quoteExchange = company.source?.exchange ?? 'NSE'
+  const quoteExchange = HOSTED ? 'Yahoo Finance' : company.source?.exchange ?? 'NSE' // the shared site's CMPs are Yahoo's
   // where CMP came from, said truthfully: nothing here claims a review (doc.reviewed_at is the only review status)
   const priceSrc = valuation.price != null ? 'typed on DCF valuation' : sym ? `${quoteExchange}, ${ago(company.source?.price_at)}`
     : us ? `Yahoo Finance, ${ago(company.source?.price_at)}`

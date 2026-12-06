@@ -166,7 +166,8 @@ def fake_yahoo(path, params):
         base = {'TotalRevenue': 2000, 'OperatingIncome': 300, 'ReconciledDepreciation': 60, 'InterestExpense': 10, 'PretaxIncome': 320,
                 'TaxProvision': 80, 'NetIncomeCommonStockholders': 240, 'CommonStockEquity': 1500, 'TotalDebt': 200,
                 'LongTermCapitalLeaseObligation': 20, 'CashAndCashEquivalents': 100, 'OtherShortTermInvestments': 50,
-                'TotalAssets': 2500, 'OperatingCashFlow': 280, 'OrdinarySharesNumber': 10}
+                'TotalAssets': 2500, 'OperatingCashFlow': 280, 'OrdinarySharesNumber': 10,
+                'NetPPE': 900, 'CommonStock': 10, 'AccountsReceivable': 300, 'Inventory': 200, 'CashDividendsPaid': -60}  # statements()
         return {'timeseries': {'result': [{'meta': {'type': ['annual' + k]}, 'annual' + k: [
             {'asOfDate': f'{2023 + y}-03-31', 'reportedValue': {'raw': v * 1.1 ** y * 1e7}} for y in range(4)]} for k, v in base.items()]}}
     if path.endswith('/search'):
@@ -352,10 +353,17 @@ def main():
                     'goog:loggingPrefs': {'browser': 'ALL'}}}})
                 browser.session = session['sessionId']
                 browser.command('POST', '/timeouts', {'pageLoad': 30000, 'script': 20000})
-                # "Add to library" on Market today: the company's NSE and BSE pages to download its files from
-                browser.navigate(url + '/add?symbol=M%26M')
-                wait_for('hosted add guide for a symbol', lambda: browser.script(
-                    "return document.body.innerText.includes('Adding M&M') && [...document.querySelectorAll('.notice a')].some(a => a.href.endsWith('corporate-filings-annual-reports?symbol=M%26M'))"))
+                # Add company by typing: NSE's list is offline here, so the typed symbol is offered as it is; the build
+                # streams its steps, reads Yahoo's statements (fake_yahoo) and opens the company, kept in this browser
+                browser.navigate(url + '/add')
+                browser.keys('#find-h ~ .addbox input', 'PEERONE')
+                wait_for('typed symbol offered', lambda: browser.script("return !!document.querySelector('.add-list [role=option]')"))
+                browser.keys('#find-h ~ .addbox input', '')  # Enter builds
+                wait_for('company built by name', lambda: browser.script(
+                    "return /^\\/c\\/peerone[^/]*\\/summary$/.test(location.pathname) && document.body.innerText.includes('Yahoo Finance’s annual statements')"), seconds=60)
+                built = current(browser, browser.script("return location.pathname.split('/')[2]"))
+                assert set(built['company']['source']['years'].values()) == {'Yahoo Finance'} and len(built['company']['hist']) == 4, built['company']['source']
+                print('OK: hosted Add company by symbol → streamed build from Yahoo Finance → summary, kept in this browser')
                 browser.navigate(url + '/add#upload')
                 assert not browser.script("return document.body.innerText.includes('Adding ')"), 'no guide without a symbol'
                 browser.keys('#upload input[type=file]', str(source))

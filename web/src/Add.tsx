@@ -22,6 +22,8 @@ export interface Build {
   url?: string // the endpoint it streams from: /api/nse/fetch, or US_FETCH for a US company
 }
 const US_FETCH = '/api/us/fetch'
+const LISTED_FETCH = '/api/listed/fetch' // the shared site: an Indian company from Yahoo Finance's statements (backend/listed.py)
+const FROM: Record<string, string> = { [US_FETCH]: 'the SEC', [LISTED_FETCH]: 'Yahoo Finance' } // who answers a build
 const IDLE: Build = { symbol: null, mode: 'new', steps: [], notes: [], error: null, started: 0, state: 'done', fail: {}, name: null }
 
 /** Adding a company by ticker, held by App so it keeps running while you look at other pages. */
@@ -138,7 +140,7 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
   const optId = (i: number) => `${id}-o${i}`
   return (
     <div className="addbox">
-      <label htmlFor={`${id}-in`} className="add-l">Company name, NSE symbol or BSE scrip code</label>
+      <label htmlFor={`${id}-in`} className="add-l">{HOSTED ? 'Company name or NSE symbol' : 'Company name, NSE symbol or BSE scrip code'}</label>
       <div className="add-row">
         <svg className="add-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M10.4 10.4 14 14" stroke="currentColor" strokeWidth="1.8" /></svg>
         <input id={`${id}-in`} type="text" role="combobox" autoComplete="off" spellCheck={false} value={q} disabled={busy}
@@ -176,11 +178,15 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
         Use <kbd>↑</kbd> <kbd>↓</kbd> to pick, <kbd>Enter</kbd> to build, <kbd>W</kbd> to watch, <kbd>L</kbd> for a quick look.
       </p>
       {text.length >= 2 && asked === text && !hits.length && !saved.length && <Unlisted />}
-      <dl className="add-what">
+      {HOSTED ? <dl className="add-what">
+        <div><dt>Build model</dt><dd>The last four years of statements from Yahoo Finance, CMP, three-statement model, DCF and forensic checks. Seconds.</dd></div>
+        <div><dt>Watch price</dt><dd>CMP only, on the watchlist. Build the model later in one click.</dd></div>
+        <div><dt>Older years, banks and insurers</dt><dd>Upload the annual report PDF or an Excel export below.</dd></div>
+      </dl> : <dl className="add-what">
         <div><dt>Build model</dt><dd>Filings, CMP, documents, three-statement model, DCF and forensic checks. About a minute.</dd></div>
         <div><dt>Watch price</dt><dd>CMP only, on the watchlist. Build the model later in one click.</dd></div>
         <div><dt>Banks and insurers</dt><dd>Banks and NBFCs use the lender template; life and general insurers the insurer template, from results filed since FY2025.</dd></div>
-      </dl>
+      </dl>}
     </div>
   )
 }
@@ -210,7 +216,7 @@ export function BuildCard({ build, onWatch, onUpload, onClose }: { build: BuildA
   if (!b.symbol) return null
   const who = b.name ?? b.symbol
   const last = b.steps.length - 1
-  const upload = <button type="button" className="link" onClick={onUpload}>Upload an Excel export instead</button>
+  const upload = b.url !== US_FETCH && <button type="button" className="link" onClick={onUpload}>{HOSTED ? 'Upload its statements instead' : 'Upload an Excel export instead'}</button>
   return (
     <section className="pane build" aria-labelledby="build-h" aria-busy={b.state === 'running' || b.state === 'adding'}>
       <div className="build-top">
@@ -234,7 +240,7 @@ export function BuildCard({ build, onWatch, onUpload, onClose }: { build: BuildA
       {b.state === 'choose' && <p className="small">NSE’s filings are ready. Adding them to the model you have keeps one model: the export fills the years NSE
         lacks and NSE’s filings win where both have a year. Keeping both saves a second company, “{who} (NSE)”.</p>}
       <div className="fetch-act">
-        {b.state === 'running' && <><button type="button" className="btn" onClick={build.stop}>Stop</button>{!b.url && upload}</>}
+        {b.state === 'running' && <><button type="button" className="btn" onClick={build.stop}>Stop</button>{upload}</>}
         {b.state === 'choose' && <>
           <button type="button" className="primary" onClick={build.take}>Add these years to it</button>
           <button type="button" className="btn" onClick={() => build.start(b.symbol!, 'separate')}>Keep both, separately</button>
@@ -245,10 +251,10 @@ export function BuildCard({ build, onWatch, onUpload, onClose }: { build: BuildA
             <button type="button" className="link" onClick={onClose}>Close</button></>
           : (b.state === 'stopped' || b.state === 'failed') && <>
             <button type="button" className={b.fail.final || (b.state === 'stopped' && build.hasNumbers()) ? 'btn' : 'primary'} onClick={build.retry}>Try again</button>
-            {!b.url && upload}<button type="button" className="link" onClick={onClose}>Cancel</button></>}
+            {upload}<button type="button" className="link" onClick={onClose}>Cancel</button></>}
       </div>
       {b.state === 'stopped' && build.hasNumbers() && <p className="small muted">Its numbers are in; documents not downloaded yet can be attached later on Documents.</p>}
-      {b.state === 'running' && <p className="small muted">When it’s done you land on {who}’s Summary. You can keep working meanwhile. If {b.url ? 'the SEC' : 'NSE'} stops answering, what was fetched is kept and you can try again.</p>}
+      {b.state === 'running' && <p className="small muted">When it’s done you land on {who}’s Summary. You can keep working meanwhile. If {FROM[b.url ?? ''] ?? 'NSE'} stops answering, {b.url === LISTED_FETCH ? 'try again in a minute' : 'what was fetched is kept and you can try again'}.</p>}
     </section>
   )
 }
@@ -290,13 +296,43 @@ function Duplicate({ d, onCancel, onPick }: { d: Dup; onCancel: () => void; onPi
 type AddProps = { models: ModelSummary[] | null; build: BuildApi; onAdd: OnAdd; onWatch: (s: string) => void; watchMsg: ReactNode; first?: boolean }
 export default function AddPage(p: AddProps) {
   const ipo = p.first ? null : ipoTarget() // /add?ipo=<SEBI document page>: "Model this IPO" from the IPOs page
-  // /add?symbol=TCS ("Add to library" on Market today): the hosted site can't read NSE's website, so it shows where that company's files are
-  const listed = HOSTED && !p.first ? new URLSearchParams(location.search).get('symbol')?.toUpperCase() : undefined
+  const b = p.build.b
+  // a listed company that couldn't be built on the shared site: where its own files are on NSE, for the upload below
+  const listed = HOSTED && b.url === LISTED_FETCH && b.state === 'failed' && b.symbol && SYMBOL.test(b.symbol) ? b.symbol : undefined
+  const card = (url: string) => b.url === url && b.state !== 'done' && <BuildCard build={p.build} onWatch={p.onWatch} onUpload={toUploadPane} onClose={p.build.clear} />
   return HOSTED || ipo ? <><CompanyImport key={ipo?.url} onAdd={p.onAdd} models={p.models} first={p.first} ipo={ipo ?? undefined}
-    symbol={listed && SYMBOL.test(listed) ? listed : undefined} />
-    {!ipo && !p.first && <div className="add-grid"><UsPane models={p.models} build={p.build} />
-      {p.build.b.url && p.build.b.state !== 'done' && <BuildCard build={p.build} onWatch={p.onWatch} onUpload={() => {}} onClose={p.build.clear} />}</div>}</>
+    symbol={listed} lead={HOSTED && !ipo && <div className="add-grid add-lead"><HostedFind {...p} />{card(LISTED_FETCH)}</div>} />
+    {!ipo && !p.first && <div className="add-grid"><UsPane models={p.models} build={p.build} />{card(US_FETCH)}</div>}</>
     : <LocalAdd {...p} />
+}
+
+const toUploadPane = () => { document.getElementById('upload')?.scrollIntoView({ block: 'center' }) }
+
+/** The shared site's Find: a listed company by name or NSE symbol (NSE's published list of listed shares), built from
+ * Yahoo Finance's annual statements (backend/listed.py). /add?symbol=TCS ("Add to library" on Market today) starts it. */
+function HostedFind({ models, build, onWatch, watchMsg, first }: AddProps) {
+  const [have, setHave] = useState<ModelSummary | null>(null)
+  const running = build.b.state === 'running' || build.b.state === 'adding'
+  const go = (symbol: string, name: string) => {
+    const m = latestOf(models).find(x => x.symbol === symbol) ?? latestOf(models).find(x => sameCompany(x.company, name)) ?? null
+    setHave(m)
+    if (!m) build.start(symbol, 'new', undefined, LISTED_FETCH)
+  }
+  useEffect(() => {
+    const s = first ? null : new URLSearchParams(location.search).get('symbol')?.toUpperCase()
+    if (!s || !models) return
+    history.replaceState(history.state, '', '/add')
+    if (SYMBOL.test(s)) go(s, s)
+  }, [models == null]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section className="pane" aria-labelledby="find-h">
+      <h2 id="find-h">Find a listed company</h2>
+      <SearchBox models={models} onBuild={go} onWatch={onWatch} busy={running} />
+      {watchMsg && <p className="small" role="status">{watchMsg}</p>}
+      {have && <p className="small" role="status">You already have {have.company.replace(/\.$/, '')}. <a href={pathOf(slugOf(have.id), 'summary')}>Open it</a>,
+        or add newer statements below.</p>}
+    </section>
+  )
 }
 
 function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) {

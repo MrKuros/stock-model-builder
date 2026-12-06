@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OnAdd } from './Add'
 import { api, money, postJson, type ModelDoc, type ModelSummary, type Opened, type Parsed, type Report } from './lib'
 import { PageHead } from './Shell'
@@ -84,7 +84,8 @@ function ListedGuide({ symbol }: { symbol: string }) {
   </Notice>
 }
 
-export default function CompanyImport({ onAdd, models, first, ipo, symbol }: { onAdd: OnAdd; models: ModelSummary[] | null; first?: boolean; ipo?: IpoTarget; symbol?: string }) {
+/** lead: what comes first on the page, under its heading (the shared site's search by name, Add.tsx). */
+export default function CompanyImport({ onAdd, models, first, ipo, symbol, lead }: { onAdd: OnAdd; models: ModelSummary[] | null; first?: boolean; ipo?: IpoTarget; symbol?: string; lead?: ReactNode }) {
   const [files, setFiles] = useState<InputFile[]>([])
   const [sourceId, setSourceId] = useState('')
   const [name, setName] = useState('')
@@ -348,7 +349,9 @@ export default function CompanyImport({ onAdd, models, first, ipo, symbol }: { o
   const cards = first && !files.length
   const errorNote = error && <Notice kind="error" alert>{error}</Notice>
   return <div className="company-import">
-    {!first && <PageHead label="Library" title="Add company" purpose="Upload a company’s annual statements or a financials Excel export: you check the figures we read, then it opens." />}
+    {!first && <PageHead label="Library" title="Add company" purpose={lead ? 'Find a listed company by name or NSE symbol, or upload its annual statements or an Excel export.'
+      : 'Upload a company’s annual statements or a financials Excel export: you check the figures we read, then it opens.'} />}
+    {lead}
     <div className={cards ? 'first-cards' : 'import-start'}>
     <section id="upload" className="import-upload" aria-labelledby="import-h">
       <h2 id="import-h">Upload statements</h2>

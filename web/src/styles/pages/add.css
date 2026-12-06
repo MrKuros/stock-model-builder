@@ -12,6 +12,7 @@
 /* add a company */
 .add-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .add-grid > #upload { grid-column: 1; }
+.add-lead { margin-bottom: 22px; } /* the shared site's Find, above its upload */
 .addbox { position: relative; display: grid; gap: 8px; min-width: 0; }
 .add-l { font: 600 13.5px/1.25 var(--ui); color: var(--ink); }
 .add-row { position: relative; }
