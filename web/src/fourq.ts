@@ -134,7 +134,8 @@ export function riskAnswer(fs: Forensic[] | null | undefined, title: (f: Forensi
   const worst = high.length ? 'high' : medium.length ? 'medium' : low.length ? 'low' : null
   const [mark, word] = worst ? RISK[worst]! : ['green', 'None found'] as const
   const counts = list([[high.length, 'high'], [medium.length, 'medium'], [low.length, 'low']].filter(([k]) => k).map(([k, w]) => `${k} ${w}`))
-  const top = [...high, ...medium].slice(0, 2).map(title)
+  // mid-sentence: "weak cash conversion", but acronyms keep their capitals ("RoE", "GNPA")
+  const top = [...high, ...medium].slice(0, 2).map(title).map(t => /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t)
   const ran = fs.length - by('not_checked').length
   const flags = !n ? `No red flags in the ${ran} check${ran === 1 ? '' : 's'} that could run.`
     : `${n} red flag${n === 1 ? '' : 's'} (${counts})${top.length ? `: ${list(top)}` : ''}.`
