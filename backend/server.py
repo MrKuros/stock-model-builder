@@ -4246,7 +4246,7 @@ def _ledger_sheets(wb, txns, led, num, rs_, pct):
                "The tax is a rough estimate on the rules shown in the app, not tax advice.", (14, 14, 14, 14, 14, 12, 16, 14, 14))
     r = table(ws, 4, [("fy", "Financial year", None), ("sales", "Lots sold", "0"), ("short", "Short-term gain", num),
                       ("long", "Long-term gain", num), ("unknown", "No buy date", num), ("exempt", "LTCG exemption", num),
-                      ("estimate", "Estimated tax", num)], led.get("tax") or [])
+                      ("estimate", "Estimated tax", num), ("total", "With 4% cess", num)], led.get("tax") or [])
     ws.cell(r + 1, 1, "Each sale (first bought, first sold)").font = Font(bold=True, size=12)
     table(ws, r + 2, [("sold", "Sold on", day), ("symbol", "Symbol", None), ("qty", "Quantity", qty), ("bought", "Bought on", day),
                       ("term", "Term", None), ("cost", "Cost (Rs)", rs_), ("proceeds", "Sale value (Rs)", rs_),

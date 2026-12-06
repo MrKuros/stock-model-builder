@@ -12,7 +12,8 @@ only, standard library only, no network (server.py fetches prices; this module r
   money-weighted return; what Excel's XIRR gives). The benchmark puts the same rupees into the Nifty 50 on the same
   dates (its closes: the price index, without dividends).
 - Tax view: realised gains per financial year (April to March), short-term (held 12 months or less) or long-term,
-  with the rates and exemption as of RULES["as_of"]. Information only, not tax advice.
+  each sale at the rates for its own date (they changed on 23 July 2024), and this year's gains if every holding were
+  sold today. An estimate on the rules in RULES, not tax advice.
 - Broker CSVs: a tradebook is read by its header names (date, symbol or ISIN, buy/sell, quantity, price, charges),
   wherever the header sits in the first lines, so one reader covers each broker's file and a typed list alike."""
 import csv
@@ -26,10 +27,22 @@ from fractions import Fraction
 TYPES = ("buy", "sell", "dividend", "bonus", "split")
 ORDER = {"split": 0, "bonus": 0, "buy": 1, "sell": 2, "dividend": 3}  # same day: an ex-date applies to shares held before it
 SYMBOL = re.compile(r"[A-Z0-9&-]{1,20}")
-# Indian tax on listed shares (STT paid), as of the Union Budget of 23 July 2024. Sales before that date: 15% short,
-# 10% long over Rs 1 lakh. Check the latest rules before relying on these.
-RULES = {"as_of": "2024-07-23", "long_months": 12, "stcg_rate": 0.20, "ltcg_rate": 0.125, "ltcg_exempt": 125_000.0,
-         "before": {"stcg_rate": 0.15, "ltcg_rate": 0.10, "ltcg_exempt": 100_000.0}}
+# Indian tax on listed equity shares and equity mutual fund units (securities transaction tax paid). Checked December
+# 2026 on the Income Tax Department's site:
+# - Income-tax Act 1961, s.111A (short-term: 15% for a transfer before 23 July 2024, 20% on or after) and s.112A
+#   (long-term: 10% before, 12.5% on or after, on the year's gains above Rs 1.25 lakh; Rs 1 lakh up to FY2023-24), as
+#   amended by the Finance (No. 2) Act 2024 (Act 15 of 2024) from 23-7-2024:
+#   https://www.incometaxindia.gov.in/w/section-111a-21 and https://www.incometaxindia.gov.in/w/section-112a-59
+# - Income-tax Act 2025 (in force from 1 April 2026) keeps the same rates and limit: s.196 (short-term, 20%) and s.198
+#   (long-term, 12.5% above Rs 1,25,000): https://www.incometaxindia.gov.in/w/section-198-76
+# - s.112A(2) with s.55(2)(ac): a share bought before 1 February 2018 may count its cost as the higher of what it cost
+#   and the lower of its fair market value on 31 January 2018 and the sale value ("grandfathering").
+# - Health and education cess: 4% on the tax. Surcharge (on high incomes) is left out.
+# Long-term gains on listed shares sold before 1 April 2018 were exempt (the old s.10(38)): rate 0 here.
+SWITCH = date(2024, 7, 23)
+GRANDFATHER = "2018-02-01"
+RULES = {"as_of": SWITCH.isoformat(), "long_months": 12, "stcg_rate": 0.20, "ltcg_rate": 0.125, "ltcg_exempt": 125_000.0,
+         "before": {"stcg_rate": 0.15, "ltcg_rate": 0.10, "ltcg_exempt": 100_000.0}, "cess": 0.04, "grandfather": GRANDFATHER}
 
 
 def _d(x):
@@ -233,38 +246,117 @@ def returns(b, prices, today=None, nifty=None):
     return {"rows": rows, "total": total}
 
 
-def tax(b):
-    """Realised gains per financial year, short and long term, with an estimate on RULES: short-term losses set off
-    first against short-term gains, then long-term; the long-term exemption off the rest. Gains with no buy date
-    (opening holdings, unmatched sales) are listed apart, never estimated."""
-    years = {}
-    for r in b["realised"]:
-        y = years.setdefault(r["fy"], {"fy": r["fy"], "short": 0.0, "long": 0.0, "unknown": 0.0, "sales": 0})
-        y["sales"] += 1
+def rates(sold):
+    """(short-term rate, long-term rate) for a sale on this day."""
+    if sold >= SWITCH:
+        return RULES["stcg_rate"], RULES["ltcg_rate"]
+    return RULES["before"]["stcg_rate"], RULES["before"]["ltcg_rate"] if sold >= date(2018, 4, 1) else 0.0
+
+
+def exemption(label):
+    """The long-term gains a year that pay no tax: Rs 1.25 lakh from FY2024-25 (the whole year, sales before 23 July
+    included), Rs 1 lakh before."""
+    return RULES["ltcg_exempt"] if int(label[2:6]) >= 2024 else RULES["before"]["ltcg_exempt"]
+
+
+def cg_tax(gains, exempt):
+    """One financial year's estimate. gains: [(term 'short' or 'long', sale date, gain)]. Losses are set off in the
+    order that gives the least tax, as the law allows: a long-term loss only against long-term gains; a short-term loss
+    against short-term gains first (their rate is higher), then long-term ones. The exemption comes off the long-term
+    gains taxed at the higher rate first. A loss left over could be carried to later years (not used here)."""
+    left = {}  # (term, rate) -> gain still taxable
+    loss = {"short": 0.0, "long": 0.0}
+    for term, sold, g in gains:
+        if g < 0:
+            loss[term] -= g
+        else:
+            k = (term, rates(sold)[term == "long"])
+            left[k] = left.get(k, 0.0) + g
+    order = sorted(left, key=lambda k: -k[1])  # every short-term rate (15%, 20%) is above every long-term one
+
+    def take(amount, terms):
+        for k in order:
+            if k[0] in terms:
+                x = min(amount, left[k])
+                left[k] -= x
+                amount -= x
+        return amount
+    loss["long"] = take(loss["long"], ("long",))
+    loss["short"] = take(loss["short"], ("short", "long"))
+    unused = take(exempt, ("long",))
+    tax = sum(v * k[1] for k, v in left.items())
+    return {"exempt": exempt, "exempt_used": exempt - unused,
+            "taxable_short": sum(v for k, v in left.items() if k[0] == "short"),
+            "taxable_long": sum(v for k, v in left.items() if k[0] == "long"),
+            "estimate": tax, "cess": tax * RULES["cess"], "total": tax * (1 + RULES["cess"]),
+            "loss_left": loss["short"] + loss["long"]}
+
+
+def grandfather(r, fmv):
+    """A share bought before 1 February 2018: cost = the higher of its cost and the lower of its fair market value on
+    31 January 2018 and the sale value. fmv: {symbol: Rs a share, in today's share count}; without one the actual
+    cost stays (r unchanged)."""
+    f = (fmv or {}).get(r["symbol"])
+    if not f or not r["bought"] or r["bought"] >= GRANDFATHER or r["gain"] is None:
+        return r
+    cost = max(r["cost"], min(f * r["qty"], r["proceeds"]))
+    return {**r, "cost": cost, "gain": r["proceeds"] - cost}
+
+
+def year(rows, label, fmv=None):
+    """A financial year's sales (rows shaped like book's realised) -> its sums and the estimate. Gains with no buy date
+    (opening holdings, unmatched sales) are listed apart as unknown, never estimated."""
+    y = {"fy": label, "short": 0.0, "long": 0.0, "unknown": 0.0, "sales": len(rows)}
+    known = []
+    for r in map(lambda r: grandfather(r, fmv), rows):
         if r["gain"] is None or r["term"] is None:
             y["unknown"] += r["proceeds"] if r["gain"] is None else r["gain"]
         else:
             y[r["term"]] += r["gain"]
-    out = []
-    for k in sorted(years, reverse=True):
-        y = years[k]
-        old = int(k[2:6]) < 2024  # FY2023-24 and before: the old rates and Rs 1 lakh exemption
-        rule = RULES["before"] if old else RULES
-        exempt = 100_000.0 if old else 125_000.0  # the Rs 1.25 lakh exemption applies to all of FY2024-25
-        st, lt = y["short"], y["long"]
-        if st < 0:
-            st, lt = 0.0, lt + st
-        y.update(exempt=exempt, stcg_rate=rule["stcg_rate"], ltcg_rate=rule["ltcg_rate"],
-                 estimate=max(st, 0) * rule["stcg_rate"] + max(lt - exempt, 0) * rule["ltcg_rate"])
-        out.append(y)
-    return out
+            known.append((r["term"], _d(r["sold"]), r["gain"]))
+    return {**y, **cg_tax(known, exemption(label))}
 
 
-def summary(holdings, transactions, prices, today=None, nifty=None):
+def tax(b, fmv=None):
+    """Realised gains per financial year, newest first, with the estimate (cg_tax)."""
+    years = {}
+    for r in b["realised"]:
+        years.setdefault(r["fy"], []).append(r)
+    return [year(years[k], k, fmv) for k in sorted(years, reverse=True)]
+
+
+def tax_now(b, prices, today=None, fmv=None):
+    """This financial year: the sales so far, and the same with every share still held sold today at `prices` (no
+    charges on those). extra = the tax that selling everything today would add, the exemption shared between them.
+    old: symbols with shares bought before 1 Feb 2018 and no fair market value given (their actual cost is used)."""
+    today = _d(today or date.today())
+    label = fy(today)
+    done = [r for r in b["realised"] if r["fy"] == label]
+    held, unpriced = [], []
+    for s, p in b["positions"].items():
+        for lot in p["lots"]:
+            if lot["qty"] <= 1e-9:
+                continue
+            if not prices.get(s):
+                unpriced.append(s)
+                continue
+            get = lot["qty"] * prices[s]
+            held.append({"symbol": s, "bought": lot["date"], "sold": today.isoformat(), "qty": lot["qty"], "cost": lot["cost"],
+                         "proceeds": get, "gain": get - lot["cost"],
+                         "term": lot["date"] and ("long" if is_long(_d(lot["date"]), today) else "short")})
+    now, both = year(done, label, fmv), year(done + held, label, fmv)
+    return {"fy": label, "realised": now, "if_sold": both, "extra": both["total"] - now["total"],
+            "unpriced": sorted(set(unpriced)),
+            "old": sorted({r["symbol"] for r in done + held if r["bought"] and r["bought"] < GRANDFATHER
+                           and not (fmv or {}).get(r["symbol"])})}
+
+
+def summary(holdings, transactions, prices, today=None, nifty=None, fmv=None):
     """Everything the page shows from the transactions: derived holdings, returns, realised sales, dividends, tax."""
     b = book(holdings, transactions)
     return {"holdings": holdings_of(b), **returns(b, prices, today, nifty), "realised": b["realised"],
-            "dividends": b["dividends"], "tax": tax(b), "rules": RULES, "problems": b["problems"], "undated": b["undated"]}
+            "dividends": b["dividends"], "tax": tax(b, fmv), "tax_now": tax_now(b, prices, today, fmv), "rules": RULES,
+            "problems": b["problems"], "undated": b["undated"]}
 
 
 def series(transactions, closes, nifty, today=None):

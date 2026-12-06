@@ -109,6 +109,72 @@ class Book(unittest.TestCase):
         self.assertAlmostEqual(y["estimate"], (199_000 - 125_000) * 0.125)
 
 
+class Tax(unittest.TestCase):
+    """The capital gains estimate (ledger.cg_tax, tax_now): sums worked by hand on the rates of s.111A/112A."""
+
+    def test_23_july_2024_switch(self):
+        """FY2024-25 mixes both rates by sale date; the Rs 1.25 lakh limit covers the whole year and comes off the 12.5%
+        gains first."""
+        b = ledger.book([], [t("2023-01-02", "A", "buy", 100, 1000), t("2024-06-01", "A", "sell", 50, 3000),
+                             t("2024-08-01", "A", "sell", 50, 3000),
+                             t("2024-04-02", "B", "buy", 20, 1000), t("2024-07-22", "B", "sell", 10, 2000),
+                             t("2024-07-23", "B", "sell", 10, 2000)])
+        y = ledger.tax(b)[0]
+        self.assertEqual((y["fy"], y["short"], y["long"], y["exempt"]), ("FY2024-25", 20_000, 200_000, 125_000))
+        # short: 10,000 at 15% + 10,000 at 20%; long: 100,000 at 12.5% all exempt, then 75,000 of the 10% part taxed
+        self.assertAlmostEqual(y["estimate"], 1500 + 2000 + 75_000 * 0.10)
+        self.assertAlmostEqual(y["cess"], y["estimate"] * 0.04)
+        self.assertAlmostEqual(y["total"], y["estimate"] * 1.04)
+        self.assertEqual(ledger.rates(date(2024, 7, 22)), (0.15, 0.10))
+        self.assertEqual(ledger.rates(date(2024, 7, 23)), (0.20, 0.125))
+        self.assertEqual(ledger.exemption("FY2023-24"), 100_000)
+        self.assertEqual(ledger.rates(date(2018, 3, 30))[1], 0.0, "long-term gains before April 2018 were exempt")
+
+    def test_exemption_limit(self):
+        d = date(2025, 6, 1)
+        self.assertEqual(ledger.cg_tax([("long", d, 125_000)], 125_000)["estimate"], 0)
+        self.assertAlmostEqual(ledger.cg_tax([("long", d, 125_100)], 125_000)["estimate"], 100 * 0.125)
+        self.assertEqual(ledger.cg_tax([("long", d, 50_000)], 125_000)["exempt_used"], 50_000)
+
+    def test_losses(self):
+        d = date(2025, 6, 1)
+        # a short-term loss: off short-term gains first, then long-term ones
+        y = ledger.cg_tax([("short", d, -5000), ("short", d, 3000), ("long", d, 200_000)], 125_000)
+        self.assertEqual((y["taxable_short"], y["taxable_long"]), (0, 73_000))
+        self.assertAlmostEqual(y["estimate"], 73_000 * 0.125)
+        # a long-term loss never comes off short-term gains; it is left over
+        y = ledger.cg_tax([("long", d, -5000), ("short", d, 3000)], 125_000)
+        self.assertAlmostEqual(y["estimate"], 600)
+        self.assertEqual(y["loss_left"], 5000)
+        y = ledger.cg_tax([("long", d, -5000), ("long", d, 140_000)], 125_000)
+        self.assertAlmostEqual(y["estimate"], 10_000 * 0.125)
+
+    def test_this_year_and_if_sold_today_fifo(self):
+        b = ledger.book([], [t("2024-01-01", "A", "buy", 10, 100), t("2025-09-01", "A", "buy", 10, 200),
+                             t("2025-10-01", "A", "sell", 15, 300)])
+        n = ledger.tax_now(b, {"A": 400}, today="2026-01-15")
+        # FIFO: the 2024 lot (long, +2,000) goes first, then 5 of the September lot (short, +500)
+        self.assertEqual((n["fy"], n["realised"]["short"], n["realised"]["long"]), ("FY2025-26", 500, 2000))
+        self.assertAlmostEqual(n["realised"]["estimate"], 500 * 0.20)
+        # the 5 still held, sold today at 400: short-term +1,000
+        self.assertEqual((n["if_sold"]["short"], n["if_sold"]["long"]), (1500, 2000))
+        self.assertAlmostEqual(n["extra"], 1000 * 0.20 * 1.04)
+        self.assertEqual((n["unpriced"], n["old"]), ([], []))
+        self.assertEqual(ledger.tax_now(b, {}, today="2026-01-15")["unpriced"], ["A"])
+
+    def test_grandfathering(self):
+        txns = [t("2017-06-01", "A", "buy", 10, 100), t("2025-06-02", "A", "sell", 10, 300)]
+        b = ledger.book([], txns)
+        n = ledger.tax_now(b, {}, today="2025-07-01")
+        self.assertEqual((n["realised"]["long"], n["old"]), (2000, ["A"]), "no FMV: actual cost, and said so")
+        n = ledger.tax_now(b, {}, today="2025-07-01", fmv={"A": 250})
+        self.assertEqual((n["realised"]["long"], n["old"]), (500, []), "cost = higher of 1,000 and lower of 2,500 and 3,000")
+        n = ledger.tax_now(b, {}, today="2025-07-01", fmv={"A": 400})
+        self.assertEqual(n["realised"]["long"], 0, "the FMV is capped at the sale value")
+        n = ledger.tax_now(b, {}, today="2025-07-01", fmv={"A": 50})
+        self.assertEqual(n["realised"]["long"], 2000, "a cost above the FMV stays")
+
+
 class Returns(unittest.TestCase):
     def test_dividends_and_benchmark(self):
         txns = [t("2025-01-01", "A", "buy", 10, 100), t("2025-07-01", "A", "dividend", 10, 5, charges=5)]
