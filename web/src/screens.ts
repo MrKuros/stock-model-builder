@@ -237,7 +237,7 @@ export const PRESETS: (Omit<Screen, 'id'> & { why: string; pending?: string })[]
       { join: 'and', conditions: [{ metric: 'ebitda_margin_chg', op: '>', value: 5, years: 1 }] }] },
   { name: 'Cash-backed profits', why: 'Cumulative CFO/PAT above 0.8x over 5 years', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'cfo_pat', op: '>', value: 0.8, years: 5 }] }] },
-  { name: 'Cheap against own fair value', why: 'CMP below bear-case fair value', join: 'and', year: null,
+  { name: 'Price below own fair value range', why: 'CMP below bear-case fair value', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'upside_bear', op: '>', value: 0 }] }] },
   { name: 'Net cash', why: 'Cash and investments above debt (incl. leases)', join: 'and', year: null,
     groups: [{ join: 'and', conditions: [{ metric: 'net_cash', op: '>', value: 0 }] }] },

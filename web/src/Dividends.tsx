@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { More, Next, PageHead } from './Shell'
 import { TableWrap } from './ui/Table'
 import { Notice } from './ui/Notice'
+import { T } from './Term'
 import { useHref } from './route'
 import { checkAlerts } from './Alerts'
 import { dealsOf } from './Deals'
@@ -77,9 +78,9 @@ export function DividendsPage({ parsed, doc, projection }: { parsed: Parsed; doc
     {error && data && <Notice kind="error" alert>{error}</Notice>}
     {data && s && <>
       <div className="card wb-hero" role="group" aria-label="Dividends in brief">
-        <p className="kpi"><span className="label">Payout</span><b className="sm">{pc(s.payout)}</b><span className="small">median of the last five years</span></p>
-        <p className="kpi"><span className="label">Yield today</span><b className="sm">{pc(s.yield_now)}</b><span className="small">{s.dps_last != null && price ? `Rs ${ps(s.dps_last)} on Rs ${ps(price)}` : 'needs DPS and a price'}</span></p>
-        <p className="kpi"><span className="label">DPS CAGR</span><b className="sm">{pc(s.cagr5)}</b><span className="small">5 years · 10 years {pc(s.cagr10)}</span></p>
+        <p className="kpi"><span className="label"><T k="payout">Payout</T></span><b className="sm">{pc(s.payout)}</b><span className="small">median of the last five years</span></p>
+        <p className="kpi"><span className="label"><T k="div_yield">Yield today</T></span><b className="sm">{pc(s.yield_now)}</b><span className="small">{s.dps_last != null && price ? `Rs ${ps(s.dps_last)} on Rs ${ps(price)}` : 'needs DPS and a price'}</span></p>
+        <p className="kpi"><span className="label"><T k="dps" /> <T k="cagr" /></span><b className="sm">{pc(s.cagr5)}</b><span className="small">5 years · 10 years {pc(s.cagr10)}</span></p>
         <p className="kpi"><span className="label">Paid in a row</span><b className="sm">{s.streak} yr{s.streak === 1 ? '' : 's'}</b><span className="small">of {ys.length} in the model</span></p>
         <p className="kpi"><span className="label">FCF cover</span><b className="sm">{x2(s.cover5)}</b><span className="small">{s.cover5 == null ? 'five years needed' : s.cover5 >= 1 ? 'five years: covered' : 'five years: not covered'}</span></p>
       </div>
@@ -159,7 +160,7 @@ export function DividendsPage({ parsed, doc, projection }: { parsed: Parsed; doc
           <div><dt><b>Dividend yield</b></dt><dd>DPS ÷ the share price: the cash return on a share at that price.</dd></div>
           <div><dt><b>CAGR</b></dt><dd>Compound annual growth rate: the steady yearly growth that takes the first DPS to the last.</dd></div>
           <div><dt><b>Free cash flow (FCF)</b></dt><dd>Cash from operations less capex. When it is more than the dividend (above 1x), the dividend is paid from cash the business made, not from savings or borrowing.</dd></div>
-          <div><dt><b>Ex-date</b></dt><dd>The first day the share trades without the dividend. Buy before it to get the dividend.</dd></div>
+          <div><dt><b>Ex-date</b></dt><dd>The first day the share trades without the dividend. Shares bought before it get the dividend.</dd></div>
           <div><dt><b>Record date</b></dt><dd>The day the company checks who its shareholders are.</dd></div>
           <div><dt><b>Bonus issue and split</b></dt><dd>Free new shares (1:1 is one new share for each held), or one share cut into several. Neither changes what the company is worth, so an older DPS is divided by them to compare with today’s.</dd></div>
         </dl>

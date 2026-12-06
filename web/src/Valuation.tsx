@@ -490,7 +490,7 @@ export function OtherMethods({ x, active, price, years, first }: {
         <p className="small"><b><T k="peg" /> {c.peg == null ? '–' : <span className="num">{c.peg.toFixed(2)}</span>}.</b>{' '}
           {c.peg == null ? 'Needs a share price and profit that grows over the forecast.'
             : <>P/E of {fmt(c.pe_next, 'x')} on {fy(years[0])} profit ÷ profit growth of {pc(c.eps_growth)} a year.{' '}
-              {c.peg < 1 ? 'Under 1: cheap for its growth.' : c.peg > 2 ? 'Over 2: the price asks for more growth than the forecast has.'
+              {c.peg < 1 ? 'Under 1: a low P/E for its growth.' : c.peg > 2 ? 'Over 2: the price asks for more growth than the forecast has.'
                 : 'Between 1 and 2: priced about in line with its growth.'}</>}</p>
         <p className="small"><b>EV/Sales <span className="num">{fmt(c.ev_sales_last, 'x')}</span> on the last reported year,{' '}
           <span className="num">{fmt(c.ev_sales_next, 'x')}</span> on {fy(years[0])}.</b> Enterprise value (market cap + debt − cash) for each
