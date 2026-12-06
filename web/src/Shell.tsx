@@ -269,19 +269,27 @@ export function Rail({ here, foot }: { here: Here; foot: ReactNode }) {
   )
 }
 const KeysFoot = () => (<>
-  <div className="row"><ThemeButton /><ViewButton /><button type="button" className="tbtn" onClick={openKeys} aria-label="Keyboard keys">Keys <kbd>?</kbd></button></div>
+  <div className="row"><ThemeButton /><button type="button" className="tbtn" onClick={openKeys} aria-label="Keyboard keys">Keys <kbd>?</kbd></button></div>
   <NotAdvice />
 </>)
 
 // ---------- Simple / Pro view, and the not-advice line ----------
 
-/** Simple view (plain words, fewer pages) on or off: the rail foot and the About sheet. */
-export function ViewButton() {
+/** Simple or Pro, always in sight at the top of every page (the rail's top on desktop list pages, the company strip,
+ * the phone's top bar): both choices shown, the current one pressed, so it reads as a setting rather than a link.
+ * `label` adds the word "View" where there is room. */
+export function ViewSwitch({ label = false, className = '' }: { label?: boolean; className?: string }) {
   const v = useView()
-  return <button type="button" className="tbtn" aria-pressed={v === 'simple'} onClick={() => setView(v === 'simple' ? 'pro' : 'simple')}
-    title="Simple view: plain words and fewer pages. Off: every page and term">Simple view</button>
+  return (
+    <div className={`vswitch ${className}`} role="group" aria-label="View: Simple uses plain words and fewer pages; Pro shows every page and term">
+      {label && <span className="vs-l" aria-hidden="true">View</span>}
+      <span className="seg">
+        <button type="button" aria-pressed={v === 'simple'} onClick={() => setView('simple')}>Simple</button>
+        <button type="button" aria-pressed={v === 'pro'} onClick={() => setView('pro')}>Pro</button>
+      </span>
+    </div>
+  )
 }
-const viewItem = (): MenuItem => ({ label: isSimple() ? 'Switch to Pro view: every page and term' : 'Switch to Simple view: plain words', onClick: () => setView(isSimple() ? 'pro' : 'simple') })
 export const openAbout = () => window.dispatchEvent(new Event('app:about'))
 /** One quiet line: the rail foot, Coverage's footer and Summary. */
 export const NotAdvice = () => <p className="not-advice small muted">For education and research. Not investment advice.{' '}
@@ -307,7 +315,7 @@ export function AboutSheet() {
         <p>Prices and filings can be late or wrong. Check the source linked beside a number before relying on it. For advice
           that fits your own situation, speak to a SEBI-registered adviser.</p>
         <p className="small muted">Simple view uses plain words and leaves specialist pages (LBO, merger model and others)
-          to Go to. <ViewButton /></p>
+          to Go to. Switch with Simple / Pro at the top of any page.</p>
       </div>
     </Sheet>
   )
@@ -316,9 +324,9 @@ export function AboutSheet() {
 /** Asked once, on the first visit: who is reading. A slim banner at the top of the page column, so it never covers a
  * button; closing it keeps the full (Pro) view. */
 export function ViewChooser() {
-  const [open, setOpen] = useState(() => viewChosen() == null)
-  if (!open) return null
-  const pick = (v: View) => { setView(v); setOpen(false) }
+  useView() // a pick on the Simple / Pro switch closes this too
+  if (viewChosen() != null) return null
+  const pick = (v: View) => setView(v)
   return (
     <section className="view-pick" aria-labelledby="vp-h">
       <h2 id="vp-h">How should this site talk to you?</h2>
@@ -326,7 +334,7 @@ export function ViewChooser() {
         <button type="button" className="btn" onClick={() => pick('simple')}><b>New to investing</b><span>Plain words, fewer pages</span></button>
         <button type="button" className="btn" onClick={() => pick('pro')}><b>I work in finance</b><span>Every page and term</span></button>
       </div>
-      <p className="small muted">Change it any time: Simple view, in the menu.</p>
+      <p className="small muted">Change it any time with Simple / Pro at the top of the page.</p>
       <button type="button" className="tbtn vp-x" onClick={() => pick('pro')} aria-label="Close: keep every page and term">×</button>
     </section>
   )
@@ -351,6 +359,7 @@ export function HomeRail({ here, count, watching = null, foot }: { here: Top; co
   return (
     <div className="side">
       <Brand />
+      <ViewSwitch label className="rail-vs" />
       <GoTo />
       <AlertBell className="bell rail-bell" />
       <nav className="rail-nav" aria-label="Library">
@@ -372,13 +381,14 @@ export function PhoneTop({ short, menu }: { short?: string; menu: MenuItem[] }) 
   return (
     <div className="mtop">
       {short != null
-        ? <><a className="m-back" href="/" aria-label="Coverage: all companies">‹ All</a>
+        ? <><a className="m-back" href="/" aria-label="Coverage: all companies">‹</a>
           <button type="button" className="m-switch" onClick={() => openFinder('switch')} aria-label={`Company: ${short}. Switch company`}>
             <b>{short}</b> <span aria-hidden="true">▾</span></button></>
         : <><Brand short /><b className="mtop-name">Stock Model Builder</b></>}
+      <ViewSwitch className="m-vs" />
       <AlertBell className="bell m-bell" />
       <button type="button" className="kebab" onClick={() => openFinder('goto')} aria-label="Go to a page, tool or company">{SEARCH_ICON}</button>
-      <Menu label={short != null ? 'More: theme and keys' : 'More: library pages, theme and keys'} items={[...menu, ...(short != null ? [] : library(null, null).filter(it => !IN_BAR.includes(it.k)).map(it => ({ label: it.label, href: it.href }))), { label: 'Switch light or dark theme', onClick: toggleTheme }, viewItem(), { label: 'Keyboard keys', onClick: openKeys }, { label: 'About this site', onClick: openAbout }]} />
+      <Menu label={short != null ? 'More: theme and keys' : 'More: library pages, theme and keys'} items={[...menu, ...(short != null ? [] : library(null, null).filter(it => !IN_BAR.includes(it.k)).map(it => ({ label: it.label, href: it.href }))), { label: 'Switch light or dark theme', onClick: toggleTheme }, { label: 'Keyboard keys', onClick: openKeys }, { label: 'About this site', onClick: openAbout }]} />
     </div>
   )
 }

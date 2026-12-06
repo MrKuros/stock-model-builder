@@ -28,7 +28,7 @@ import Scorecard from './Scorecard'
 import { compareHref, peerSlugs } from './compare'
 import { LenderFinancials, LenderImpliedPage, LenderValuationPage, isLender, lenderOf } from './Lender'
 import { InsurerFinancials, InsurerValuationPage, LifeImpliedPage, insurerOf } from './Insurer'
-import { BottomBar, CHECK, ViewChooser, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, verdictWord, type Here, type MenuItem, type RailNote } from './Shell'
+import { BottomBar, CHECK, ViewChooser, ViewSwitch, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, verdictWord, type Here, type MenuItem, type RailNote } from './Shell'
 import { AddAlert, AlertBell, targetOf } from './Alerts'
 import { TagSheet } from './Tags'
 import { ago, pendingMerge, streamFetch } from './Fetch'
@@ -488,6 +488,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
       <div className="t-ctl"><Controls where="bar" doc={doc} setDoc={setDoc} inert={inert} lender={lender} /></div>
       <button type="button" className="t-case btn" onClick={() => setSheet(true)} aria-haspopup="dialog">
         {inert ? 'Reported years' : `${word(doc.active)} · ${n}Y`} ▾</button>
+      <ViewSwitch label className="t-vs" />
       <GoTo className="t-go" />
       {excelButton('btn t-xl')}
       <AlertBell className="bell t-bell" />
