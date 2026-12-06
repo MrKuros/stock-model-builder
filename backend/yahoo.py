@@ -103,7 +103,9 @@ def _chart(sym, rng, raw=False):
             days[d], vols[d] = float(c), float(v) if v else None  # shares traded that day (technicals: traded value)
     if not days:  # every close null (a suspended or newly listed stock): no last price, no series
         raise Unavailable(f"Yahoo has no daily prices for {sym}.")
-    return meta, days, vols
+    divs = sorted((datetime.fromtimestamp(int(x["date"]) + off, timezone.utc).date().isoformat(), float(x["amount"]))
+                  for x in ((res.get("events") or {}).get("dividends") or {}).values() if x.get("date") and x.get("amount"))
+    return {**meta, "dividends": divs}, days, vols  # dividends: (ex-date, Rs a share, split-adjusted), oldest first
 
 
 def history(sym, rng="5y", raw=False):
@@ -138,6 +140,22 @@ def quote(sym, currency="INR"):
             "price": meta.get("regularMarketPrice") or days[max(days)], "as_of": max(days)}
 
 
+def chart(sym, rng="5y"):
+    """One chart answer for a quick look: closes adjusted for splits and bonuses (not dividends), the last price and
+    the close of the trading day before it, the 52-week range and the dividends paid [(ex-date, Rs a share)]."""
+    meta, days, _ = _chart(sym, rng, raw=True)
+    if meta.get("currency") not in (None, "INR"):
+        raise Unavailable(f"{sym} is quoted in {meta['currency']}, not rupees.")
+    dates = sorted(days)
+    t = meta.get("regularMarketTime")
+    as_of = datetime.fromtimestamp(t + (meta.get("gmtoffset") or 0), timezone.utc).date().isoformat() if t else dates[-1]
+    return {"symbol": meta.get("symbol") or sym, "name": meta.get("longName") or meta.get("shortName") or sym,
+            "price": meta.get("regularMarketPrice") or days[dates[-1]], "as_of": as_of,
+            "prev_close": next((days[d] for d in reversed(dates) if d < as_of), None),
+            "low52": meta.get("fiftyTwoWeekLow"), "high52": meta.get("fiftyTwoWeekHigh"),
+            "dates": dates, "close": [days[d] for d in dates], "dividends": meta["dividends"]}
+
+
 def similar(sym):
     """Tickers Yahoo shows beside this one ("people also watch"): a starting point, not a peer set."""
     d = _get(f"/v6/finance/recommendationsbysymbol/{urllib.parse.quote(sym)}", {})
@@ -155,13 +173,11 @@ LINES = {"revenue": "TotalRevenue", "op_income": "OperatingIncome", "dep": "Reco
 NEED = ("revenue", "op_income", "dep", "pbt", "tax", "pat", "equity", "total_assets")
 
 
-def fundamentals(sym, now=None):
-    """The last four or so reported years as model rows (oldest first): [{year_end, revenue, ebitda, pbt, tax, pat,
-    interest, share_cap, reserves, borrowings, lease, cash, investments, total_assets, cfo, shares}], Rs crore and crore
-    shares. A year missing a line in NEED is left out; optional lines (debt, cash, investments, interest) read as 0."""
+def _annual(sym, lines, now=None):
+    """{year end: {line: Rs crore (shares: crore)}} from Yahoo's annual statements. Unavailable when not in rupees."""
     now = int(now or datetime.now(timezone.utc).timestamp())
     d = _get(f"/ws/fundamentals-timeseries/v1/finance/timeseries/{urllib.parse.quote(sym)}",
-             {"type": ",".join("annual" + v for v in LINES.values()), "period1": 1262304000, "period2": now})
+             {"type": ",".join("annual" + v for v in lines), "period1": 1262304000, "period2": now})
     by, currencies = {}, set()
     for r in (d.get("timeseries") or {}).get("result") or []:
         t = r["meta"]["type"][0]
@@ -172,6 +188,30 @@ def fundamentals(sym, now=None):
                 by.setdefault(x["asOfDate"], {})[t.removeprefix("annual")] = x["reportedValue"]["raw"] / 1e7
     if currencies - {"INR"}:  # Infosys: statements in USD on Yahoo, its price in rupees; mixing them is off ~83x
         raise Unavailable(f"Yahoo gives {sym}'s statements in {', '.join(sorted(currencies - {'INR'}))}, not rupees: compare it from uploaded statements.")
+    return by
+
+
+HEADLINE = {"revenue": "TotalRevenue", "pat": "NetIncomeCommonStockholders", "equity": "CommonStockEquity", "shares": "OrdinarySharesNumber"}
+
+
+def headline(sym, now=None):
+    """A few lines per reported year for any company, banks too (fundamentals() needs lines a bank's accounts don't
+    have): [{year_end, revenue, pat, equity, shares}] oldest first, Rs crore and crore shares (Yahoo restates past
+    share counts for splits and bonuses). A year without net profit is left out; a zero share count is a missing one."""
+    rows = [{"year_end": end, **{k: v.get(line) for k, line in HEADLINE.items()}}
+            for end, v in sorted(_annual(sym, HEADLINE.values(), now).items()) if v.get("NetIncomeCommonStockholders") is not None]
+    for r in rows:
+        r["shares"] = r["shares"] or None
+    if not rows:
+        raise Unavailable(f"Yahoo has no annual statements for {sym}.")
+    return rows
+
+
+def fundamentals(sym, now=None):
+    """The last four or so reported years as model rows (oldest first): [{year_end, revenue, ebitda, pbt, tax, pat,
+    interest, share_cap, reserves, borrowings, lease, cash, investments, total_assets, cfo, shares}], Rs crore and crore
+    shares. A year missing a line in NEED is left out; optional lines (debt, cash, investments, interest) read as 0."""
+    by = _annual(sym, LINES.values(), now)
     rows = []
     for end in sorted(by):
         y = {k: by[end].get(v) for k, v in LINES.items()}

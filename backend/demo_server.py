@@ -822,3 +822,11 @@ def portfolio_history(req: server.LedgerRequest, request: Request):
     if not pdf_ai.allow("portfolio:" + _client(request), limit=int(os.environ.get("PORTFOLIO_LIMIT", "20"))):
         raise HTTPException(429, "Too many Nifty comparisons from this connection. Wait a few minutes and try again.")
     return server.portfolio_history(req)
+
+
+# Quick look: Yahoo's chart and statements, NSE's published index lists and the exchanges' feeds, per visitor limited
+@app.post("/api/look")
+def quick_look(req: server.LookRequest, request: Request):
+    if not pdf_ai.allow("look:" + _client(request), limit=int(os.environ.get("LOOK_LIMIT", "30"))):
+        raise HTTPException(429, "Too many quick looks from this connection. Wait a few minutes and try again.")
+    return server.quick_look(req)

@@ -6056,6 +6056,26 @@ def tags_post(req: TagBook):
     return {**req.model_dump(), "damaged": False}
 # ---- end Tags and lists ----
 
+# ---- Quick look (look.py): any listed company at a glance, before or without a model ----
+from backend import look  # noqa: E402  kept with its endpoint
+
+
+class LookRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=30)
+
+
+def quick_look(req: LookRequest):
+    """Price, P/E and P/B against their own past, dividends, holding, filings and size group for one listing (POST:
+    only this app's pages make the server go online). Each part says what it couldn't read; kept 15 minutes."""
+    try:
+        return look.look(nse(), bse(), req.symbol)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+app.post("/api/look")(quick_look)
+# ---- end Quick look ----
+
 
 class AppPages(StaticFiles):
     """web/dist, plus the app's own page addresses (/c/tcs/valuation...): any other path without a file extension gets
