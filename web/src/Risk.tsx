@@ -204,7 +204,7 @@ function PriceSections({ b, dl, nseSym }: { b: Bands | null; dl: Delivery | null
       <div><TableWrap className="narrow" label="52-week range and delivery" units="closing prices">
         <table className="deal-table kv"><tbody>
           {hl && <>
-            <tr><th scope="row">52-week high ({when(hl.high_on)})</th><td>Rs {rs(hl.high)} <span className="small muted">{pc(hl.from_high)} from it</span></td></tr>
+            <tr><th scope="row"><T k="w52">52-week high</T> ({when(hl.high_on)})</th><td>Rs {rs(hl.high)} <span className="small muted">{pc(hl.from_high)} from it</span></td></tr>
             <tr><th scope="row">52-week low ({when(hl.low_on)})</th><td>Rs {rs(hl.low)} <span className="small muted">+{pc(hl.from_low)} above it</span></td></tr>
             <tr><th scope="row">Last close ({when(hl.on)}) <span className="small muted">{b.source?.startsWith('Yahoo') ? 'Yahoo Finance' : 'saved prices'}</span></th><td>Rs {rs(hl.price)}</td></tr>
           </>}

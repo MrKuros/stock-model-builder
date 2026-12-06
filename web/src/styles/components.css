@@ -331,10 +331,12 @@ abbr.gt:focus { outline: none; }
 abbr.gt:focus-visible { outline: 2px solid var(--ours); outline-offset: 1px; border-radius: 2px; }
 abbr.gt[data-end]:focus::after { left: auto; right: 0; }
 abbr.gt:focus::after {
-  content: attr(data-def); position: absolute; left: 0; top: calc(100% + 6px); z-index: 50; width: max-content; max-width: min(280px, calc(100vw - 32px));
+  content: attr(data-def); position: absolute; left: 0; top: calc(100% + 6px); z-index: 50; width: max-content; max-width: min(320px, calc(100vw - 32px));
   padding: 6px 8px; border: 1px solid var(--ink-3); border-radius: 4px; background: var(--panel); color: var(--ink);
-  font: 400 12.5px/1.4 var(--ui); letter-spacing: 0; text-transform: none; white-space: normal; text-align: left;
+  font: 400 12.5px/1.4 var(--ui); letter-spacing: 0; text-transform: none; white-space: pre-line; text-align: left;
 }
+/* Simple view (view.ts): terms look like links, so readers know a tap explains them */
+:root[data-view="simple"] abbr.gt { text-decoration: underline solid color-mix(in srgb, var(--ours) 75%, transparent); text-decoration-thickness: 1.5px; cursor: pointer; }
 @media (max-width: 640px), (hover: none) {
   /* phones and touch screens: a sheet pinned to the bottom of the screen, so it never widens the page or hides under a table edge */
   abbr.gt:focus::after, abbr.gt[data-end]:focus::after {
