@@ -28,7 +28,7 @@ import Scorecard from './Scorecard'
 import { compareHref, peerSlugs } from './compare'
 import { LenderFinancials, LenderImpliedPage, LenderValuationPage, isLender, lenderOf } from './Lender'
 import { InsurerFinancials, InsurerValuationPage, LifeImpliedPage, insurerOf } from './Insurer'
-import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, type Here, type MenuItem, type RailNote } from './Shell'
+import { BottomBar, CHECK, Confirm, DL, GoTo, MARK, Menu, Next, PageHead, PhoneTop, Rail, Sheet, openFinder, openKeys, slugOf, toggleTheme, verdictWord, type Here, type MenuItem, type RailNote } from './Shell'
 import { AddAlert, AlertBell, targetOf } from './Alerts'
 import { TagSheet } from './Tags'
 import { ago, pendingMerge, streamFetch } from './Fetch'
@@ -38,6 +38,7 @@ import { path } from './Draft'
 import { HrefCtx, PAGES, REPORTED, STATEMENTS, pathOf, placed, type Href, type Page, type Route } from './route'
 import type { SaveState } from './App'
 import { T } from './Term'
+import { isSimple, word } from './view'
 import { EmptyState } from './ui/EmptyState'
 import {
   NAMES, api, clock, fy, signed, qfy, defaultPaths, flat, fmt, gap, groupKeys, isAnnual, postJson, rs, seed, sevCounts, verdict, when, SCENARIOS,
@@ -478,15 +479,15 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
           ? <span className="tf" title={`CMP source: ${priceSrc}`}><span className="tl"><T k="cmp" /></span> <b className="num mkt">Rs {rs(price)}</b></span>
           : <a className="tf t-nocmp" href={href('valuation', 'v-price')}>Enter CMP</a>}
         <span className={`tf${yours ? ' you' : ''}`} title={yours ? `Includes ${yours} edited driver${yours > 1 ? 's' : ''}` : undefined}>
-          <span className="tl"><span className="t-cs">{NAMES[doc.active]} </span><T k="fv" /></span>{' '}
+          <span className="tl"><span className="t-cs">{word(doc.active)} </span>{isSimple() ? <T k="fv">fair value</T> : <T k="fv" />}</span>{' '}
           {mine != null ? <b className="num ours">Rs {rs(mine)}</b> : <b>{proj ? 'n/a' : '…'}</b>}</span>
-        {proj && price != null && <span className={`vd ${tv.kind}`} title={`${tv.word}${tg ? ` · ${tg} to ${NAMES[doc.active].toLowerCase()} FV` : ''}`}>
-          <span className="sr">{tv.word}: </span><span className="t-long">{tg ?? tv.word}</span>
+        {proj && price != null && <span className={`vd ${tv.kind}`} title={`${verdictWord(tv)}${tg ? ` · ${tg} to ${word(doc.active).toLowerCase()} ${isSimple() ? 'estimate' : 'FV'}` : ''}`}>
+          <span className="sr">{verdictWord(tv)}: </span><span className="t-long">{tg ?? tv.word}</span>
           {mine != null && <span className="t-short" aria-hidden="true">{mine >= price ? '+' : '−'}{Math.abs(Math.round((mine / price - 1) * 100))}%</span>}</span>}
       </div>
       <div className="t-ctl"><Controls where="bar" doc={doc} setDoc={setDoc} inert={inert} lender={lender} /></div>
       <button type="button" className="t-case btn" onClick={() => setSheet(true)} aria-haspopup="dialog">
-        {inert ? 'Reported years' : `${NAMES[doc.active]} · ${n}Y`} ▾</button>
+        {inert ? 'Reported years' : `${word(doc.active)} · ${n}Y`} ▾</button>
       <GoTo className="t-go" />
       {excelButton('btn t-xl')}
       <AlertBell className="bell t-bell" />
@@ -551,7 +552,8 @@ function Controls({ where, doc, setDoc, inert, lender, check, excel }: {
   where: 'bar' | 'sheet'; doc: ModelDoc; setDoc: (f: (d: ModelDoc) => ModelDoc) => void; inert: boolean; lender: boolean; check?: ReactNode; excel?: ReactNode
 }) {
   const id = useId()
-  const hint = lender ? LENDER_HINT : CASE_HINT
+  const hint = isSimple() ? `${word('base')} is the central forecast; ${word('bear').toLowerCase()} and ${word('bull').toLowerCase()} start from it with ${lender ? 'slower and faster loan growth' : 'lower and higher sales growth and margins'}.`
+    : lender ? LENDER_HINT : CASE_HINT
   const pick = (s: Scenario) => { if (!inert) setDoc(d => ({ ...d, active: s })) }
   return (
     <div className={`ctl ${where}${inert ? ' inert' : ''}`} title={inert ? 'Reported years only: this page shows no forecast' : undefined}>
@@ -560,7 +562,7 @@ function Controls({ where, doc, setDoc, inert, lender, check, excel }: {
         <div className="seg" role="group" aria-labelledby={`${id}-c`} aria-describedby={`${id}-ch`}>
           {ORDER.map(s => (
             <button key={s} type="button" aria-pressed={doc.active === s} aria-disabled={inert || undefined}
-              onClick={() => pick(s)} onKeyDown={e => groupKeys(e, ORDER, doc.active, pick)}>{NAMES[s]}</button>
+              onClick={() => pick(s)} onKeyDown={e => groupKeys(e, ORDER, doc.active, pick)}>{word(s)}</button>
           ))}
         </div>
       </div>
@@ -596,7 +598,7 @@ function EffectBar({ e, now, price, active, save, changes, onUndo, onReset }: {
   return (
     <div className="eff-wrap"><div className="effect" ref={bar} role="status" aria-live="polite">
       <p className="eff-1">
-        <span>{NAMES[active]}-case fair value</span>{' '}
+        <span>{word(active)}-case fair value</span>{' '}
         {e.from != null && <s className="num">Rs {rs(e.from)}</s>} → <b className="num ours">{now != null ? `Rs ${rs(now)}` : 'n/a'}</b>
         {ch != null && Math.abs(ch) >= 0.0005 && <span className="num"> {ch > 0 ? '+' : '−'}{fmt(Math.abs(ch), 'pct')}</span>}
         {price != null && now != null && <span className="eff-p"> · {gap(price, now)} vs CMP <span className="num mkt">Rs {rs(price)}</span></span>}

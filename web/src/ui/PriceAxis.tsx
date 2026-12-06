@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { gap, money, rs } from '../lib'
 import { step, useWidth } from '../Ruler'
+import { word } from '../view'
 
 export interface AxisRow {
   label: ReactNode // the method: "DCF", "Trading comps", "52-week"
@@ -28,13 +29,13 @@ export function PriceAxis({ size = 'row', price, bear, base, bull, ghost, rows, 
   size?: 'mini' | 'row' | 'full'; price: number | null | undefined; bear?: number | null; base?: number | null; bull?: number | null
   ghost?: number | null; rows?: AxisRow[]; domain?: [number, number]; cmpHref?: string
 }) {
-  if (size === 'full') return <FullAxis price={price ?? null} rows={rows ?? [{ label: 'Fair value', lo: bear, hi: bull, mid: base }]}
+  if (size === 'full') return <FullAxis price={price ?? null} rows={rows ?? [{ label: word('fair_value'), lo: bear, hi: bull, mid: base }]}
     single={!rows} domain={domain} cmpHref={cmpHref} />
   if (base == null || price == null || !(price > 0)) return <span className={`scale ${size} none`} aria-hidden="true" />
   const at = (v: number) => Math.min(100, Math.max(0, ((Math.log2(Math.max(v, 1e-9) / price) - LO) / (HI - LO)) * 100))
   const off = base <= 0 || at(base) <= 0 ? 'lo' : at(base) >= 100 ? 'hi' : ''
-  const label = `Base FV Rs ${rs(base)}${bear != null && bull != null ? ` (bear Rs ${rs(bear)}, bull Rs ${rs(bull)})` : ''}`
-    + ` vs CMP Rs ${rs(price)}: ${gap(price, base)}`
+  const label = `${word('base')} ${word('fv')} Rs ${rs(base)}${bear != null && bull != null ? ` (${word('bear').toLowerCase()} Rs ${rs(bear)}, ${word('bull').toLowerCase()} Rs ${rs(bull)})` : ''}`
+    + ` vs ${word('cmp')} Rs ${rs(price)}: ${gap(price, base)}`
   return (
     <span className={`scale ${size}`} role="img" aria-label={label} title={label}>
       <i className="ax" />
@@ -75,10 +76,10 @@ function FullAxis({ price, rows, single, domain, cmpHref }: { price: number | nu
   const tag = (v: number, text: string, cls: string): Tag => ({ x: Math.min(100, Math.max(0, x(v))), text: cap(v) ?? text, cls })
   const r0 = rows[0]
   const top = stagger([
-    ...(single ? ([['lo', 'Bear'], ['mid', 'Base'], ['hi', 'Bull']] as const).flatMap(([k, word]) => r0[k] != null ? [tag(r0[k]!, `${word} ${ps(r0[k]!)}`, k === 'mid' ? 'ours b' : 'ours')] : []) : []),
-    ...(price != null ? [tag(price, `CMP ${ps(price)}`, 'mkt b')] : []),
+    ...(single ? ([['lo', 'bear'], ['mid', 'base'], ['hi', 'bull']] as const).flatMap(([k, s]) => r0[k] != null ? [tag(r0[k]!, `${word(s)} ${ps(r0[k]!)}`, k === 'mid' ? 'ours b' : 'ours')] : []) : []),
+    ...(price != null ? [tag(price, `${word('cmp')} ${ps(price)}`, 'mkt b')] : []),
   ], w)
-  const summary = [price != null ? `CMP Rs ${rs(price)}` : 'No CMP',
+  const summary = [price != null ? `${word('cmp')} Rs ${rs(price)}` : `No ${word('cmp')}`,
     ...rows.map(r => r.lo != null && r.hi != null ? `${typeof r.label === 'string' ? r.label : 'range'} Rs ${rs(r.lo)}–${rs(r.hi)}${r.mid != null ? `, mid Rs ${rs(r.mid)}` : ''}` : '')].filter(Boolean).join('; ')
   const lines = Math.max(1, ...top.map(t => (t.line ?? 0) + 1))
   return (
@@ -89,7 +90,7 @@ function FullAxis({ price, rows, single, domain, cmpHref }: { price: number | nu
         <div className="pa-top" style={{ height: `${lines * 18}px` }} aria-hidden="true">
           {top.map((t, i) => <span key={i} className={`pa-tag ${t.cls}`} style={{ left: pc(t.x), top: `${(t.line ?? 0) * 18}px`,
             transform: t.x < 6 ? 'none' : t.x > 94 ? 'translateX(-100%)' : 'translateX(-50%)' }}>{t.text}</span>)}
-          {price == null && cmpHref && <a className="pa-ghost" href={cmpHref}>CMP?</a>}
+          {price == null && cmpHref && <a className="pa-ghost" href={cmpHref}>{word('cmp')}?</a>}
         </div>
         {rows.map((r, i) => {
           const has = r.lo != null && r.hi != null

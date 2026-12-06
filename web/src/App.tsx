@@ -13,7 +13,7 @@ import Market, { withEod } from './Market'
 import AddPage, { useBuild, watchSymbol, type AddOpts } from './Add'
 import Workspace from './Workspace'
 import { openAsk } from './Ask'
-import { BottomBar, Finder, HomeRail, KeysDialog, PhoneTop, keysOn, slugOf } from './Shell'
+import { AboutSheet, BottomBar, Finder, HomeRail, KeysDialog, PhoneTop, ViewChooser, keysOn, slugOf } from './Shell'
 import { ANSWERS, navigate, onLinkClick, pathOf, placed, readRoute, type Route } from './route'
 import { api, defaultPaths, fyEnd, postJson, seed, type ModelDoc, type AutoState, type ModelSummary, type Opened, type Parsed, type Report, type WatchList } from './lib'
 import { shortName } from './Note'
@@ -21,6 +21,7 @@ import { isLender } from './Lender'
 import { LibraryNotice } from './HostedNotice'
 import { refreshAlerts } from './Alerts'
 import { useUsdLabels } from './units'
+import { useView } from './view'
 
 const LAST = 'financial-model:last' // id of the last open model: only the old #note/#model/#evidence links need it now
 const SAVE_DELAY = 1500
@@ -69,6 +70,7 @@ const scheduled = typeof BroadcastChannel === 'function' ? new BroadcastChannel(
 const POLL = 60_000 // how often each tab asks whether a scheduled check saved new results (a local request)
 
 export default function App() {
+  useView() // Simple / Pro view: the whole app redraws with its words when it flips
   const [route, setRoute] = useState<Route>(readRoute)
   const [models, setModels] = useState<ModelSummary[] | null>(null)
   const [listError, setListError] = useState<string | null>(null)
@@ -413,6 +415,8 @@ export default function App() {
     <Finder mode={find} onClose={() => setFind(null)} models={models}
       here={open && route.slug ? { slug: route.slug, short: doc!.company.source?.symbol || shortName(doc!.company.name), name: doc!.company.name, page: route.page, sub: route.sub, lender: isLender(parsed!) } : null} />
     <KeysDialog open={keys} onClose={() => setKeys(false)} />
+    <AboutSheet />
+    <ViewChooser />
     {ready && <p className="toast" role="status">{ready.name} is ready · <a href={ready.href} onClick={() => setReady(null)}>Open</a>{' '}
       <button type="button" className="link" onClick={() => setReady(null)}>Dismiss</button></p>}
   </>

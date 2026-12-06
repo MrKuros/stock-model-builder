@@ -9,6 +9,7 @@ import { Notice } from './ui/Notice'
 import { openAsk } from './Ask'
 import { useHref } from './route'
 import { T, type TermKey } from './Term'
+import { word } from './view'
 import {
   api, clock, fmt, fy, gap, money, postJson, properName, rs, verdict, when, type Cagr, type ModelDoc, type NoteRef, type OneOffNote, type Parsed,
   type LenderValuation, type Path, type Projection, type RuleCheck, type Row, type ScenarioValue, type ThesisNote, type Valuation,
@@ -124,13 +125,14 @@ export function verdictWords(parsed: Parsed, projection: Projection | null, impl
   const at = <><T k="cmp" /> {P}{pe != null ? <> ({pe.toFixed(1)}x {yrs[0]} <T k="pe" />)</> : null}</>
   const k = verdict(price, { bear, base: value, bull }).kind
   const g = gap(price, value)
-  const first = k === 'dear' ? <>{at} is above bull-case fair value of {V(bull!)}; {g} to base-case {V(value)}.</>
-    : k === 'cheap' ? <>{at} is below bear-case fair value of {V(bear!)}; {g} to base-case {V(value)}.</>
-    : k === 'fix' ? <>{at}: {g} to base-case fair value of {V(value)}; {bear == null || bear <= 0 ? 'bear' : 'bull'}-case FV is n/a, so no full range.</>
-    : <>{at} is within the bear–bull fair-value range ({V(bear!)}–{V(bull!)}); {g} to base-case {V(value)}.</>
+  const [Be, Ba, Bu] = (['bear', 'base', 'bull'] as const).map(c => word(c).toLowerCase()) // Simple view: cautious, expected, optimistic
+  const first = k === 'dear' ? <>{at} is above {Bu}-case fair value of {V(bull!)}; {g} to {Ba}-case {V(value)}.</>
+    : k === 'cheap' ? <>{at} is below {Be}-case fair value of {V(bear!)}; {g} to {Ba}-case {V(value)}.</>
+    : k === 'fix' ? <>{at}: {g} to {Ba}-case fair value of {V(value)}; {bear == null || bear <= 0 ? Be : Bu}-case FV is n/a, so no full range.</>
+    : <>{at} is within the {Be}–{Bu} fair-value range ({V(bear!)}–{V(bull!)}); {g} to {Ba}-case {V(value)}.</>
   if (!implied) return { answer: first, fix: null } // Summary says it beside the fair value instead
   const ig = sv.implied_growth ?? null, l3 = last3Of(parsed), ours = baseCagr(parsed, projection)
-  const vs = [ours != null ? <>{pc(ours)} in our base case</> : null, l3 != null ? <>{pc(l3)} over the last 3 years</> : null].filter(Boolean)
+  const vs = [ours != null ? <>{pc(ours)} in our {Ba} case</> : null, l3 != null ? <>{pc(l3)} over the last 3 years</> : null].filter(Boolean)
   const second = ig == null ? <>No flat revenue growth between −30% and +80% reconciles base-case FV to CMP.</>
     : <>Market-implied revenue CAGR {pc(ig)}{vs.length ? <> vs {vs[0]}{vs[1] ? <> and {vs[1]}</> : null}</> : null}.</>
   return { answer: <>{first} {second}</>, fix: null }

@@ -10,7 +10,7 @@ import { latestScored, quarterWords, unreviewed } from './Tracking'
 import { useAi } from './Sources'
 import { ImpliedCard, LenderKeyFinancials, isLender, lenderOf } from './Lender'
 import { InsurerKeyFinancials, LifeImpliedCard, insurerOf } from './Insurer'
-import { More, Next, PageHead, Stepper } from './Shell'
+import { More, Next, NotAdvice, PageHead, Stepper } from './Shell'
 import { PriceAxis } from './ui/PriceAxis'
 import { Notice } from './ui/Notice'
 import { PageIndex } from './ui/PageIndex'
@@ -19,7 +19,8 @@ import { readRoute, useHref } from './route'
 import { T } from './Term'
 import { Chip } from './ui/Chip'
 import { RULES, changeAnswer, companyHealth, insurerHealth, lenderHealth, priceAnswer, riskAnswer, type Answer, type Mark } from './fourq'
-import { NAMES, SEV_WORD, capOf, fmt, fy, money, properName, rs, sevCounts, when, type Cagr, type ModelDoc, type Parsed, type Projection, type Severity } from './lib'
+import { word } from './view'
+import { SEV_WORD, capOf, fmt, fy, money, properName, rs, sevCounts, when, type Cagr, type ModelDoc, type Parsed, type Projection, type Severity } from './lib'
 
 const pc = (v: number) => fmt(v, 'pct')
 
@@ -92,7 +93,7 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
       ]} />}
       {warnings.length > 0 && <Notice kind="warn" title="Check the valuation inputs" action={<a href={href('valuation', 'how')}>DCF assumptions</a>}>
         {warnings.map((w, i) => <p key={i}>{w}</p>)}</Notice>}
-      {doc.active !== 'base' && <p className="small-note">This page shows the base case. {NAMES[doc.active]}-case fair value:
+      {doc.active !== 'base' && <p className="small-note">This page shows the {word('base').toLowerCase()} case. {word(doc.active)}-case fair value:
         {v && (v.scenarios[doc.active].per_share ?? 0) > 0 ? <> <span className="num ours">Rs {rs(v.scenarios[doc.active].per_share!)}</span>/share</> : ' n/a'}.{' '}
         <a href={href('valuation')}>All scenarios on DCF valuation</a></p>}
       {fresh && <div className="banner new" role="status"><p><b>New results: {fy(s!.year.year)}.</b> {vs(rev?.err)}</p>
@@ -100,11 +101,11 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
 
       {/* the verdict is the answer line above; the card shows the four values and where CMP sits */}
       <article className="summary-valuation" aria-labelledby="q1">
-        <h2 id="q1" className="summary-valuation-h">CMP and fair value <span className="cnt">Rs per share</span></h2>
+        <h2 id="q1" className="summary-valuation-h">{word('cmp')} and {word('fair_value').toLowerCase()} <span className="cnt">Rs per share</span></h2>
         <dl className="summary-values" aria-label="CMP and scenario fair values, rupees per share">
           <div className="market-value"><dt><T k="cmp" /></dt><dd className="num mkt">{price == null ? <a href={href('valuation', 'v-price')}>Enter CMP</a> : `Rs ${rs(price)}`}</dd></div>
           {(['bear', 'base', 'bull'] as const).map(scenario => <div key={scenario} className={scenario === 'base' ? 'base-value' : undefined}>
-            <dt>{NAMES[scenario]} fair value</dt><dd className={`num${scenario === 'base' ? ' ours' : ''}`}>
+            <dt>{word(scenario)} {word('fair_value').toLowerCase()}</dt><dd className={`num${scenario === 'base' ? ' ours' : ''}`}>
               {(values[scenario] ?? 0) > 0 ? `Rs ${rs(values[scenario]!)}` : 'n/a'}</dd>
           </div>)}
         </dl>
@@ -181,6 +182,7 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
         {company.source?.symbol ? ` · CMP ${ago(company.source.price_at)}` : ''} · <a href={href('documents', 'sources')}>Details</a>
         {restatedOpen.length > 0 && <> · {restatedOpen.join(', ')} restated later, not like-for-like:{' '}
           <a href={href('documents', 'restated')}>choose filed or restated</a></>}</p>
+      <NotAdvice />
 
       {/* the rail lists every page already: here, with what each one does, one click away */}
       {route.slug && <More id="all-pages" title={`All pages for ${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: what each one does`}>
@@ -353,7 +355,7 @@ function TryIt({ doc, setDoc, projection, lender }: { doc: ModelDoc; setDoc: Pro
     : lender ? [['adv_growth', 'Loan growth'], ['credit_cost', 'Credit cost']] : [['growth', 'Revenue growth'], ['ebitda_margin', 'EBITDA margin']]
   return (
     <section className="try" aria-labelledby="try-h">
-      <h2 id="try-h">Quick sensitivity <span className="cnt">{NAMES[doc.active]} case</span></h2>
+      <h2 id="try-h">Quick sensitivity <span className="cnt">{word(doc.active)} case</span></h2>
       <div className="try-row">
         {keys.map(([k, label]) => <div key={k} className="field">
           <label className="field-l" htmlFor={`try-${k}`}>{label}</label>
@@ -362,9 +364,9 @@ function TryIt({ doc, setDoc, projection, lender }: { doc: ModelDoc; setDoc: Pro
             : <Stepper id={`try-${k}`} label={label} kind="pct" value={a[k]?.start ?? 0} onChange={set(k)} you={!!src[k] && src[k] !== 'history'}
                 min={BOUNDS[k]?.[0]} max={BOUNDS[k]?.[1]} />}
         </div>)}
-        <div className="try-fv"><span className="field-l">{NAMES[doc.active]} fair value</span>{fv}</div>
+        <div className="try-fv"><span className="field-l">{word(doc.active)} fair value</span>{fv}</div>
       </div>
-      <p className="small muted">Edits update the {NAMES[doc.active].toLowerCase()} forecast and autosave. <a href={href('forecast')}>All forecast drivers</a>.</p>
+      <p className="small muted">Edits update the {word(doc.active).toLowerCase()} forecast and autosave. <a href={href('forecast')}>All forecast drivers</a>.</p>
     </section>
   )
 }

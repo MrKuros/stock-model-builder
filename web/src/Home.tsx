@@ -1,13 +1,14 @@
 import { TodayPanel } from './Today'
 import { CalendarPanel } from './Calendar'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Confirm, DL, Menu, Scale, ScaleHead, ScaleKey, Verdict, latestOf, slugOf } from './Shell'
+import { Confirm, DL, Menu, NotAdvice, Scale, ScaleHead, ScaleKey, Verdict, latestOf, slugOf } from './Shell'
 import { pathOf, placed } from './route'
 import { api, clock, fmt, postJson, properName, rs, gap, signed, verdict, when, px, type AutoState, type ModelSummary, type VerdictKind, type WatchList } from './lib'
 import { ago, streamFetch } from './Fetch'
 import { fy, qfy } from './lib'
 import { Q_WORD, quarterWords } from './Tracking'
 import { T } from './Term'
+import { word } from './view'
 import { Prices, Spark, WatchSection } from './Watch'
 import { AddAlert, AlertsSection, targetOf } from './Alerts'
 import { NO_SECTOR, coverageCsv, filterRows, groupRows, readView, sectors, viewSearch, type Group, type View } from './library'
@@ -42,8 +43,8 @@ function pref<T extends string>(key: 'sort' | 'filter', ok: readonly T[], dflt: 
   try { const v = JSON.parse(localStorage.getItem(PREFS) ?? '{}')[key]; return ok.includes(v) ? v : dflt } catch { return dflt }
 }
 const CHIPS: [Chip, (n: number) => string][] = [
-  ['cheap', n => `${n} below bear FV`], ['range', n => `${n} within FV range`],
-  ['dear', n => `${n} above bull FV`], ['fix', n => `${n} valuation${n === 1 ? '' : 's'} unavailable`],
+  ['cheap', n => `${n} ${word('below_bear')}`], ['range', n => `${n} ${word('within_range')}`],
+  ['dear', n => `${n} ${word('above_bull')}`], ['fix', n => `${n} valuation${n === 1 ? '' : 's'} unavailable`],
   ['results', n => `${n} new result${n === 1 ? '' : 's'}`], ['flags', n => `${n} with red flags`], ['draft', n => `${n} not reviewed`],
 ]
 const kindOf = (m: ModelSummary) => verdict(m.price, m.values).kind
@@ -216,6 +217,7 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
       <footer className="foot">
         <p>Valuation basis: FCFF DCF for non-financials; residual income for banks and NBFCs. Prices reflect their stated check time.
           Models save locally. Review assumptions and source evidence before relying on the analysis.</p>
+        <NotAdvice />
       </footer>
       <TagSheet open={!!tagging} onClose={() => setTagging(null)} slugs={tagging?.slugs ?? []} title={tagging?.title ?? ''} />
       <Confirm open={!!gone} onClose={() => setGone(null)} onYes={() => gone && remove(gone)} yes="Delete"
@@ -256,7 +258,7 @@ function Row({ m, hist, versions, onDelete, tags, onTag, picked, onPick, onTaggi
         : <div className="c-scale"><Scale price={m.price} bear={v.bear} base={v.base} bull={v.bull} /><Spark pts={hist} /></div>}
       <div className="c-vd">
         <span className="c-vd-top"><Verdict price={m.price} values={v} words={false} />{g && <b className="c-gap">{g}</b>}</span>
-        {v?.base != null && <span className="c-num">FV <b className="num ours">Rs {rs(v.base)}</b> · {m.price != null ? <>CMP <b className="num mkt">Rs {rs(m.price)}</b></>
+        {v?.base != null && <span className="c-num">{word('fv')} <b className="num ours">Rs {rs(v.base)}</b> · {m.price != null ? <>{word('cmp')} <b className="num mkt">Rs {rs(m.price)}</b></>
           : <a href={pathOf(slug, 'valuation', '', null, 'v-price')}>Enter CMP</a>}</span>}
         <PriceNote m={m} />
       </div>
@@ -286,7 +288,7 @@ function subtotal(g: Group): string {
 
 /** "Price implies 13.5% revenue growth; your base case 5.8%." */
 function assumes(m: ModelSummary): ReactNode {
-  const ours = m.growth != null ? <>; your base case <span className="num">{fmt(m.growth, 'pct')}</span></> : null
+  const ours = m.growth != null ? <>; your {word('base').toLowerCase()} case <span className="num">{fmt(m.growth, 'pct')}</span></> : null
   if (m.price == null) return 'No CMP yet.'
   if (m.implied_kind === 'roe') return m.implied == null ? <>No implied RoE.</>
     : <>Price implies RoE of <b className="num">{fmt(m.implied, 'pct')}</b>{ours}.</>

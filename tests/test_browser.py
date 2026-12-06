@@ -525,6 +525,10 @@ def main():
                 browser.session = session["sessionId"]
                 browser.command("POST", "/timeouts", {"pageLoad": 20000, "script": 10000})
                 browser.navigate(url + "/add#upload")
+                # the first-visit question (Simple or Pro view): "I work in finance" keeps every page and term
+                browser.click('.view-pick .vp-act button:last-child')
+                assert browser.script("return localStorage.getItem('financial-model:view')") == 'pro'
+                assert not browser.script("return document.querySelector('.view-pick')")
                 browser.keys('input[type="file"]', str(source))
                 wait_for("uploaded company's summary", lambda: browser.script(
                     "return location.pathname.endsWith('/summary') && document.body.innerText.includes('Test Industries')"))

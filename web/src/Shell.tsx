@@ -2,9 +2,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { FLOATING, PAGES, RAIL, STATEMENTS, navigate, pathOf, type Page } from './route'
 import { FINDER_EXTRAS, PAGE_META } from './pages'
 import { PageIndex } from './ui/PageIndex'
-import { gap, verdict, type ModelSummary, type Scenario } from './lib'
+import { gap, verdict, type ModelSummary, type Scenario, type VerdictKind } from './lib'
 import { PriceAxis } from './ui/PriceAxis'
 import { AlertBell } from './Alerts'
+import { EXPERT, isSimple, setView, useView, viewChosen, word, type View } from './view'
 
 const HOSTED = import.meta.env.VITE_DEMO === '1'
 const THEME = 'financial-model:theme'
@@ -107,19 +108,26 @@ export const ScaleHead = () => (
   <span className="scale-head" aria-hidden="true">
     <span className="sh-words"><span>◀ Downside</span><span>Upside ▶</span></span>
     <span className="sh-ticks"><span style={{ left: '0%' }}>¼×</span><span style={{ left: '25%' }}>½×</span>
-      <span className="p" style={{ left: '50%' }}>CMP</span><span style={{ left: '75%' }}>2×</span><span style={{ left: '100%' }}>4×</span></span>
+      <span className="p" style={{ left: '50%' }}>{word('cmp')}</span><span style={{ left: '75%' }}>2×</span><span style={{ left: '100%' }}>4×</span></span>
   </span>
 )
 /** What the marks on a scale mean, in one line above the list (the head itself hides on narrow screens). */
 export const ScaleKey = () => (
-  <p className="sh-key"><span><i className="k-bd" /> bear–bull FV range</span><span><i className="k-bs" /> base FV</span>
-    <span><i className="k-px" /> CMP</span><span>Log scale, FV ÷ CMP: right of centre = upside</span></p>
+  <p className="sh-key"><span><i className="k-bd" /> {word('fv_range')}</span><span><i className="k-bs" /> {word('base_fv')}</span>
+    <span><i className="k-px" /> {word('cmp')}</span><span>{word('scale_note')}</span></p>
 )
 
+/** The verdict word, pro or plain ("Below bear FV" / "Priced below every estimate"); the kind is the same in both. */
+export function verdictWord(v: { kind: VerdictKind; word: string }) {
+  const w = v.kind === 'cheap' ? word('below_bear') : v.kind === 'dear' ? word('above_bull') : v.kind === 'range' ? word('within_range')
+    : isSimple() ? v.word.replace('CMP', 'Price') : v.word
+  return w[0].toUpperCase() + w.slice(1)
+}
 /** "Above bull FV · 22% downside to base FV": the verdict word and the gap to base FV, the same everywhere. */
 export function Verdict({ price, values, words = true, to = 'base' }: { price: number | null | undefined; values: Partial<Record<Scenario, number | null>> | null | undefined; words?: boolean; to?: string }) {
   const v = verdict(price, values), g = words ? gap(price, values?.base) : null
-  return <span className={`vd ${v.kind}`}>{v.word}{g && v.kind !== 'fix' ? ` · ${g} to ${to} FV` : ''}</span>
+  const end = isSimple() && (to === 'bear' || to === 'base' || to === 'bull') ? ` to the ${word(to).toLowerCase()} estimate` : ` to ${to} FV`
+  return <span className={`vd ${v.kind}`}>{verdictWord(v)}{g && v.kind !== 'fix' ? ` · ${g}${end}` : ''}</span>
 }
 // Shared pieces now live in ui/; these names stay importable from here.
 export { Sev, Src } from './ui/Chip'
@@ -221,12 +229,14 @@ export interface Here {
  * listed, dimmed with "n/a · lender": their URL explains why. */
 function RailList({ here }: { here: Here }) {
   const href = (p: Page, sub = '') => pathOf(here.slug, p, sub, here.version)
+  const [all, setAll] = useState(false)
+  const hide = useView() === 'simple' && !all ? EXPERT.filter(p => p !== here.page) : [] // Simple view: the specialist pages wait behind "Show all pages"
   return (
     <nav className="rail-nav" aria-label={`Pages for ${here.short}`}>
-      {RAIL.map(([group, pages]) => (
+      {RAIL.map(([group, pages]) => pages.every(([p]) => hide.includes(p)) ? null : (
         <div key={group} className="rail-g">
           <p className="rail-gh">{group}</p>
-          <ul>{pages.filter(([p]) => !FLOATING.includes(p)).map(([p, label]) => {
+          <ul>{pages.filter(([p]) => !FLOATING.includes(p) && !hide.includes(p)).map(([p, label]) => {
             const na = here.lender && PAGE_META[p].lender === 'na'
             const n: RailNote | undefined = na ? { text: 'n/a · lender' } : here.notes[p]
             return <li key={p} className={na ? 'na' : undefined}>
@@ -241,6 +251,8 @@ function RailList({ here }: { here: Here }) {
           })}</ul>
         </div>
       ))}
+      {isSimple() && <button type="button" className="link small rail-all" aria-expanded={all} onClick={() => setAll(a => !a)}>
+        {all ? 'Show fewer pages' : `Show all pages (${hide.length} more)`}</button>}
     </nav>
   )
 }
@@ -255,9 +267,68 @@ export function Rail({ here, foot }: { here: Here; foot: ReactNode }) {
     </div>
   )
 }
-const KeysFoot = () => (
-  <div className="row"><ThemeButton /><button type="button" className="tbtn" onClick={openKeys} aria-label="Keyboard keys">Keys <kbd>?</kbd></button></div>
-)
+const KeysFoot = () => (<>
+  <div className="row"><ThemeButton /><ViewButton /><button type="button" className="tbtn" onClick={openKeys} aria-label="Keyboard keys">Keys <kbd>?</kbd></button></div>
+  <NotAdvice />
+</>)
+
+// ---------- Simple / Pro view, and the not-advice line ----------
+
+/** Simple view (plain words, fewer pages) on or off: the rail foot and the About sheet. */
+export function ViewButton() {
+  const v = useView()
+  return <button type="button" className="tbtn" aria-pressed={v === 'simple'} onClick={() => setView(v === 'simple' ? 'pro' : 'simple')}
+    title="Simple view: plain words and fewer pages. Off: every page and term">Simple view</button>
+}
+const viewItem = (): MenuItem => ({ label: isSimple() ? 'Switch to Pro view: every page and term' : 'Switch to Simple view: plain words', onClick: () => setView(isSimple() ? 'pro' : 'simple') })
+export const openAbout = () => window.dispatchEvent(new Event('app:about'))
+/** One quiet line: the rail foot, Coverage's footer and Summary. */
+export const NotAdvice = () => <p className="not-advice small muted">For education and research. Not investment advice.{' '}
+  <button type="button" className="link" onClick={openAbout} aria-haspopup="dialog">About this site</button></p>
+
+/** What the site is and isn't (mounted once; NotAdvice and the ⋯ menu open it). */
+export function AboutSheet() {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const on = () => setOpen(true)
+    window.addEventListener('app:about', on)
+    return () => window.removeEventListener('app:about', on)
+  }, [])
+  return (
+    <Sheet open={open} title="About this site" onClose={() => setOpen(false)}>
+      <div className="about">
+        <p><b>For education and research. Not investment advice.</b></p>
+        <p>Each fair value is an estimate from a model: its assumptions (growth, margins, cost of capital) applied to public
+          filings, such as annual reports and results filed with NSE and BSE. Other assumptions give other values; every
+          assumption is shown and can be changed.</p>
+        <p>Nothing here is a recommendation to buy, sell or hold a share. This site is not a SEBI-registered investment
+          adviser or research analyst, and its pages are not research reports under SEBI’s rules.</p>
+        <p>Prices and filings can be late or wrong. Check the source linked beside a number before relying on it. For advice
+          that fits your own situation, speak to a SEBI-registered adviser.</p>
+        <p className="small muted">Simple view uses plain words and leaves specialist pages (LBO, merger model and others)
+          to Go to. <ViewButton /></p>
+      </div>
+    </Sheet>
+  )
+}
+
+/** Asked once, on the first visit: who is reading. Not a wall: a small card; closing it keeps the full (Pro) view. */
+export function ViewChooser() {
+  const [open, setOpen] = useState(() => viewChosen() == null)
+  if (!open) return null
+  const pick = (v: View) => { setView(v); setOpen(false) }
+  return (
+    <section className="view-pick" aria-labelledby="vp-h">
+      <h2 id="vp-h">How should this site talk to you?</h2>
+      <div className="vp-act">
+        <button type="button" className="btn" onClick={() => pick('simple')}><b>New to investing</b><span>Plain words, fewer pages</span></button>
+        <button type="button" className="btn" onClick={() => pick('pro')}><b>I work in finance</b><span>Every page and term</span></button>
+      </div>
+      <p className="small muted">Change it any time: Simple view, in the menu.</p>
+      <button type="button" className="tbtn vp-x" onClick={() => pick('pro')} aria-label="Close: keep every page and term">×</button>
+    </section>
+  )
+}
 
 type Top = 'home' | 'add' | 'portfolio' | 'screens' | 'funds' | 'indices' | 'ipos' | 'market' | 'economy' | 'compare' | 'search' | 'insiders'
 /** Coverage, Watchlist (local only: the shared site can't watch a ticker), Portfolio, Screens, Compare companies, Search filings, Mutual funds, Indices, IPOs, Market today, Insiders & deals, Economy, Add company. */
@@ -305,7 +376,7 @@ export function PhoneTop({ short, menu }: { short?: string; menu: MenuItem[] }) 
         : <><Brand short /><b className="mtop-name">Stock Model Builder</b></>}
       <AlertBell className="bell m-bell" />
       <button type="button" className="kebab" onClick={() => openFinder('goto')} aria-label="Go to a page, tool or company">{SEARCH_ICON}</button>
-      <Menu label={short != null ? 'More: theme and keys' : 'More: library pages, theme and keys'} items={[...menu, ...(short != null ? [] : library(null, null).filter(it => !IN_BAR.includes(it.k)).map(it => ({ label: it.label, href: it.href }))), { label: 'Switch light or dark theme', onClick: toggleTheme }, { label: 'Keyboard keys', onClick: openKeys }]} />
+      <Menu label={short != null ? 'More: theme and keys' : 'More: library pages, theme and keys'} items={[...menu, ...(short != null ? [] : library(null, null).filter(it => !IN_BAR.includes(it.k)).map(it => ({ label: it.label, href: it.href }))), { label: 'Switch light or dark theme', onClick: toggleTheme }, viewItem(), { label: 'Keyboard keys', onClick: openKeys }, { label: 'About this site', onClick: openAbout }]} />
     </div>
   )
 }
