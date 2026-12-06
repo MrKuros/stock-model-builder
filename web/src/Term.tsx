@@ -106,6 +106,8 @@ export const GLOSSARY = {
   top5: ['Top-5 weight', 'Combined weight of the five largest holdings'],
   hhi: ['HHI', 'Herfindahl–Hirschman index: Σ weight² × 10,000; 10,000 = one holding, 1,000 = ten equal holdings'],
   eff_n: ['Effective N', 'Effective number of holdings: 10,000 ÷ HHI (equal-weight equivalent)'],
+  stcg: ['STCG', 'Short-term capital gain: profit on listed shares held 12 months or less. Taxed at a higher rate than long-term gains'],
+  ltcg: ['LTCG', 'Long-term capital gain: profit on listed shares held more than 12 months. The first Rs 1.25 lakh a year is free of tax'],
   sector: ['Sector', 'NSE’s sector classification for the company'],
   // valuation methods and deals
   ltm: ['LTM', 'Last twelve months: the latest reported full year (or the last four quarters)'],

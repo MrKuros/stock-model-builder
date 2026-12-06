@@ -504,12 +504,19 @@ export interface LedgerRow {
   dividends: number; dividends_12m: number; yield_on_cost: number | null; put_in: number; taken_out: number
   absolute: number | null; xirr: number | null; why: string | null; bench_value: number | null; bench_xirr: number | null
 }
+/** A financial year's capital gains and the estimate (backend/ledger.py year): estimate before cess, total with it. */
+export interface TaxYear {
+  fy: string; short: number; long: number; unknown: number; sales: number; exempt: number; exempt_used: number
+  taxable_short: number; taxable_long: number; estimate: number; cess: number; total: number; loss_left: number
+}
 export interface Ledger {
   holdings: Holding[]; rows: LedgerRow[]; total: Omit<LedgerRow, 'symbol' | 'qty'>
   realised: { symbol: string; bought: string | null; sold: string; qty: number; cost: number | null; proceeds: number; gain: number | null; fy: string; term: 'short' | 'long' | null }[]
   dividends: { symbol: string; date: string; amount: number; fy: string }[]
-  tax: { fy: string; short: number; long: number; unknown: number; sales: number; exempt: number; stcg_rate: number; ltcg_rate: number; estimate: number }[]
-  rules: { as_of: string; stcg_rate: number; ltcg_rate: number; ltcg_exempt: number; before: { stcg_rate: number; ltcg_rate: number; ltcg_exempt: number } }
+  tax: TaxYear[]
+  // this financial year (ledger.tax_now): sales so far, and with every share held sold today; extra = the tax that adds
+  tax_now?: { fy: string; realised: TaxYear; if_sold: TaxYear; extra: number; unpriced: string[]; old: string[] }
+  rules: { as_of: string; stcg_rate: number; ltcg_rate: number; ltcg_exempt: number; cess: number; grandfather: string; before: { stcg_rate: number; ltcg_rate: number; ltcg_exempt: number } }
   problems: string[]; undated: string[]
   actions: { symbol: string; type: 'bonus' | 'split'; date: string; ratio: [number, number]; text: string }[]
 }

@@ -5,6 +5,7 @@ import { niceTicks } from './Chart'
 import { api, fmt, money, postJson, px, signed, type Holding, type Ledger, type PortfolioHistory, type PortfolioView, type Txn, type TxnType } from './lib'
 import { Notice } from './ui/Notice'
 import { TableWrap } from './ui/Table'
+import { T } from './Term'
 
 /** Save the opening holdings and the whole transaction list; true when saved. */
 export type SaveAll = (opening: Holding[], txns: Txn[], done: ReactNode) => Promise<boolean>
@@ -73,7 +74,6 @@ export function ReturnsSection({ p }: { p: PortfolioView }) {
         </table>
       </TableWrap>
 
-      <TaxView l={l} />
       {l.realised.length > 0 && <details className="fold">
         <summary>Shares sold, lot by lot ({l.realised.length})</summary>
         <TableWrap label="Shares sold, lot by lot">
@@ -100,24 +100,56 @@ export function ReturnsSection({ p }: { p: PortfolioView }) {
   )
 }
 
-/** Realised gains per financial year, short and long term, with the rates as of the rules' date. */
-function TaxView({ l }: { l: Ledger }) {
-  const r = l.rules
-  if (!l.tax.length) return null
-  return <>
-    <TableWrap title="Tax view: realised gains by financial year" units="Rs; April to March">
-      <table className="pf-table"><thead><tr><th scope="col">Year</th><th scope="col">Short-term gain</th><th scope="col">Long-term gain</th>
-        <th scope="col">No buy date</th><th scope="col">Long-term exempt</th><th scope="col">Rough tax</th></tr></thead>
-        <tbody>{l.tax.map(y => <tr key={y.fy}><th scope="row">{y.fy}</th><td>{rsx(y.short)}</td><td>{rsx(y.long)}</td>
-          <td>{y.unknown ? rsx(y.unknown) : '–'}</td><td>{money(y.exempt)}</td><td>{money(y.estimate)}</td></tr>)}</tbody></table>
-    </TableWrap>
-    <p className="small-note">Rules as of {day(r.as_of)} (Union Budget 2024) — check the latest rules: listed shares held over 12 months are long-term,
-      taxed at {fmt(r.ltcg_rate, 'pct')} on gains above Rs {money(r.ltcg_exempt)} a year; short-term gains at {fmt(r.stcg_rate, 'pct')}.
-      Sales before that date: {fmt(r.before.stcg_rate, 'pct')} short-term and {fmt(r.before.ltcg_rate, 'pct')} long-term above Rs {money(r.before.ltcg_exempt)}{' '}
-      (this rough tax uses the rates for the year’s end). A short-term loss is set against gains first. Not shown: shares bought before
-      1 Feb 2018 (their cost can be the 31 Jan 2018 price), surcharge and cess, and losses carried from other years.
-      Information only, not tax advice.</p>
-  </>
+/** Capital gains tax estimate (backend/ledger.py tax_now and tax): this financial year's sales so far, the extra if
+ * every share held were sold today, and each year's gains. An estimate, never advice. */
+export function TaxSection({ l }: { l: Ledger }) {
+  const r = l.rules, n = l.tax_now
+  if (!n) return null
+  const now = n.realised, all = n.if_sold
+  const rs0 = (v: number) => `Rs ${money(v)}`
+  const notes = [
+    n.unpriced.length > 0 && `No price today for ${n.unpriced.join(', ')}: left out of “if sold today”.`,
+    n.old.length > 0 && `${n.old.join(', ')}: bought before 1 Feb 2018. The law lets the cost be the 31 Jan 2018 price (if higher, up to the sale price); that price isn’t available here, so the actual cost is used and the tax may be lower.`,
+    all.unknown !== 0 && `Shares with no buy date (opening holdings, or a sale of more shares than were bought) are left out: add them as dated buys.`,
+    now.loss_left > 0 && `A loss of ${rs0(now.loss_left)} this year isn’t used up; it can be carried to later years (not counted here).`,
+  ].filter((x): x is string => !!x)
+  return (
+    <section className="blk" id="tax" aria-labelledby="tax-h">
+      <h2 id="tax-h">Capital gains tax estimate</h2>
+      <p className="small">{n.fy} (April to March), from your transactions. An estimate, not tax advice.</p>
+      <dl className="pf-kpis">
+        <Card k="Tax on this year’s sales" v={rs0(now.total)} tone="ours"
+          sub={<><T k="stcg" /> {rsx(now.short)} · <T k="ltcg" /> {rsx(now.long)}</>} />
+        <Card k="Change in tax if every holding were sold today" v={rsx(n.extra)}
+          sub={<>Unsold gains: short-term {rsx(all.short - now.short)} · long-term {rsx(all.long - now.long)}</>} />
+        <Card k="Long-term gains free of tax" v={`${rs0(now.exempt_used)} of ${rs0(now.exempt)}`} sub="Used by this year’s sales" />
+      </dl>
+      {notes.length > 0 && <ul className="small pf-notes">{notes.map(x => <li key={x}>{x}</li>)}</ul>}
+      {l.tax.length > 0 && <details className="fold">
+        <summary>Every year’s realised gains ({l.tax.length})</summary>
+        <TableWrap label="Realised gains by financial year" units="Rs; April to March">
+          <table className="pf-table"><thead><tr><th scope="col">Year</th><th scope="col">Short-term gain</th><th scope="col">Long-term gain</th>
+            <th scope="col">No buy date</th><th scope="col">Free of tax</th><th scope="col">Tax</th><th scope="col">With 4% cess</th></tr></thead>
+            <tbody>{l.tax.map(y => <tr key={y.fy}><th scope="row">{y.fy}</th><td>{rsx(y.short)}</td><td>{rsx(y.long)}</td>
+              <td>{y.unknown ? rsx(y.unknown) : '–'}</td><td>{money(y.exempt_used)}</td><td>{money(y.estimate)}</td><td>{money(y.total)}</td></tr>)}</tbody></table>
+        </TableWrap>
+      </details>}
+      <details className="fold">
+        <summary>How this is worked out</summary>
+        <p className="small">Listed shares and equity mutual fund units, with securities transaction tax paid. Held 12 months or less: short-term;
+          longer: long-term. Sales use the oldest shares first (FIFO). Each sale uses the rates for its own date. From {day(r.as_of)}: short-term{' '}
+          {fmt(r.stcg_rate, 'pct')}; long-term {fmt(r.ltcg_rate, 'pct')} on the year’s long-term gains above {rs0(r.ltcg_exempt)} (the whole of FY2024-25 included).
+          Before: {fmt(r.before.stcg_rate, 'pct')} and {fmt(r.before.ltcg_rate, 'pct')} above {rs0(r.before.ltcg_exempt)}.
+          Income-tax Act 1961 sections 111A and 112A as changed by the Finance (No. 2) Act 2024; the Income-tax Act 2025 keeps them (sections 196 and 198).</p>
+        <p className="small">A short-term loss comes off short-term gains first, then long-term ones; a long-term loss only off long-term gains.
+          The tax-free amount comes off the gains taxed at the higher rate first. “With 4% cess” adds the health and education cess.
+          “If sold today” sells every share at the price shown, without charges.</p>
+        <p className="small">Left out: surcharge on high incomes; losses from other years or other assets; other income that changes your slab;
+          the exact split of charges (the ledger’s charges count as cost, securities transaction tax included, though the law doesn’t allow that);
+          and the 31 Jan 2018 price for older shares. Check with a tax adviser before you file.</p>
+      </details>
+    </section>
+  )
 }
 
 /** Value over time: the holdings at each week's close, the same money in the Nifty 50, and the net money put in. */

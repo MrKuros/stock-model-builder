@@ -111,3 +111,7 @@ td.pf-look a.warn { color: var(--flag); }
 #ret-h ~ .dt-cap { margin-top: 18px; }
 .pf-how { margin-top: 10px; }
 .pf-how > summary { cursor: pointer; color: var(--ours); }
+/* holding health and concentration checks: one line each, wrapping on a phone */
+.pf-health a.warn { color: var(--flag); }
+.pf-checks { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.pf-notes { margin: 10px 0 0; padding-left: 18px; }

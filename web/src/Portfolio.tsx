@@ -1,5 +1,6 @@
 import { FundReturnsSection, PortfolioRiskSection } from './PortfolioRisk'
-import { ReturnsSection, TransactionsSection } from './PortfolioLedger'
+import { ReturnsSection, TaxSection, TransactionsSection } from './PortfolioLedger'
+import { RULES_OF_THUMB, concentrationChecks } from './portfolio-checks'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { DL, Menu, PageHead, Verdict, slugOf } from './Shell'
 import { pathOf, placed } from './route'
@@ -95,6 +96,7 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
         Add each holding as symbol, quantity and average cost, add dated transactions, or paste your holdings or a broker’s tradebook as CSV. Each one is valued at CMP against its company’s
         base-case fair value, with look-through multiples and concentration.</EmptyState>}
       {p.holdings.length > 0 && <>
+        <Health rows={p.holdings} />
         <dl className="pf-kpis">
           <Kpi k={<T k="mv" />} v={t.value == null ? '–' : `Rs ${money(t.value)}`} sub={`Invested Rs ${money(t.invested)}`} />
           <Kpi k={<T k="upnl" />} v={sgn(t.pnl, 'rs')} sub={sgn(t.pnl != null && t.invested ? t.pnl / t.invested : null, 'pct')} />
@@ -149,27 +151,31 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
           </section>
           <section className="blk" aria-labelledby="conc-h">
             <h2 id="conc-h">Concentration</h2>
+            <ul className="pf-checks">{concentrationChecks(p.holdings, p.sectors).map(x => <li key={x.key}>
+              <span className={`tag${x.over ? ' amber' : ''}`}>{x.over == null ? 'Not checked' : x.over ? 'Above' : 'Within'}</span> {x.text}</li>)}</ul>
             <dl className="pf-conc">
               <div><dt><T k="top5" /></dt><dd className="num">{pc(c.top5)}</dd></div>
               <div><dt><T k="hhi" /></dt><dd className="num">{c.hhi == null ? '–' : money(c.hhi)}</dd></div>
               <div><dt><T k="eff_n" /></dt><dd className="num">{c.effective == null ? '–' : c.effective.toFixed(1)} <span className="small muted">of {c.n}</span></dd></div>
             </dl>
             <p className="small-note">Largest: {[...p.holdings].filter(r => r.weight != null).sort((a, b) => b.weight! - a.weight!).slice(0, 3).map(r => `${r.symbol} ${pc(r.weight)}`).join(', ') || '–'}.</p>
+            <details className="fold"><summary>About these checks</summary>
+              <p className="small">Rules of thumb, not limits set by any law or regulator, and not advice: one stock above {pc(RULES_OF_THUMB.stock)} of value,
+              one sector above {pc(RULES_OF_THUMB.sector)}, the three largest above {pc(RULES_OF_THUMB.top3)}, or fewer than {RULES_OF_THUMB.holdings} holdings.
+              Value means holdings with a price. Sectors are NSE’s, where this app has read them; the shared site doesn’t read them, so there they show as unknown.</p></details>
           </section>
         </div>
 
-        {(fresh.length > 0 || p.flags > 0) && <section className="blk" aria-labelledby="look-h">
-          <h2 id="look-h">Worth a look</h2>
+        {fresh.length > 0 && <section className="blk" aria-labelledby="look-h">
+          <h2 id="look-h">New results</h2>
           <ul className="kpi-list">
             {fresh.map(r => <li key={`n-${r.symbol}`}><span><b>{name(r)}</b>: new results ({r.new_results!.map(x => /^\d{4}-/.test(x) ? qfy(x) : x).join(', ')})</span>
               <a href={pathOf(slugOf(r.id!), 'tracking')}>Results tracking</a></li>)}
-            {p.holdings.filter(r => r.flags).sort((a, b) => b.flags! - a.flags!).map(r => <li key={`f-${r.symbol}`}>
-              <span><b>{name(r)}</b>: {r.flags} red flag{r.flags! > 1 ? 's' : ''}{r.weight != null ? ` · weight ${pc(r.weight)}` : ''}</span>
-              <a href={pathOf(slugOf(r.id!), 'risks')}>Risks & forensics</a></li>)}
           </ul>
         </section>}
       </>}
       {(p.ledger || p.transactions?.length) ? <ReturnsSection p={p} /> : null}
+      {p.ledger && <TaxSection l={p.ledger} />}
       <TransactionsSection p={p} onSave={saveAll} symbols={[...new Set([...p.holdings.map(r => r.symbol), ...(models ?? []).map(m => m.symbol).filter((s): s is string => !!s)])]} />
       </div>
       <aside className="pf-panel" aria-labelledby="add-h">
@@ -202,6 +208,47 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
 
 function Kpi({ k, v, sub, tone: t = '' }: { k: ReactNode; v: string; sub?: string; tone?: string }) {
   return <div className="pf-kpi"><dt>{k}</dt><dd className={`num ${t}`}>{v}</dd>{sub && <dd className="small muted">{sub}</dd>}</div>
+}
+
+interface Coming { symbol: string | null; date: string; days: number; kind: 'ex' | 'meeting'; what: string }
+const dayOf = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+
+/** Holding health: one line a holding, largest first: price against the fair value estimate (or links to look the
+ * company up), red flags, and the next ex-date when the Coming up calendar (POST /api/calendar) knows one. Facts only. */
+function Health({ rows }: { rows: HoldingRow[] }) {
+  const [coming, setComing] = useState<Coming[] | null>(null)
+  const key = rows.map(r => r.symbol).sort().join('|')
+  useEffect(() => {
+    const ctl = new AbortController()
+    const companies = rows.map(r => ({ symbol: r.symbol, name: r.name ?? '' }))
+    api<{ items: Coming[] }>('/api/calendar', postJson({ companies }, ctl.signal)).then(x => setComing(x.items))
+      .catch(e => { if ((e as Error).name !== 'AbortError') setComing([]) }) // the dates are extra: the rest stands without them
+    return () => ctl.abort()
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sorted = [...rows].sort((a, b) => (b.weight ?? -1) - (a.weight ?? -1))
+  const side = (r: HoldingRow) => r.fv == null || r.price == null ? null : Math.abs(r.price / r.fv - 1) < 0.005 ? 'at' : r.price < r.fv ? 'below' : 'above'
+  const n = (k: string) => rows.filter(r => r.id && side(r) === k).length
+  const unmodelled = rows.filter(r => !r.id).length, flags = rows.reduce((s, r) => s + (r.flags ?? 0), 0)
+  const summary = [n('below') && `${n('below')} below`, n('above') && `${n('above')} above`, n('at') && `${n('at')} at`].filter(Boolean).join(', ')
+  return (
+    <section className="blk pf-health" aria-labelledby="health-h">
+      <h2 id="health-h">Holding health</h2>
+      <p className="small">{summary ? `${summary} their fair value estimate` : 'No fair value estimate yet'}{unmodelled ? `; ${unmodelled} not in your library` : ''}; {flags} red flag{flags === 1 ? '' : 's'}.
+        {' '}Estimates come from each model’s assumptions.</p>
+      <ul className="kpi-list">{sorted.map(r => {
+        const slug = r.id ? slugOf(r.id) : null, s = side(r)
+        const ex = coming?.find(c => c.symbol === r.symbol && c.kind === 'ex')
+        return <li key={r.symbol}>
+          <span><b>{slug ? <a href={pathOf(slug, 'summary')}>{name(r)}</a> : r.name ? name(r) : r.symbol}</b>{' '}
+            {!slug ? <>· not in your library: <a href={`/look/${encodeURIComponent(r.symbol)}`}>Quick look</a> or <a href={`/add?symbol=${encodeURIComponent(r.symbol)}`}>Add company</a></>
+              : s && r.fv != null ? <>· price Rs {rs(r.price!)} is {s === 'at' ? 'at' : `${pc(Math.abs(r.price! / r.fv - 1))} ${s}`} the fair value estimate (Rs {rs(r.fv)})</>
+              : r.price == null ? '· no price yet' : <>· no fair value estimate{r.why ? `: ${r.why}` : ''}</>}
+            {slug && <> · <a href={pathOf(slug, 'risks')} className={r.flags ? 'warn' : undefined}>{r.flags ? `${r.flags} red flag${r.flags > 1 ? 's' : ''}` : 'no red flags'}</a></>}
+            {ex && <> · ex-date {dayOf(ex.date)}: {ex.what}</>}</span>
+        </li>
+      })}</ul>
+    </section>
+  )
 }
 
 /** One holding: the company (or "no model yet"), position, value against base FV, multiples, flags, results. */
