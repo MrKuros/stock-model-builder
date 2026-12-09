@@ -136,7 +136,9 @@ class Client:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
         os.replace(tmp, p)
-        return data, 0.0
+        t = int(time.time())  # whole seconds, so every later read of this copy gives the same time (server._ago cuts)
+        os.utime(p, (t, t))
+        return data, 0.0  # 0 = just fetched (insiders.refresh counts on it)
 
     def json(self, url, max_age=LIST_AGE, cached=False, stale=True):
         data, age = self.get(url, max_age, cached=cached, check=_is_json, stale=stale)

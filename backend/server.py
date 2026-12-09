@@ -2868,8 +2868,9 @@ def nse_price(req: SymbolRequest):
 
 
 def _ago(age):
-    # rounded, not cut: two reads of one cached quote, milliseconds apart, give the same second
-    return datetime.fromtimestamp(round(datetime.now().timestamp() - (age or 0))).isoformat(timespec="seconds")
+    # cut to the second: a cached copy's time is stamped in whole seconds (sources.Client.get), so every read of it,
+    # however far apart, gives the same second
+    return datetime.fromtimestamp(int(datetime.now().timestamp() - (age or 0))).isoformat(timespec="seconds")
 
 
 def _norm(name):
