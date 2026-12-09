@@ -178,6 +178,7 @@ def _annual(sym, lines, now=None):
     """{year end: {line: value}} for Yahoo's annual `lines` (TotalRevenue...), Rs crore (and crore shares).
     Unavailable when the statements aren't in rupees."""
     now = int(now or datetime.now(timezone.utc).timestamp())
+    lines = list(lines) + ["OperatingRevenue"] * ("TotalRevenue" in lines)
     d = _get(f"/ws/fundamentals-timeseries/v1/finance/timeseries/{urllib.parse.quote(sym)}",
              {"type": ",".join("annual" + v for v in lines), "period1": 1262304000, "period2": now})
     by, currencies = {}, set()
@@ -190,6 +191,9 @@ def _annual(sym, lines, now=None):
                 by.setdefault(x["asOfDate"], {})[t.removeprefix("annual")] = x["reportedValue"]["raw"] / 1e7
     if currencies - {"INR"}:  # Infosys: statements in USD on Yahoo, its price in rupees; mixing them is off ~83x
         raise Unavailable(f"Yahoo gives {sym}'s statements in {', '.join(sorted(currencies - {'INR'}))}, not rupees: compare it from uploaded statements.")
+    for v in by.values():  # since Dec 2026 Yahoo sends Indian companies' revenue only as OperatingRevenue (revenue from operations)
+        if v.get("TotalRevenue") is None and v.get("OperatingRevenue") is not None:
+            v["TotalRevenue"] = v["OperatingRevenue"]
     return by
 
 
@@ -325,6 +329,9 @@ if __name__ == "__main__":  # offline self-check of the parsing; LIVE=1 also ask
     except Unavailable:
         pass
     vals.update(PretaxIncome=160, OrdinarySharesNumber=0)
+    vals["OperatingRevenue"] = vals.pop("TotalRevenue")
+    assert fundamentals("X.NS", 1800000000)[0]["revenue"] == 1000, "revenue from operations stands in when Yahoo has no total revenue"
+    vals["TotalRevenue"] = vals.pop("OperatingRevenue")
     nodate = {"meta": {"type": ["annualTotalRevenue"]}, "annualTotalRevenue": [{"reportedValue": {"raw": 5}}]}
     _get = lambda path, params: {"timeseries": {"result": [ts(t, v) for t, v in vals.items()] + [nodate]}}  # noqa: E731
     assert fundamentals("X.NS", 1800000000)[0]["shares"] is None, "a zero share count is missing; a point without a date is skipped"
