@@ -125,7 +125,7 @@ def chat(messages, key=None, model=None, max_tokens=3000, json_mode=False,
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
         return urllib.request.Request(API, json.dumps(payload).encode(), {"Authorization": f"Bearer {key}",
-                                      "Content-Type": "application/json", "User-Agent": "stock-model-builder"})
+                                      "Content-Type": "application/json", "User-Agent": "stock-model-lab"})
 
     def call(m):
         try:

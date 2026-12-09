@@ -179,7 +179,7 @@ def _origins():
     return out
 
 
-app = FastAPI(title="Stock Model Builder demo", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Stock Model Lab demo", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_exception_handler(RequestValidationError, server._invalid)
 app.add_middleware(BodyLimit)
 app.add_middleware(CORSMiddleware, allow_origins=_origins(), allow_methods=["GET", "POST"],

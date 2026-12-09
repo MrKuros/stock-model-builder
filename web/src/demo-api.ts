@@ -4,7 +4,7 @@ import type { Holding, HoldingRow, Ledger, LenderValuation, Txn, ModelDoc, Model
 import { handleDemoDocumentRequest, removeDemoReports, searchLibrary } from './demo-documents'
 import { cleanBook, type TagBook } from './library'
 
-const KEY = 'stock-model-builder:browser-library:v1'
+const KEY = 'stock-model-builder:browser-library:v1'  // old app name kept on purpose: a new key would empty saved data
 const MODEL_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*\/\d{4}-\d{2}-\d{2}(?:-\d{4})?$/
 const SYMBOL = /^[A-Z0-9&-]{1,20}$/
 const TICKER = /^[A-Z0-9&-]{1,20}(\.(NS|BO))?$/

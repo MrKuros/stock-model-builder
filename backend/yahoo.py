@@ -10,7 +10,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 HOSTS = ("https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com")
-UA = "stock-model-builder/1.0 (+https://github.com/MrKuros/stock-model-builder)"
+UA = "stock-model-lab/1.0 (+https://github.com/MrKuros/stock-model-lab)"
 INDEX = "^NSEI"  # Nifty 50
 SYMBOL = re.compile(r"\^?[A-Z0-9&\-]{1,20}(\.(NS|BO))?")
 TIMEOUT = 12

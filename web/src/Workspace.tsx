@@ -334,7 +334,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
   // ---- page change: title, place (Back returns to it), anchor, focus on the heading ----
   const label = lender && route.page === 'reverse-dcf' ? (life ? 'Implied VNB growth' : 'Implied RoE') : PAGES.find(p => p[0] === route.page)![1]
   const stmt = route.page === 'statements' ? STATEMENTS.find(s => s[0] === route.sub)?.[1] : null
-  useEffect(() => { document.title = `${short} · ${label}${stmt ? ` · ${stmt}` : ''} · Stock Model Builder` }, [short, label, stmt])
+  useEffect(() => { document.title = `${short} · ${label}${stmt ? ` · ${stmt}` : ''} · Stock Model Lab` }, [short, label, stmt])
   const shown = useRef<string | null>(null) // with placed.once, a remount (another company) still counts as a move
   const done = useRef<Route | null>(null) // each navigation is placed once, not again when the projection refreshes
   const ready = proj != null

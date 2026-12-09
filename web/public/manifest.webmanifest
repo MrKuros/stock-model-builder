@@ -1,6 +1,6 @@
 {
-  "name": "Stock Model Builder",
-  "short_name": "Stock Models",
+  "name": "Stock Model Lab",
+  "short_name": "Stock Lab",
   "description": "Research notes, fundamentals and three-statement forecasts for Indian listed companies, from an Excel export.",
   "start_url": "/",
   "scope": "/",

@@ -1,6 +1,6 @@
-# Stock Model Builder
+# Stock Model Lab
 
-[![tests](https://github.com/MrKuros/stock-model-builder/actions/workflows/tests.yml/badge.svg)](https://github.com/MrKuros/stock-model-builder/actions/workflows/tests.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![tests](https://github.com/MrKuros/stock-model-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/MrKuros/stock-model-lab/actions/workflows/tests.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Pick a company listed in India and the app gives you a research note. The note compares CMP (the current market price) with the DCF fair value in three cases: bear, base and bull. It shows what today's price assumes about future growth (reverse DCF). It also shows ten years of key financial numbers, sensitivity tables, warning signs in the accounts ("forensic red flags") and a written thesis (the main argument about the company).
 
@@ -49,7 +49,7 @@ The app uses standard finance terms. These are the ones you will see most.
 
 ## Share a statement demo
 
-[Open the live workstation](https://stock-model-statement-lab.vercel.app). The steps are: add a PDF or Excel file, review the financial statements, run the analysis, then download an Excel file with formulas.
+[Open the live workstation](https://stock-model-lab.vercel.app). The steps are: add a PDF or Excel file, review the financial statements, run the analysis, then download an Excel file with formulas.
 
 On the hosted site, PDF imports do several things:
 

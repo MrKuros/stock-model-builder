@@ -75,7 +75,7 @@ export default function LookPage({ symbol, models, watch, onWatch, watchMsg }: {
     api<Look>('/api/look', postJson({ symbol }, ctl.signal)).then(setD).catch(e => { if (!ctl.signal.aborted) setError((e as Error).message) })
     return () => ctl.abort()
   }, [symbol, tries])
-  useEffect(() => { document.title = `${d?.name ?? symbol} · Quick look · Stock Model Builder` }, [d, symbol])
+  useEffect(() => { document.title = `${d?.name ?? symbol} · Quick look · Stock Model Lab` }, [d, symbol])
   const mine = latestOf(models).find(m => m.symbol === symbol)
   const watched = !!watch?.watch.some(w => w.symbol === symbol)
   const p = d?.price, v = d?.valuation, dv = d?.dividend, h = d?.holding, ix = d?.index

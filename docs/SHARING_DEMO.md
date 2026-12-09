@@ -1,10 +1,10 @@
 # Hosted full workstation
 
-Live: **https://stock-model-statement-lab.vercel.app**
+Live: **https://stock-model-lab.vercel.app**
 
 On November 27, 2026 the first demo, which had only three tabs, was replaced with the full workstation front end
 (the part of the app that runs in the browser). It is hosted on Vercel, a web hosting service. Vercel project:
-`stock-model-statement-lab`, team: `kashishs-projects-3d77ec95`. Current deployment (the live published version):
+`stock-model-lab`, team: `kashishs-projects-3d77ec95`. Current deployment (the live published version):
 `dpl_BDcRZEcDyK5UcqGoR61L6cCumCc9`.
 
 ## PDF coverage update — November 28
@@ -130,7 +130,7 @@ npm --prefix web run build:demo
 npm --prefix web run build
 .venv/bin/python -u -m tests.test_demo
 .venv/bin/python -u -m tests.test_hosted_workstation
-DEMO_PUBLIC_URL=https://stock-model-statement-lab.vercel.app .venv/bin/python -u -m tests.test_hosted_workstation
+DEMO_PUBLIC_URL=https://stock-model-lab.vercel.app .venv/bin/python -u -m tests.test_hosted_workstation
 ```
 
 The browser test uses made-up industrial and lender workbooks and a one-page PDF, in a fresh browser profile. It:

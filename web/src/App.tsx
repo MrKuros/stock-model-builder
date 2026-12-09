@@ -26,7 +26,7 @@ import { useView } from './view'
 
 const LAST = 'financial-model:last' // id of the last open model: only the old #note/#model/#evidence links need it now
 const SAVE_DELAY = 1500
-const TITLE = 'Stock Model Builder'
+const TITLE = 'Stock Model Lab'
 
 function lastId(): string | null {
   try { return localStorage.getItem(LAST) } catch { return null }
@@ -65,9 +65,9 @@ const newDoc = (p: Parsed, reports: Report[] = []): ModelDoc => ({
 export interface SaveState { at: string | null; error: string | null }
 /** Tabs of this app tell each other when a model is saved, so a second tab on the same company follows (no polling). */
 type Msg = { type: 'saved' | 'deleted'; id: string; saved_at?: string; from?: 'scheduled' }
-const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('stock-model-builder') : null
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('stock-model-lab') : null
 // the scheduled checks' saves reach this tab's own listener (and the others') through a second channel object
-const scheduled = typeof BroadcastChannel === 'function' ? new BroadcastChannel('stock-model-builder') : null
+const scheduled = typeof BroadcastChannel === 'function' ? new BroadcastChannel('stock-model-lab') : null
 const POLL = 60_000 // how often each tab asks whether a scheduled check saved new results (a local request)
 
 export default function App() {

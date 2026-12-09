@@ -33,8 +33,8 @@ export const MARK = <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="1
   <rect x="13" y="8" width="6" height="20" fill="currentColor" />
   <rect x="22" y="3" width="6" height="25" fill="none" stroke="var(--ours)" strokeWidth="2.4" /></svg>
 export const Brand = ({ short }: { short?: boolean }) =>
-  <a className="brand" href="/" aria-label={short ? 'Stock Model Builder: coverage' : undefined}>{MARK}<span className="brand-copy">
-    <span className="brand-title">Stock Model Builder</span><span className="brand-sub">Equity research</span>
+  <a className="brand" href="/" aria-label={short ? 'Stock Model Lab: coverage' : undefined}>{MARK}<span className="brand-copy">
+    <span className="brand-title">Stock Model Lab</span><span className="brand-sub">Equity research</span>
   </span></a>
 
 const THEME_ICON = <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -385,7 +385,7 @@ export function PhoneTop({ short, menu }: { short?: string; menu: MenuItem[] }) 
         ? <><a className="m-back" href="/" aria-label="Coverage: all companies">‹</a>
           <button type="button" className="m-switch" onClick={() => openFinder('switch')} aria-label={`Company: ${short}. Switch company`}>
             <b>{short}</b> <span aria-hidden="true">▾</span></button></>
-        : <><Brand short /><b className="mtop-name">Stock Model Builder</b></>}
+        : <><Brand short /><b className="mtop-name">Stock Model Lab</b></>}
       <ViewSwitch className="m-vs" />
       <AlertBell className="bell m-bell" />
       <button type="button" className="kebab" onClick={() => openFinder('goto')} aria-label="Go to a page, tool or company">{SEARCH_ICON}</button>

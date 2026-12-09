@@ -62,7 +62,7 @@ export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
 }
 
 type Flow = { date: string; amount: string; index: string }
-const KEY = 'stock-model-builder:fund-flows:v1'
+const KEY = 'stock-model-builder:fund-flows:v1'  // old app name kept on purpose: a new key would empty saved data
 const load = (): { flows: Flow[]; nav: string; navDate: string; navIndex: string } => {
   try { const v = JSON.parse(localStorage.getItem(KEY) ?? ''); if (v && Array.isArray(v.flows)) return v } catch { /* none saved */ }
   return { flows: [{ date: '', amount: '', index: '' }], nav: '', navDate: '', navIndex: '' }

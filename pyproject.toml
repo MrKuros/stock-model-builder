@@ -1,5 +1,5 @@
 [project]
-name = "stock-model-builder"
+name = "stock-model-lab"
 version = "0.1.0"
 description = "Three-statement models, DCF and deal analyses for Indian listed companies, with an Excel export of live formulas."
 requires-python = ">=3.13"
