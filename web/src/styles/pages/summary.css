@@ -53,8 +53,8 @@
 .kf-table td { min-width: 9ch; }
 .kf-table tbody th { background: var(--ground); padding-left: 0; }
 @media screen {
-  .acard { border-radius: 6px; }
-  .summary-valuation { margin-bottom: 22px; border: 1px solid var(--rule); border-top: 3px solid var(--ours); border-radius: 6px; background: var(--panel); padding: 21px 24px; }
+  .acard { border-radius: var(--r-lg); }
+  .summary-valuation { margin-bottom: 22px; border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: var(--shadow-1); background: var(--panel); padding: 21px 24px; }
   .summary-valuation-h { font-size: 17px; font-weight: 600; letter-spacing: -.025em; }
   .summary-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 22px 0 16px; }
   .summary-values > div { padding: 3px 18px; border-left: 1px solid var(--rule); min-width: 0; }
@@ -119,16 +119,13 @@
 .summary-valuation .pa.full { max-width: 760px; }
 /* At a glance: four questions under the page head. Four across on a wide screen, two on a tablet, one on a phone.
    One spacing scale inside each card (question, mark, sentence, link), the link pinned to the bottom so the four line up,
-   and the rules shown inline under the cards when asked for (no separate box). The top rule's colour repeats the mark. */
+   and the rules shown inline under the cards when asked for (no separate box). The mark carries the colour. */
 .fourq { margin: var(--sp-5) 0 var(--sp-6); }
 .fq-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-1) var(--sp-4); margin-bottom: var(--sp-3); }
 .fq-head h2 { margin: 0; font: 600 var(--fs-16)/1.3 var(--ui); }
 .fq-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
 .fq-list > li { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: var(--sp-4); background: var(--panel);
-  border: 1px solid var(--rule); border-top: 3px solid var(--rule-2); border-radius: 6px; }
-.fq-list > li.fq-green { border-top-color: var(--clear); }
-.fq-list > li.fq-amber { border-top-color: var(--watch); }
-.fq-list > li.fq-red { border-top-color: var(--flag); }
+  border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: var(--shadow-1); }
 .fq-list h3 { margin: 0; font: 600 var(--fs-14)/1.35 var(--ui); }
 .fq-list .sev { margin-top: var(--sp-2); }
 .fq-list p { margin: var(--sp-3) 0 0; font-size: 13px; line-height: 1.55; color: var(--ink-2); }

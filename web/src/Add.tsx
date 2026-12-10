@@ -168,7 +168,7 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
                     <button type="button" className="btn" tabIndex={-1} onClick={e => { e.stopPropagation(); act(o, true) }}>Watch price</button>
                     <a className="btn" tabIndex={-1} href={lookHref(o.symbol)} onClick={e => { e.stopPropagation(); e.preventDefault(); navigate(lookHref(o.symbol)) }}>Quick look</a>
                   </span>
-                : <span className="tag">{o.kind === 'open' ? 'Open' : o.symbol}</span>}
+                : o.kind === 'open' && <span className="tag">Open</span>}
             </li>
           ))}
         </ul>}

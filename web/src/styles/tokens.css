@@ -13,15 +13,19 @@
   --prose: var(--ui);
   --num: var(--ui); /* tabular figures come from the body (font-variant-numeric: tabular-nums) */
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
-  --radius: 3px;
+  --radius: 8px;
   /* type: 11px is the floor for any text */
   /* type scale by role: each step is clearly bigger or bolder than the one below it */
   --t-h1: 34px; --t-h2: 22px; --t-h3: 16px; --t-lede: 18px; --t-sub: 15px; --t-body: 14.5px; --t-small: 12px; --t-micro: 11px;
   --fs-11: 11px; --fs-12: 12.5px; --fs-14: 14px; --fs-16: 16px; --fs-18: 18px; --fs-22: 22px; --fs-28: 28px; --fs-kpi: 30px;
   /* space */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
-  /* shape: squared, like cells and a command bar */
-  --r-sm: 2px; --r: 3px; --r-lg: 4px;
+  /* shape: soft corners (controls 8px, cards and pop-ups 12px); table cells stay square */
+  --r-sm: 4px; --r: 8px; --r-lg: 12px;
+  /* depth: a hairline lift for cards, a soft two-layer shadow for anything floating (lists, dialogs) */
+  --shadow-1: 0 1px 2px rgb(20 30 25 / .05);
+  --shadow-pop: 0 1px 2px rgb(20 30 25 / .08), 0 16px 40px -12px rgb(20 30 25 / .28);
+  --ease: cubic-bezier(.2, .8, .2, 1);
   /* layout */
   --tape-h: 52px; --rail-w: 232px; --content-max: 1180px; --panel-w: 320px;
   --row: 28px; --row-dense: 24px; --control-h: 34px;
@@ -47,6 +51,7 @@
     --market-soft: #352a17; --flag: #f77a8c; --flag-soft: #3f2129; --clear: #7ad9c9; --clear-soft: #14322c; --watch: #e0be6c;
     --watch-soft: #332b17; --you: #4c4217; --you-ink: #fff0b5; --ai: #c7aef5; --ai-soft: #2c2340; --bear: #f0997a;
     --bull: #7ad9c9; --s1: #86acf7; --s2: #eaa056; --s3: #3fbfb0; --s4: #c06aa0; --s5: #d0d3d8;
+    --shadow-1: 0 1px 2px rgb(0 0 0 / .3); --shadow-pop: 0 1px 2px rgb(0 0 0 / .4), 0 18px 44px -12px rgb(0 0 0 / .65);
     color-scheme: dark;
   }
 }
@@ -58,6 +63,7 @@
     --market-soft: #352a17; --flag: #f77a8c; --flag-soft: #3f2129; --clear: #7ad9c9; --clear-soft: #14322c; --watch: #e0be6c;
     --watch-soft: #332b17; --you: #4c4217; --you-ink: #fff0b5; --ai: #c7aef5; --ai-soft: #2c2340; --bear: #f0997a;
     --bull: #7ad9c9; --s1: #86acf7; --s2: #eaa056; --s3: #3fbfb0; --s4: #c06aa0; --s5: #d0d3d8;
+    --shadow-1: 0 1px 2px rgb(0 0 0 / .3); --shadow-pop: 0 1px 2px rgb(0 0 0 / .4), 0 18px 44px -12px rgb(0 0 0 / .65);
     color-scheme: dark;
   }
 }

@@ -487,6 +487,7 @@ export function Finder({ mode, onClose, models, here }: {
   return (
     <dialog {...p} className="dlg finder" aria-label={mode === 'switch' ? 'Switch company' : 'Go to a page, tool or company'}>
       <label className="sr" htmlFor={`${id}-q`}>{mode === 'switch' ? 'Find a company' : 'Go to a page, tool or company'}</label>
+      <div className="fi-top"><svg className="fi-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M10.4 10.4 14 14" stroke="currentColor" strokeWidth="1.8" /></svg>
       <input id={`${id}-q`} className="fi-q" type="text" role="combobox" autoComplete="off" spellCheck={false} value={q} autoFocus
         placeholder={mode === 'switch' ? 'Find a company' : co ? 'A page, tool or company: try “irr”, “comps”, “balance sheet”' : 'A company'}
         aria-expanded="true" aria-controls={`${id}-l`} aria-autocomplete="list" aria-activedescendant={opt(Math.min(active, items.length - 1))}
@@ -494,7 +495,7 @@ export function Finder({ mode, onClose, models, here }: {
         onKeyDown={e => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setActive(a => (a + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length) }
           else if (e.key === 'Enter') { e.preventDefault(); go(items[Math.min(active, items.length - 1)]) }
-        }} />
+        }} /></div>
       <ul className="fi-list" role="listbox" id={`${id}-l`} aria-label="Matches">
         {items.map((it, i) => (
           <li key={it.key} id={opt(i)} role="option" aria-selected={i === active} className={`${i === active ? 'on' : ''}${it.key === 'add' ? ' fi-add' : ''}`}

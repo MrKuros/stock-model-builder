@@ -482,7 +482,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
           <span className="tl">{isSimple() ? <T k="fv">Fair value</T> : <><span className="t-cs">{word(doc.active)} </span><T k="fv" /></>}</span>{' '}
           {mine != null ? <b className="num ours">Rs {rs(mine)}</b> : <b>{proj ? 'n/a' : '…'}</b>}</span>
         {proj && price != null && <span className={`vd ${tv.kind}`} title={`${verdictWord(tv)}${tg ? ` · ${tg} to ${word(doc.active).toLowerCase()} ${isSimple() ? 'estimate' : 'FV'}` : ''}`}>
-          <span className="sr">{verdictWord(tv)}: </span><span className="t-long">{tg ?? tv.word}</span>
+          <span className="sr">{verdictWord(tv)}: </span><span className={mine != null ? 't-long' : undefined}>{tg ?? tv.word}</span>
           {mine != null && <span className="t-short" aria-hidden="true">{mine >= price ? '+' : '−'}{Math.abs(Math.round((mine / price - 1) * 100))}%</span>}</span>}
       </div>
       <div className="t-ctl"><Controls where="bar" doc={doc} setDoc={setDoc} inert={inert} lender={lender} /></div>
