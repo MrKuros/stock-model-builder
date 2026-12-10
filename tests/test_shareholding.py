@@ -141,6 +141,15 @@ class Rules(unittest.TestCase):
         gone = h["ICICI Prudential Value Fund"]
         self.assertEqual((gone["pct"], gone["previous"], gone["change"]), (None, 1.06, None), "named before, below 1% now")
 
+    def test_holder_named_twice(self):
+        """Two accounts under one name are paired largest with largest, not both against the last one listed."""
+        h = lambda name, pct: {"name": name, "category": "Retail", "promoter": False, "pct": pct}
+        rows = [{"date": "2026-09-30", "read": True, "holders": [h("A Investor", 4.24), h("A INVESTOR", 1.07), h("B Fund", 2.0)]},
+                {"date": "2026-06-30", "read": True, "holders": [h("A Investor", 1.07), h("A Investor", 4.30), h("B Fund", 1.5), h("B Fund", 1.2)]}]
+        out = sh.holders(rows)["rows"]
+        self.assertEqual([(r["pct"], r["previous"], r["change"]) for r in out],
+                         [(4.24, 4.30, -0.06), (1.07, 1.07, 0.0), (2.0, 1.5, 0.5), (None, 1.2, None)])
+
 
 def local_mode(test):
     """The local app: NSE's site may be read and caches sit under the library, whatever an imported hosted server set."""

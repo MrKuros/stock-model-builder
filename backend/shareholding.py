@@ -356,13 +356,17 @@ def holders(rows):
     if not rows or not rows[0].get("read"):
         return None
     prev = rows[1] if len(rows) > 1 and rows[1].get("read") else None
-    before = {_key(h["name"]): h for h in prev["holders"]} if prev else {}
-    out, now = [], set()
-    for h in rows[0]["holders"]:
-        b = before.get(_key(h["name"]))
-        now.add(_key(h["name"]))
-        out.append({**h, "previous": b and b["pct"], "change": b and round(h["pct"] - b["pct"], 2)})
-    gone = [{**h, "pct": None, "previous": h["pct"], "change": None} for k, h in before.items() if k not in now]
+    # A holder can be named more than once in one filing (separate accounts). Each name's accounts are paired across
+    # the two filings largest with largest, so one account is never compared with another's holding.
+    def by_name(hs):
+        out = {}
+        for h in hs:
+            out.setdefault(_key(h["name"]), []).append(h)
+        return {k: sorted(v, key=lambda h: -(h["pct"] or 0)) for k, v in out.items()}
+    before, now = by_name(prev["holders"]) if prev else {}, by_name(rows[0]["holders"])
+    pair = {id(h): (before.get(k) or [])[i] if i < len(before.get(k) or []) else None for k, hs in now.items() for i, h in enumerate(hs)}
+    out = [{**h, "previous": (b := pair[id(h)]) and b["pct"], "change": b and round(h["pct"] - b["pct"], 2)} for h in rows[0]["holders"]]
+    gone = [{**h, "pct": None, "previous": h["pct"], "change": None} for k, hs in before.items() for h in hs[len(now.get(k, [])):]]
     return {"date": rows[0]["date"], "previous": prev and prev["date"], "rows": out + gone}
 
 
