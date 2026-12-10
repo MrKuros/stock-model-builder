@@ -49,6 +49,9 @@ def prepare():
         '$schema': 'https://openapi.vercel.sh/vercel.json',
         'framework': 'fastapi',
         'functions': {'app.py': {'maxDuration': 60}},
+        # the site's old address (before the rename to Stock Model Lab) sends every page to the new one
+        'redirects': [{'source': '/:path*', 'has': [{'type': 'host', 'value': 'stock-model-statement-lab.vercel.app'}],
+                       'destination': 'https://stock-model-lab.vercel.app/:path*', 'permanent': True}],
         'headers': [{'source': '/(.*)', 'headers': [
             {'key': 'X-Content-Type-Options', 'value': 'nosniff'},
             {'key': 'Referrer-Policy', 'value': 'strict-origin-when-cross-origin'},
