@@ -14,7 +14,7 @@ try {
     writeFileSync(join(out, `${f}.js`), ts.transpileModule(readFileSync(new URL(`src/${f}.ts`, root), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)
   writeFileSync(join(out, 'demo-documents.js'), 'exports.handleDemoDocumentRequest = async () => null; exports.removeDemoReports = async () => {}\n')
   const records = new Map(), calls = [], ledgerBodies = []
-  let quota = false, quoteDown = false
+  let quota = false, quoteDown = false, searchDown = false
   globalThis.localStorage = { getItem: k => records.get(k) ?? null, setItem: (k, v) => { if (quota) throw new DOMException('Full', 'QuotaExceededError'); records.set(k, v) } }
   globalThis.location = { origin: 'https://analysis.example', href: 'https://analysis.example/' }
   globalThis.document = { addEventListener() {} }
@@ -37,6 +37,8 @@ try {
     }
     if (path === '/api/company') { const body = input instanceof Request ? await input.clone().json() : JSON.parse(init.body); return Response.json({ ...parsed, company: body.company }) }
     if (path === '/api/parse') return Response.json(parsed)
+    if (path === '/api/nse/search') return searchDown ? Response.json({ detail: 'Too many searches' }, { status: 429 })
+      : Response.json({ results: [{ symbol: 'TESTIND', name: 'Test Industries Limited' }, { symbol: 'TEST-INDUSTRIES-LTD', name: 'Test Industries Ltd' }], error: null })
     if (path === '/api/peers/metrics') return Response.json({ metrics: { pe: 20 } })
     if (path === '/api/alerts/apply') { // the server's rules, stood in for: it gets the browser's list and one change
       const body = input instanceof Request ? await input.clone().json() : JSON.parse(init.body)
@@ -76,6 +78,13 @@ try {
   await fetch('/api/models')
   assert.equal(calls.filter(p => p === '/api/project').length, 1, 'Unchanged coverage reuses its derived result')
   assert.equal(browserCompanies()[0].symbol, 'TEST-INDUSTRIES-LTD')
+  // Add's suggestions: the exchange's list from the server, this browser's companies first and never twice
+  const found = await (await fetch('/api/nse/search', json({ q: 'test' }))).json()
+  assert.deepEqual(found.results.map(r => r.symbol), ['TEST-INDUSTRIES-LTD', 'TESTIND']); assert.equal(found.error, null)
+  searchDown = true
+  const local = await (await fetch('/api/nse/search', json({ q: 'test' }))).json()
+  assert.deepEqual(local.results.map(r => r.symbol), ['TEST-INDUSTRIES-LTD'], 'server down: this browser’s companies still suggested')
+  assert.equal(local.error, 'Too many searches'); searchDown = false
   assert.equal(list[0].holding, null, 'shareholding not read yet')
   // shareholding read on the Ownership page: kept in the browser's newest version, no new version, no recalculation
   const held = { latest: { date: '2026-09-30', promoter: 60, fpi: 10, dii: 12, mf: 5, retail: 8, pledge: 2 }, previous: null, year_ago: null, change: null, source: null, read_at: '2026-11-01T10:00:00' }
