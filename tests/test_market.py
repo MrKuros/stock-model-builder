@@ -58,6 +58,22 @@ class Parse(unittest.TestCase):
         old = market.parse_bhav(text("sec_bhavdata_full_27112026.csv"))
         self.assertEqual(next(r for r in old if r["symbol"] == "TCS")["close"], 2572.5, "a second day's file")
 
+    def test_split_day(self):
+        """Two real rows of 10 Dec 2026: both shares split that day, and the file's previous close is the old,
+        unsplit price, so the close looks like a 78% fall. The change is left out; an ordinary row keeps its own."""
+        day = ("SYMBOL, SERIES, DATE1, PREV_CLOSE, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, LAST_PRICE, CLOSE_PRICE, AVG_PRICE, TTL_TRD_QNTY, "
+               "TURNOVER_LACS, NO_OF_TRADES, DELIV_QTY, DELIV_PER\n"
+               "20MICRONS, EQ, 10-Dec-2026, 173.02, 175.96, 175.96, 172.00, 174.70, 174.25, 173.88, 32423, 56.38, 1281, 21205, 65.40\n"
+               "KAPSTON, EQ, 10-Dec-2026, 691.90, 138.05, 152.20, 138.05, 152.20, 152.15, 150.40, 1080763, 1625.52, 8748, 749135, 69.32\n"
+               "SPAL, EQ, 10-Dec-2026, 984.00, 197.90, 233.95, 196.80, 220.00, 214.05, 220.32, 4253224, 9370.55, 103838, 636185, 14.96\n")
+        rows = {r["symbol"]: r for r in market.parse_bhav(day)}
+        self.assertEqual((rows["SPAL"]["change_pct"], rows["KAPSTON"]["change_pct"]), (None, None), "a split isn't a fall")
+        self.assertEqual((rows["SPAL"]["close"], rows["SPAL"]["prev_close"]), (214.05, 984.0), "the prices themselves kept")
+        self.assertEqual(rows["20MICRONS"]["change_pct"], 0.007109)
+        out = market.lists(list(rows.values()))
+        self.assertEqual(out["losers"], [], "not among the losers")
+        self.assertEqual(out["breadth"]["total"], 1)
+
     def test_high_low(self):
         hl = market.parse_high_low(text("CM_52_wk_High_low_02122026.csv"))
         self.assertEqual(hl[("TCS", "EQ")], {"high": 3350.0, "high_on": "2026-02-03", "low": 1976.8, "low_on": "2026-07-01"})

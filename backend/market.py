@@ -73,21 +73,31 @@ def is_high_low(data):
     return b"Adjusted_52_Week_High" in data[:4096]
 
 
+SPLIT_GAP = 0.75  # the day's high under 75% of the previous close: a split or bonus day, not a fall (parse_bhav)
+
+
 @functools.lru_cache(maxsize=4)  # ponytail: the same day's text parsed once per process; it's ~400 KB
 def parse_bhav(text, series=SERIES):
     """The full bhavcopy -> [{symbol, series, date, prev_close, open, high, low, close, change_pct, volume, turnover,
     trades, delivery_qty, delivery}] for the given series, in the file's order. change_pct and delivery are fractions
-    (0.0123 = 1.23%); turnover in Rs crore (the file gives lakh); delivery None when NSE prints "-"."""
+    (0.0123 = 1.23%); turnover in Rs crore (the file gives lakh); delivery None when NSE prints "-". change_pct is None
+    on a split or bonus day (the file's previous close isn't adjusted for it: see SPLIT_GAP)."""
     out = []
     for r in csv.DictReader(io.StringIO(text.lstrip("﻿")), skipinitialspace=True):
         s = (r.get("SERIES") or "").strip()
         if s not in series:
             continue
         prev, close, lacs, dp = (_num(r.get(k)) for k in ("PREV_CLOSE", "CLOSE_PRICE", "TURNOVER_LACS", "DELIV_PER"))
+        high = _num(r.get("HIGH_PRICE"))
+        # A split or bonus: NSE's file keeps the old, unadjusted previous close, so the share seems to fall 50-80%. No
+        # price band lets a share trade all day more than 20% under its previous close, so when even the day's high is
+        # 25% under it, the change is left out (None) rather than shown as a crash.
+        # ponytail: falls only; a consolidation (the reverse) is rare, and a big rise is real on a listing day
+        split = prev and high is not None and high < prev * SPLIT_GAP
         out.append({"symbol": (r.get("SYMBOL") or "").strip(), "series": s, "date": _day(r.get("DATE1"), "%d-%b-%Y"),
-                    "prev_close": prev, "open": _num(r.get("OPEN_PRICE")), "high": _num(r.get("HIGH_PRICE")),
+                    "prev_close": prev, "open": _num(r.get("OPEN_PRICE")), "high": high,
                     "low": _num(r.get("LOW_PRICE")), "close": close,
-                    "change_pct": round(close / prev - 1, 6) if close is not None and prev else None,
+                    "change_pct": round(close / prev - 1, 6) if close is not None and prev and not split else None,
                     "volume": _num(r.get("TTL_TRD_QNTY")), "turnover": None if lacs is None else round(lacs / 100, 4),
                     "trades": _num(r.get("NO_OF_TRADES")), "delivery_qty": _num(r.get("DELIV_QTY")),
                     "delivery": None if dp is None else round(dp / 100, 6)})
