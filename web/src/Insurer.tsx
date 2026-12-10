@@ -236,7 +236,7 @@ export function InsurerValuationPage({ parsed, doc, setDoc, projection }: Props)
 
         <section className="blk" id="sure" aria-labelledby="sure-h">
           <h2 id="sure-h">Sensitivity</h2>
-          {price != null && <p className="answer s"><b>{cells.filter(x => x >= price).length} of {cells.length}</b> cells are at or above CMP.</p>}
+          {price != null && <p className="small"><b>{cells.filter(x => x >= price).length} of {cells.length}</b> cells are at or above CMP.</p>}
           <div className="sens-grids">
             {life ? <Grid id="sens-ke" title="Ke × VNB margin" rowsName="Ke" colsName="VNB margin" grid={sa.grid}
               rows={steps!.ke.map(d => pc(v.ke + d))} cols={(steps!.margin ?? []).map(d => pc((margin ?? 0) + d))} price={price} />

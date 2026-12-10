@@ -49,7 +49,7 @@
 .mult-flag { color: var(--market); }
 .sens-table td.is-current { outline: 2px solid var(--ink); outline-offset: -2px; font-weight: 700; }
 .wacc { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 18px; }
-.wacc-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 4px; padding: 10px 12px; background: var(--inset); border-radius: 6px; }
+.wacc-sum { display: block; margin: 0; padding: var(--sp-3); line-height: 1.6; background: var(--inset); border-radius: var(--r); }
 .wacc-sum .vcheck { padding: 0; }
 #worth .sec { margin-top: 22px; max-width: 520px; }
 #worth .table-wrap { margin: 12px 0 0; }
@@ -58,7 +58,7 @@
 .mult tbody tr:hover th { background: var(--ours-soft); }
 .sens-wrap, .mult .table-wrap { margin: 0; }
 /* ---------- peers (5.2) ---------- */
-#peers { display: grid; gap: 10px; }
+#peers { display: grid; gap: var(--sp-4); }
 #peers > .why, #peers > p { margin: 0; }
 .peer-acts { display: flex; gap: 14px; flex-wrap: wrap; }
 .peer-off { padding: 10px 14px; border-left: 3px solid var(--market); background: var(--market-soft); border-radius: 0 6px 6px 0; font-size: 14px; }
@@ -96,9 +96,9 @@
 /* Is it cheap? */
 .v-line > h2, .grid-f figcaption b { font: 700 17px/1.3 var(--ui); }
 .grid-f { margin: 0; min-width: 0; display: grid; gap: 6px; align-content: start; }
-.grid-f figcaption { display: grid; gap: 2px; }
+.grid-f figcaption { display: block; line-height: 1.5; }
+.grid-f figcaption b { display: block; margin-bottom: 2px; }
 .sens-table td { position: relative; white-space: nowrap; }
-.sens-table td.hit { outline: 1.5px solid var(--ours); outline-offset: -2px; }
 .sens-table td.is-current { outline: 2px solid var(--ink); outline-offset: -2px; }
 .ours-tag { position: absolute; top: 1px; right: 2px; font: 600 var(--fs-11)/1 var(--ui); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
 .yard { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -142,7 +142,7 @@ details#how .vcheck { margin: 0 16px 10px; }
 .moves-wrap, .yard-wrap { margin: 0; }
 .moves .go, .moves td:not(.num) { font-family: var(--ui); }
 .sens-table td.is-current { padding-top: 14px; }
-.ours-tag { top: 2px; left: 0; right: 0; text-align: center; }
+.ours-tag { top: 3px; left: auto; right: 7px; text-align: right; }
 .mark-ink .mark-text { fill: var(--market); }
 .mark-ink .mark-lead { stroke: var(--market); }
 .mark-ink .mark-dot { fill: var(--market); }
@@ -157,7 +157,7 @@ details#how .vcheck { margin: 0 16px 10px; }
 }
 .sens-table thead th.g-corner { font: 600 11px/1.3 var(--ui); color: var(--ink-2); text-align: left; white-space: nowrap; }
 .grid-key .gk { display: inline-block; padding: 0 5px; border-radius: 3px; background: color-mix(in srgb, var(--market-soft) 70%, var(--panel)); color: var(--ink); }
-.grid-key .gk.hit { background: color-mix(in srgb, var(--ours-soft) 70%, var(--panel)); outline: 1.5px solid var(--ours); outline-offset: -1.5px; }
+.grid-key .gk.hit { background: color-mix(in srgb, var(--ours-soft) 70%, var(--panel)); }
 @media screen {
   .valuation { border-radius: 6px; }
   .sens-table td { font-size: 11.5px; padding: 9px 7px; }
@@ -204,3 +204,50 @@ svg.ff { width: 100%; max-width: 900px; height: auto; display: block; margin: 8p
 /* precedents on a narrow screen: the deals first, the form to add one after them */
 @media (max-width: 1200px) { .wb.res-first > .wb-out { order: -1; } }
 @media (max-width: 1200px) { .wb-in > .wb-h, .wb-in > p, .wb-in > .vcheck, .wb-in > details { grid-column: 1 / -1; } }
+
+/* Polish: one rhythm on the valuation pages. Notes and folds sit a step below their table, never glued to it; framed
+   tables get the control radius; the sensitivity block breathes between its lead line, grids and key. */
+.wb-out .blk > .table-wrap, .wb-out .blk > div > .table-wrap { border: 1px solid var(--rule); border-radius: var(--r); }
+.wb-out .table-wrap + :is(p, details, .notice, .why), .wb-out .mult + p { margin-top: var(--sp-3); }
+.wb-out details.fold { margin-bottom: 0; }
+.wb-out .blk > p.small + .table-wrap, .wb-out .blk > .small + .dt-cap { margin-top: var(--sp-3); }
+#sure > h2 + p.small { margin: 0 0 var(--sp-4); }
+.wb-out .blk details.fold + :is(p, div) { margin-top: var(--sp-4); }
+.sens-grids { gap: var(--sp-5) var(--sp-5); }
+.grid-f { gap: var(--sp-2); }
+.grid-f .table-wrap { border: 1px solid var(--rule); border-radius: var(--r); }
+.grid-key { margin: var(--sp-3) 0 0; }
+.sens-table td.is-current { outline-offset: -3px; border-radius: 2px; }
+/* the assumptions panel: a default chip can be long ("own historical median EV/EBITDA"): it wraps inside the panel */
+.wb:not(.in-cells) .wb-in .chip-s { white-space: normal; }
+.wb-in .wacc-sum { margin-top: calc(-1 * var(--sp-1)); }
+/* the ticker search on Football field: label above, the box and its button on one row */
+.wb:not(.in-cells) .wb-in .feed-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); align-items: center; }
+.wb:not(.in-cells) .wb-in .feed-row > .field-l { grid-column: 1 / -1; }
+.wb:not(.in-cells) .wb-in .feed-row input { width: 100%; min-height: var(--control-h); text-align: left; font-family: var(--ui); }
+.wb:not(.in-cells) .wb-in .feed-row > button { min-height: var(--control-h); }
+.wb:not(.in-cells) .wb-in .feed { margin: 0; }
+/* range labels on a chart drawn on the page ground stay readable where the CMP line crosses them */
+#ff-h ~ .pa .pa-v, #prec-v-h ~ .pa .pa-v { z-index: 2; padding: 0 3px; border-radius: 2px; background: var(--ground); }
+/* Peers: "Add a peer" and "Find peers" are a box and a button on one row (the Add page's big search box is not reused) */
+:is(.peer-add, .peer-sym) .add-row { display: flex; gap: var(--sp-2); align-items: center; }
+:is(.peer-add, .peer-sym) .add-row input { flex: 1; min-width: 0; min-height: var(--control-h); padding: 0 10px; font-size: var(--fs-14);
+  border-radius: var(--r); }
+:is(.peer-add, .peer-sym) .add-row > button { flex: none; min-height: var(--control-h); }
+.deal-table td.acts .tr-rm { margin-left: var(--sp-2); vertical-align: middle; }
+.two-bar span:first-child { min-width: 7.5em; }
+@media (max-width: 760px) {
+  .two-bar span { white-space: normal; line-height: 1.25; }
+}
+/* Reverse DCF and Implied RoE (no workbench): the same step below a table or bar chart, and the control radius */
+:is(#moves, [aria-labelledby="ir-h"], [aria-labelledby="sc-h"], [aria-labelledby="mv-h"]) > :is(.table-wrap, .hbars, p) + :is(p, details) { margin-top: var(--sp-3); }
+:is([aria-labelledby="sc-h"], [aria-labelledby="mv-h"]) > .table-wrap { border: 1px solid var(--rule); border-radius: var(--r); }
+@media (min-width: 761px) { #moves > .table-wrap { border: 1px solid var(--rule); border-radius: var(--r); } }
+.yard th, .yard td { padding: 7px 10px; }
+@media (max-width: 760px) { #moves > .table-wrap { border: 0; } } /* rows become cards on a phone: no frame around them */
+/* a fold inside an inputs panel is a ruled section of that panel, not a card in a card */
+.wb-in > details.fold { border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; }
+.wb-in > details.fold > summary { padding-left: 0; padding-right: 0; }
+.wb-in > details.fold > :not(summary) { margin-left: 0; margin-right: 0; }
+.wb-in > details.fold > textarea.paste { display: block; box-sizing: border-box; }
+.wb-in .next-act { align-items: center; }

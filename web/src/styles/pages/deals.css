@@ -5,6 +5,10 @@
 .wb.wide-in { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); } /* the inputs are a table (SOTP, QoE) */
 .wb-in { position: sticky; top: calc(var(--tape-h) + var(--sp-4)); max-height: calc(100vh - var(--tape-h) - 2 * var(--sp-4)); overflow-y: auto; display: grid; gap: var(--sp-4); padding: var(--sp-4); }
 .wb.wide-in .wb-in { position: static; max-height: none; overflow: visible; }
+/* SOTP's parts table needs the full width below 1500px: the results go under it */
+.wb.wide-in.stack .wb-in { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1500px) { .wb.wide-in.stack { grid-template-columns: minmax(0, 1fr); } .wb.wide-in.stack .wb-out { max-width: 760px; } }
+.wb-in > * { min-width: 0; } /* a wide table scrolls inside its region instead of widening the panel */
 .wb-in > h2 { font: 600 var(--fs-16)/1.3 var(--ui); margin: 0; }
 .wb-g { display: grid; gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }
 .wb-g > .label, .wb-g > legend { padding: 0; margin: 0 0 2px; }
@@ -21,6 +25,7 @@
    the hint, the error message across the row. The 1fr rows above and below centre a lone label on the box. */
 .wb.in-cells { --panel-w: 340px; }
 .wb.in-cells .wb-in { gap: var(--sp-6); }
+.wb.in-cells .wb-in > h2 + .why { margin-top: calc(-1 * var(--sp-5)); } /* the purpose line sits under its heading */
 .wb.in-cells .wb-in .wb-g { gap: 0; }
 .wb.in-cells .wb-in .field { grid-template-columns: minmax(0, 1fr) 104px; grid-template-rows: 1fr auto auto auto 1fr auto;
   grid-template-areas: ". b" "l b" "h b" "c b" ". b" "m m"; column-gap: var(--sp-3); row-gap: 0; align-items: start; }
@@ -47,7 +52,7 @@
 .wb-in .wb-g > .pick-line + .pick-line { margin-top: 8px; }
 .wb-in .wb-g > .label + .pick-line { margin-top: 4px; }
 /* the headline output: a few figures in a row on the one hero card */
-.wb-hero { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6); align-items: start; padding: var(--sp-4) var(--sp-5); border-top: 3px solid var(--ours); }
+.wb-hero { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6); align-items: start; padding: var(--sp-4) var(--sp-5); }
 .kpi { display: grid; gap: 2px; margin: 0; min-width: 0; }
 .kpi > b { font: 600 var(--fs-kpi)/1.1 var(--num); font-variant-numeric: tabular-nums; color: var(--ink); }
 .kpi > b.sm { font-size: var(--fs-22); }

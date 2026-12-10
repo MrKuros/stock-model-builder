@@ -111,12 +111,14 @@
 .ready .tick { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--rule-2); border-radius: 50%; font-size: var(--fs-11); flex: none; }
 .ready li.done .tick { border-color: var(--clear); color: var(--clear); }
 .ready li.done a { color: var(--ink-2); }
-.try-row { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6); align-items: end; margin: var(--sp-3) 0; }
-.try-fv { display: grid; gap: var(--sp-1); }
+.try-row { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6); align-items: start; margin: var(--sp-3) 0; }
+.try-row > .field > .small { display: block; min-height: var(--control-h); padding-top: 8px; }
+.try-fv { display: grid; gap: var(--sp-1); align-content: start; }
+.try-fv b { min-height: var(--control-h); display: flex; align-items: center; }
 .try-fv b { font-size: var(--fs-18); }
 #all-pages { margin-top: var(--sp-6); }
 #all-pages .page-index { margin-top: var(--sp-2); }
-.summary-valuation .pa.full { max-width: 760px; }
+.summary-valuation .pa.full { max-width: none; }
 /* At a glance: four questions under the page head. Four across on a wide screen, two on a tablet, one on a phone.
    One spacing scale inside each card (question, mark, sentence, link), the link pinned to the bottom so the four line up,
    and the rules shown inline under the cards when asked for (no separate box). The mark carries the colour. */
@@ -142,3 +144,8 @@
 #all-pages { margin-top: var(--sp-5); }
 .src-line-s ~ .next-box { margin-top: var(--sp-5); }
 .summary-workbench .kf-foot { margin: var(--sp-3) 18px 0; line-height: 1.5; } /* inside the card, not hanging off its edge */
+/* the five severity boxes fit their words ("medium", "not tested") in the narrow Risks card */
+@media (min-width: 761px) {
+  .summary-analysis .meter { grid-template-columns: repeat(5, minmax(min-content, 1fr)); }
+  .summary-analysis .meter li { padding: 8px 6px; }
+}

@@ -160,7 +160,7 @@ export default function ValuationPage({ parsed, doc, setDoc, projection }: Props
 
           {valued && m && <section className="blk" id="yardsticks" aria-labelledby="yard-h">
             <h2 id="yard-h">Multiples</h2>
-            <TableWrap title="Implied multiples" units={ttm ? "x" : `last reported year ${fy(asOf)} · x`}>
+            <TableWrap title="Implied multiples" units={ttm ? 'times (x)' : `last reported year ${fy(asOf)} · times (x)`}>
               <table className="deal-table">
                 <thead><tr><th scope="col">Multiple</th><th scope="col">At CMP{ttm && <>, {fy(asOf)}</>}</th>{ttm && <th scope="col">At CMP, {ttmTo}</th>}<th scope="col" className="ours">At {NAMES[active].toLowerCase()} FV</th><th scope="col">Peer median</th></tr></thead>
                 <tbody>{MULTS.map(([key]) => (

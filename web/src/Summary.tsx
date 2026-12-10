@@ -122,7 +122,7 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
 
         {ins === 'life' ? <LifeImpliedCard projection={projection} /> : lender ? <ImpliedCard parsed={parsed} projection={projection} /> : <article className="acard" aria-labelledby="q2">
           <h2 id="q2">Reverse DCF</h2>
-          {noValue || price == null ? <p className="serif">No fair value or no CMP, so nothing to solve for.</p>
+          {noValue || price == null ? <p className="serif">{noValue ? 'No positive fair value' : `No ${word('cmp')}`}, so nothing to solve for.</p>
             : implied == null ? <p className="serif">No flat revenue growth between −30% and +80% reconciles base-case FV to CMP.</p>
             : <>
               <p className="serif">What CMP implies for revenue <T k="cagr" /> over {doc.n} years, against the record

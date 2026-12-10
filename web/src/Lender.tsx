@@ -137,7 +137,7 @@ export function LenderValuationPage({ parsed, doc, setDoc, projection }: Props) 
 
         <section className="blk" id="sure" aria-labelledby="sure-h">
           <h2 id="sure-h">Sensitivity</h2>
-          {price != null && <p className="answer s"><b>{cells.filter(x => x >= price).length} of {cells.length}</b> cells are at or above CMP
+          {price != null && <p className="small"><b>{cells.filter(x => x >= price).length} of {cells.length}</b> cells are at or above CMP
             (Ke × steady-state RoE, around {our}).</p>}
           <div className="sens-grids">
             <Grid id="sens-ke" title="Ke × steady-state RoE" rowsName="Ke" colsName="RoE" grid={sa!.grid}
