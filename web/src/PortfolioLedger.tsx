@@ -6,6 +6,7 @@ import { api, fmt, money, postJson, px, signed, type Holding, type Ledger, type 
 import { Notice } from './ui/Notice'
 import { TableWrap } from './ui/Table'
 import { T } from './Term'
+import type { Company } from './Portfolio'
 
 /** Save the opening holdings and the whole transaction list; true when saved. */
 export type SaveAll = (opening: Holding[], txns: Txn[], done: ReactNode) => Promise<boolean>
@@ -166,7 +167,8 @@ function ValueChart({ s }: { s: NonNullable<PortfolioHistory['series']> }) {
   const path = (vs: (number | null)[]) => vs.map((v, i) => (v == null ? '' : `${i && vs[i - 1] != null ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join('')
   const last = (vs: (number | null)[]) => vs.at(-1) ?? null
   const years = s.dates.map((d, i) => i && d.slice(0, 4) !== s.dates[i - 1].slice(0, 4) ? [i, d.slice(0, 4)] as const : null).filter(v => v != null)
-  const label = `Value over time, ${day(s.dates[0])} to ${day(s.dates[n - 1])}: your holdings Rs ${money(last(s.value))}, the same money in the Nifty 50 Rs ${money(last(s.nifty))}, net money put in Rs ${money(last(s.invested))}`
+  const part = (what: string, v: number | null) => v == null ? null : `${what} Rs ${money(v)}`
+  const label = `Value over time, ${day(s.dates[0])} to ${day(s.dates[n - 1])}: ${[part('your holdings', last(s.value)), part('the same money in the Nifty 50', last(s.nifty)), part('net money put in', last(s.invested))].filter(Boolean).join(', ')}`
   return <div className="pchart pf-chart">
     <div className="pchart-top"><p className="key2 small" aria-hidden="true"><span><i className="k-px" />Your holdings</span>
       <span><i className="k-nifty" />Same money in the Nifty 50</span><span><i className="k-inv" />Net money put in</span></p></div>
@@ -179,7 +181,7 @@ function ValueChart({ s }: { s: NonNullable<PortfolioHistory['series']> }) {
         <path className="px" d={path(s.value)} />
       </svg>
     </div>
-    <p className="small muted">{label}. A point a week.</p>
+    <p className="small muted">{label}. A point a week.{last(s.value) == null ? ' No price history was found for your holdings, so their line is missing.' : ''}</p>
   </div>
 }
 
@@ -187,7 +189,7 @@ const today = () => { const d = new Date(); return new Date(d.getTime() - d.getT
 const blank = (sym = ''): Txn => ({ date: today(), symbol: sym, type: 'buy', qty: 0, price: 0, charges: 0, ratio: null })
 
 /** The transactions: add, edit and delete; opening holdings given a date; bonuses and splits found in kept corporate actions. */
-export function TransactionsSection({ p, onSave, symbols }: { p: PortfolioView; onSave: SaveAll; symbols: string[] }) {
+export function TransactionsSection({ p, onSave, companies, msg }: { p: PortfolioView; onSave: SaveAll; companies: Company[]; msg: ReactNode }) {
   const txns = p.transactions ?? [], opening = p.opening ?? []
   const [form, setForm] = useState<{ t: Txn; at: number | null; from?: string } | null>(null)
   const save = (next: Txn[], done: ReactNode, keep = opening) => onSave(keep, next, done)
@@ -197,10 +199,11 @@ export function TransactionsSection({ p, onSave, symbols }: { p: PortfolioView; 
     <section className="blk" aria-labelledby="txn-h">
       <div className="strip-head">
         <h2 id="txn-h">Transactions <span className="cnt">{txns.length}</span></h2>
-        {!form && <button type="button" className="primary" onClick={() => setForm({ t: blank(), at: null })}>Add a transaction</button>}
+        {!form && <button type="button" className="btn" onClick={() => setForm({ t: blank(), at: null })}>Add a transaction</button>}
       </div>
       <p className="small muted">Buys, sells, dividends received, bonuses and splits. Holdings and average cost come from these (with any holdings typed without a date).
-        Paste or upload your broker’s tradebook beside Add a holding.</p>
+        To bring in a broker’s tradebook, use Paste or upload under Add a holding.</p>
+      {msg && <p className="small pf-msg" role="status">{msg}</p>}
       {acts.length > 0 && <Notice kind="info" title="Corporate actions found for your holdings">
         {acts.map(a => <span key={`${a.symbol}-${a.date}-${a.type}`} className="pf-line">
           <b>{a.symbol}</b>: {a.type === 'bonus' ? 'bonus' : 'split'}, {ratio(a)}, ex-date {day(a.date)} <span className="muted">(NSE: “{a.text}”)</span>{' '}
@@ -212,7 +215,7 @@ export function TransactionsSection({ p, onSave, symbols }: { p: PortfolioView; 
         short/long-term split leave {opening.length > 1 ? 'them' : 'it'} out:{' '}
         {opening.map((h, i) => <span key={h.symbol}>{i ? ', ' : ''}<button type="button" className="link" onClick={() =>
           setForm({ t: { ...blank(h.symbol), qty: h.qty, price: h.cost }, at: null, from: h.symbol })}>give {h.symbol} a date</button></span>)}.</p>}
-      {form && <TxnForm key={`${form.at}-${form.from}`} init={form.t} symbols={symbols} title={form.at != null ? 'Edit transaction' : form.from ? `Buy date for ${form.from}` : 'Add a transaction'}
+      {form && <TxnForm key={`${form.at}-${form.from}`} init={form.t} companies={[...new Map([...p.holdings.map(r => ({ symbol: r.symbol, name: r.name ?? r.symbol })), ...companies].map(c => [c.symbol, c])).values()]} title={form.at != null ? 'Edit transaction' : form.from ? `Buy date for ${form.from}` : 'Add a transaction'}
         onCancel={() => setForm(null)}
         onSave={async t => {
           const next = form.at != null ? txns.map((x, i) => i === form.at ? t : x) : [...txns, t]
@@ -223,10 +226,10 @@ export function TransactionsSection({ p, onSave, symbols }: { p: PortfolioView; 
         }} />}
       {txns.length > 0 && <TableWrap label="Transactions">
         <table className="pf-table">
-          <thead><tr><th scope="col">Date</th><th scope="col">Company</th><th scope="col">Type</th><th scope="col">Qty</th><th scope="col">Price</th>
+          <thead><tr><th scope="col">Date</th><th scope="col" className="txt">Company</th><th scope="col" className="txt">Type</th><th scope="col">Qty</th><th scope="col">Price</th>
             <th scope="col">Charges</th><th scope="col">Amount</th><th scope="col"><span className="sr">Actions</span></th></tr></thead>
           <tbody>{order.map(([t, i]) => <tr key={i}>
-            <th scope="row">{day(t.date)}</th><td>{t.symbol}</td><td>{TYPES[t.type]}{t.ratio && <span className="pf-sub">{ratio(t)}</span>}</td>
+            <th scope="row">{day(t.date)}</th><td className="txt">{t.symbol}</td><td className="txt">{TYPES[t.type]}{t.ratio && <span className="pf-sub">{ratio(t)}</span>}</td>
             <td>{t.ratio ? '–' : money(t.qty)}</td><td>{t.ratio ? '–' : px(t.price)}</td><td>{t.charges ? px(t.charges) : '–'}</td><td>{rsx(amount(t))}</td>
             <td><Menu label={`More for the ${t.symbol} ${t.type} on ${day(t.date)}`} items={[
               { label: 'Edit', onClick: () => setForm({ t, at: i }) },
@@ -239,19 +242,21 @@ export function TransactionsSection({ p, onSave, symbols }: { p: PortfolioView; 
   )
 }
 
-function TxnForm({ init, symbols, title, onSave, onCancel }: {
-  init: Txn; symbols: string[]; title: string; onSave: (t: Txn) => Promise<boolean>; onCancel: () => void
+function TxnForm({ init, companies, title, onSave, onCancel }: {
+  init: Txn; companies: Company[]; title: string; onSave: (t: Txn) => Promise<boolean>; onCancel: () => void
 }) {
   const [t, setT] = useState(init)
   const [f, setF] = useState({ qty: init.qty ? String(init.qty) : '', price: init.price ? String(init.price) : '', charges: init.charges ? String(init.charges) : '',
     a: String(init.ratio?.[0] ?? 1), b: String(init.ratio?.[1] ?? 1) })
   const [bad, setBad] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const corp = t.type === 'bonus' || t.type === 'split'
   const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const s = t.symbol.trim().toUpperCase()
     if (!/^\d{4}-\d{2}-\d{2}$/.test(t.date)) return setBad('Enter the date.')
+    if (!corp && t.date > today()) return setBad('That date is in the future: check the year.')
     if (!s) return setBad('Enter an NSE symbol (or a BSE scrip code).')
     const out: Txn = { ...t, symbol: s, qty: 0, price: 0, charges: 0, ratio: null }
     if (corp) {
@@ -264,8 +269,9 @@ function TxnForm({ init, symbols, title, onSave, onCancel }: {
       if (!(out.price >= 0) || (t.type !== 'buy' && !(out.price > 0))) return setBad('Enter the price, Rs per share.')
       if (!(out.charges >= 0)) return setBad('Charges must be a number, 0 or more.')
     }
-    setBad(null)
+    setBad(null); setBusy(true)
     await onSave(out)
+    setBusy(false)
   }
   const div = t.type === 'dividend'
   return (
@@ -276,9 +282,9 @@ function TxnForm({ init, symbols, title, onSave, onCancel }: {
       <div className="field"><label className="field-l" htmlFor="tx-type">Type</label><span className="field-box">
         <select id="tx-type" className="field-in" value={t.type} onChange={e => setT({ ...t, type: e.target.value as TxnType })}>
           {Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></span></div>
-      <div className="field pf-sym-f"><label className="field-l" htmlFor="tx-sym">Symbol</label><span className="field-box">
+      <div className="field"><label className="field-l" htmlFor="tx-sym">Symbol</label><span className="field-box">
         <input id="tx-sym" className="field-in" value={t.symbol} onChange={e => setT({ ...t, symbol: e.target.value })} list="tx-syms" autoComplete="off" spellCheck={false} /></span></div>
-      <datalist id="tx-syms">{symbols.map(s => <option key={s} value={s} />)}</datalist>
+      <datalist id="tx-syms">{companies.map(c => <option key={c.symbol} value={c.symbol}>{c.name}</option>)}</datalist>
       {corp ? <>
         <div className="field"><label className="field-l" htmlFor="tx-a">{t.type === 'bonus' ? 'Free shares' : 'Shares after'}</label><span className="field-box">
           <input id="tx-a" className="field-in" value={f.a} onChange={set('a')} inputMode="decimal" /></span></div>
@@ -294,8 +300,8 @@ function TxnForm({ init, symbols, title, onSave, onCancel }: {
           <input id="tx-ch" className="field-in" value={f.charges} onChange={set('charges')} inputMode="decimal" autoComplete="off" /></span>
           <span className="field-hint">{div ? 'Optional' : 'Brokerage, STT, stamp duty and fees; optional'}</span></div>
       </>}
-      <span className="pf-act"><button type="submit" className="primary">Save</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></span>
-      {bad && <p className="error" role="alert">{bad}</p>}
+      <div className="pf-act"><button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+      {bad && <p className="field-msg" role="alert">{bad}</p>}
     </form>
   )
 }

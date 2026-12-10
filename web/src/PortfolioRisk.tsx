@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { TableWrap } from './ui/Table'
+import { T } from './Term'
 import { api, fmt, money, postJson, type FundOut, type Opened, type PortfolioRisk, type PortfolioView } from './lib'
 
 const pc = (v: number | null | undefined) => fmt(v, 'pct')
@@ -21,7 +22,7 @@ export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
         if (!s) { missing.push(h.name ?? h.symbol); return null }
         return { name: h.name ?? h.symbol, weight: h.weight!, series: s, value: h.value ?? 0 }
       }))).filter((x): x is NonNullable<typeof x> => !!x)
-      if (missing.length) setNote(`No prices for ${missing.join(', ')}: upload them on each company's Price & market risk page. They are left out and the weights rescaled.`)
+      if (missing.length) setNote(`No daily prices for ${missing.join(', ')}: upload them on each company’s Price & market risk page. ${holdings.length ? 'They are left out and the weights rescaled.' : 'Nothing to work out yet.'}`)
       if (!holdings.length) return
       // the Rs amounts are on the part of the portfolio that has prices, not the whole of it
       const covered = holdings.reduce((a, h) => a + h.value, 0)
@@ -31,8 +32,10 @@ export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
   return <section className="blk" id="risk" aria-labelledby="pr-h">
     <h2 id="pr-h">Value at risk</h2>
     <p className="why">The one-day loss the portfolio exceeds on 5% (or 1%) of days, worked out three ways.</p>
-    <p><button type="button" className="btn" disabled={busy || !held.length} onClick={run}>{busy ? 'Calculating…' : 'Calculate value at risk'}</button></p>
-    {note && <p className="small" role="status">{note}</p>}
+    <div className="pf-act"><button type="button" className="btn" disabled={busy || !held.length} onClick={run} aria-describedby={held.length ? undefined : 'pr-why'}>
+      {busy ? 'Calculating…' : 'Calculate value at risk'}</button>
+      {!held.length && <span id="pr-why" className="small muted">Needs at least one holding with a CMP.</span>}</div>
+    {note && <p className="small pf-msg" role="status">{note}</p>}
     {out?.error && <p className="error" role="alert">{out.error}</p>}
     {out && !out.error && <>
       <p className="small muted">{out.days} common trading days, {out.from} to {out.to}. Volatility {pc(out.vol)} a year.</p>
@@ -40,7 +43,7 @@ export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
         <table className="deal-table">
           <thead><tr><th scope="col">One day</th><th scope="col">Historical</th><th scope="col">Normal</th><th scope="col">Monte Carlo</th><th scope="col">Expected shortfall (historical)</th></tr></thead>
           <tbody>{([95, 99] as const).map(l => <tr key={l}><th scope="row">{l}% VaR</th>
-            {(['historical', 'parametric', 'monte_carlo'] as const).map(k => <td key={k}>{pc(out[`var${l}_${k}`])}<br /><span className="small muted">{rs(out[`var${l}_${k}_rs`])}</span></td>)}
+            {(['historical', 'parametric', 'monte_carlo'] as const).map(k => <td key={k}>{pc(out[`var${l}_${k}`])}<span className="pf-sub">{rs(out[`var${l}_${k}_rs`])}</span></td>)}
             <td>{pc(out[`es${l}_historical`])}</td></tr>)}</tbody>
         </table>
       </TableWrap>
@@ -53,7 +56,7 @@ export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
         </table>
       </TableWrap>
       <h3 className="h3">Worst stretches in this history</h3>
-      <ul>{out.stress.map(s => <li key={s.days}>Worst {s.days}-day fall: <b>{pc(s.return)}</b> ({rs(s.rs)}), {s.from} to {s.to}</li>)}</ul>
+      <ul className="pf-notes">{out.stress.map(s => <li key={s.days}>Worst {s.days}-day fall: <b>{pc(s.return)}</b> ({rs(s.rs)}), {s.from} to {s.to}</li>)}</ul>
     </>}
     <details className="fold"><summary>How value at risk is worked out</summary>
       <p className="small">Three ways: from the portfolio’s own history, from a normal distribution with the holdings’ volatilities and correlations, and from
@@ -62,66 +65,114 @@ export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
 }
 
 type Flow = { date: string; amount: string; index: string }
+type Saved = { flows: Flow[]; nav: string; navDate: string; navIndex: string }
 const KEY = 'stock-model-builder:fund-flows:v1'  // old app name kept on purpose: a new key would empty saved data
-const load = (): { flows: Flow[]; nav: string; navDate: string; navIndex: string } => {
-  try { const v = JSON.parse(localStorage.getItem(KEY) ?? ''); if (v && Array.isArray(v.flows)) return v } catch { /* none saved */ }
-  return { flows: [{ date: '', amount: '', index: '' }], nav: '', navDate: '', navIndex: '' }
+const BLANK: Flow = { date: '', amount: '', index: '' }
+const load = (): Saved => {
+  try { const v = JSON.parse(localStorage.getItem(KEY) ?? ''); if (v && Array.isArray(v.flows) && v.flows.length) return v } catch { /* none saved */ }
+  return { flows: [BLANK], nav: '', navDate: '', navIndex: '' }
 }
+/** "-10,00,000", "Rs 5,000" or "−2.5" as a number; null when empty or not a number. */
+const amt = (s: string) => {
+  const t = s.replace(/^\s*(rs\.?|₹)/i, '').replace(/[,\s]/g, '').replace(/^[−–]/, '-')
+  return t && Number.isFinite(Number(t)) ? Number(t) : null
+}
+const notNum = (s: string) => s.trim() !== '' && amt(s) == null
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const kind = (f: Flow) => { const a = amt(f.amount); return a == null || a === 0 ? '' : a < 0 ? 'Capital call' : 'Distribution' }
 
 /** Portfolio: a fund's returns from its cash flows (fund.py). Kept in this browser. */
 export function FundReturnsSection() {
   const [st, setSt] = useState(load)
   const [out, setOut] = useState<FundOut | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(st)) } catch { /* storage unavailable: not kept */ } }, [st])
-  const num = (s: string) => { const n = Number(s.replace(/,/g, '').trim()); return s.trim() && Number.isFinite(n) ? n : null }
+  // any edit makes the last results stale, so they go until Calculate is pressed again
+  const change = (f: (s: Saved) => Saved) => { setSt(f); setOut(null); setError(null) }
+  const edit = (i: number, k: keyof Flow, v: string) => change(s => ({ ...s, flows: s.flows.map((f, j) => j === i ? { ...f, [k]: v } : f) }))
+  const drop = (i: number) => change(s => ({ ...s, flows: s.flows.length > 1 ? s.flows.filter((_, j) => j !== i) : [BLANK] }))
   async function run() {
     setError(null); setOut(null)
-    const flows = st.flows.filter(f => f.date && num(f.amount) != null).map(f => ({ date: f.date, amount: num(f.amount)!, index: num(f.index) }))
-    try {
-      setOut(await api<FundOut>('/api/fund', postJson({ flows, nav: num(st.nav), nav_date: st.navDate || null, index: num(st.navIndex) })))
-    } catch (e) { setError((e as Error).message) }
+    const flows: { date: string; amount: number; index: number | null }[] = [], bad: string[] = []
+    st.flows.forEach((f, i) => {
+      if (!f.date && !f.amount.trim() && !f.index.trim()) return  // a blank row is left out
+      const a = amt(f.amount), x = amt(f.index)
+      if (!DAY.test(f.date)) bad.push(`Flow ${i + 1}: enter its date.`)
+      else if (a == null || a === 0) bad.push(`Flow ${i + 1}: enter the amount (negative for money paid in, positive for money paid out).`)
+      else if (f.index.trim() && !(x! > 0)) bad.push(`Flow ${i + 1}: the Nifty level must be a number above 0.`)
+      else flows.push({ date: f.date, amount: a, index: f.index.trim() ? x : null })
+    })
+    const nav = amt(st.nav), navIndex = amt(st.navIndex)
+    if (notNum(st.nav) || (nav != null && nav < 0)) bad.push('The value still held must be a number, 0 or more.')
+    if (st.navDate && !DAY.test(st.navDate)) bad.push('Enter a whole date for the value still held.')
+    if (notNum(st.navIndex) || (navIndex != null && navIndex <= 0)) bad.push('The Nifty level on the NAV date must be a number above 0.')
+    if (!flows.length && !bad.length) bad.push('Add at least one cash flow with a date and an amount.')
+    if (bad.length) return setError(bad.join(' '))
+    setBusy(true)
+    try { setOut(await api<FundOut>('/api/fund', postJson({ flows, nav, nav_date: st.navDate || null, index: navIndex }))) }
+    catch (e) { setError((e as Error).message) }
+    finally { setBusy(false) }
   }
   // the NAV is a value on a date after the flows: the server refuses one dated before the last flow
   const last = st.flows.map(f => f.date).filter(Boolean).sort().at(-1) ?? ''
   const early = !!st.navDate && !!last && st.navDate < last
-  const edit = (i: number, k: keyof Flow, v: string) => setSt(s => ({ ...s, flows: s.flows.map((f, j) => j === i ? { ...f, [k]: v } : f) }))
+  // data-l: the column's name, shown above the input when a phone stacks the row
+  const cell = (l: string, input: ReactNode) => <td data-l={l}>{input}</td>
   return <section className="blk" id="fund" aria-labelledby="fund-h">
     <h2 id="fund-h">Fund returns</h2>
     <p className="why">Returns of a private-equity or venture fund (or any investment) from its dated cash flows and the value still held.</p>
-    <TableWrap label="Fund cash flows and value still held">
-      <table className="deal-table deal-edit fund-t">
-        <thead><tr><th scope="col">Date</th><th scope="col">Amount (− call, + distribution)</th><th scope="col">Nifty that day (optional)</th><td /></tr></thead>
+    <div className="pf-grid-wrap">
+      <table className="pf-grid fund-t">
+        <thead><tr><th scope="col">Cash flow</th><th scope="col">Date</th><th scope="col">Amount, Rs <span className="pf-sub">− paid in · + paid out</span></th>
+          <th scope="col">Nifty 50 that day <span className="pf-sub">optional, for PME</span></th><th scope="col"><span className="sr">Remove</span></th></tr></thead>
         <tbody>{st.flows.map((f, i) => <tr key={i}>
-          <td><input className="cell-in" type="date" aria-label={`Flow ${i + 1} date`} value={f.date} onChange={e => edit(i, 'date', e.target.value)} /></td>
-          <td><input className="cell-in" inputMode="decimal" aria-label={`Flow ${i + 1} amount`} value={f.amount} onChange={e => edit(i, 'amount', e.target.value)} /></td>
-          <td><input className="cell-in" inputMode="decimal" aria-label={`Flow ${i + 1} index level`} value={f.index} onChange={e => edit(i, 'index', e.target.value)} /></td>
-          <td><button type="button" className="link small" onClick={() => setSt(s => ({ ...s, flows: s.flows.filter((_, j) => j !== i) }))} aria-label={`Remove flow ${i + 1}`}>Remove</button></td>
-        </tr>)}
-          <tr className="fund-nav-h"><th scope="rowgroup" colSpan={4}>Value still held (NAV), on its date</th></tr>
-          <tr>
-            <td><input className="cell-in" type="date" aria-label="NAV date" min={last || undefined} value={st.navDate} aria-invalid={early || undefined}
-              aria-describedby={early ? 'fund-nav-msg' : undefined} onChange={e => setSt(s => ({ ...s, navDate: e.target.value }))} /></td>
-            <td><input className="cell-in" inputMode="decimal" aria-label="Value still held (NAV)" value={st.nav} onChange={e => setSt(s => ({ ...s, nav: e.target.value }))} /></td>
-            <td><input className="cell-in" inputMode="decimal" aria-label="Nifty on the NAV date" value={st.navIndex} onChange={e => setSt(s => ({ ...s, navIndex: e.target.value }))} /></td><td /></tr>
-        </tbody>
+          <th scope="row">Flow {i + 1}{kind(f) && <span className="pf-sub">{kind(f)}</span>}</th>
+          {cell('Date', <input className="pf-in" type="date" min="1900-01-01" max="2200-12-31" aria-label={`Flow ${i + 1} date`} value={f.date} onChange={e => edit(i, 'date', e.target.value)} />)}
+          {cell('Amount, Rs', <input className="pf-in num" inputMode="decimal" placeholder="-10,00,000" aria-label={`Flow ${i + 1} amount`} aria-invalid={notNum(f.amount) || undefined}
+            value={f.amount} onChange={e => edit(i, 'amount', e.target.value)} />)}
+          {cell('Nifty 50', <input className="pf-in num" inputMode="decimal" aria-label={`Flow ${i + 1} index level`} aria-invalid={notNum(f.index) || undefined}
+            value={f.index} onChange={e => edit(i, 'index', e.target.value)} />)}
+          <td className="pf-x-cell"><button type="button" className="pf-x" onClick={() => drop(i)} aria-label={`Remove flow ${i + 1}`}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg></button></td>
+        </tr>)}</tbody>
+        <tfoot><tr>
+          <th scope="row">Value still held<span className="pf-sub">NAV, on its date</span></th>
+          {cell('NAV date', <input className="pf-in" type="date" min={last || '1900-01-01'} max="2200-12-31" aria-label="NAV date" value={st.navDate} aria-invalid={early || undefined}
+            aria-describedby={early ? 'fund-nav-msg' : undefined} onChange={e => change(s => ({ ...s, navDate: e.target.value }))} />)}
+          {cell('Value, Rs', <input className="pf-in num" inputMode="decimal" aria-label="Value still held (NAV)" aria-invalid={notNum(st.nav) || undefined}
+            value={st.nav} onChange={e => change(s => ({ ...s, nav: e.target.value }))} />)}
+          {cell('Nifty 50', <input className="pf-in num" inputMode="decimal" aria-label="Nifty on the NAV date" aria-invalid={notNum(st.navIndex) || undefined}
+            value={st.navIndex} onChange={e => change(s => ({ ...s, navIndex: e.target.value }))} />)}
+          <td className="pf-x-cell" />
+        </tr></tfoot>
       </table>
-    </TableWrap>
+    </div>
     {early && <p id="fund-nav-msg" className="field-msg">Date the NAV on or after the last cash flow ({last}).</p>}
-    <p><button type="button" className="btn" onClick={() => setSt(s => ({ ...s, flows: [...s.flows, { date: '', amount: '', index: '' }] }))}>Add a cash flow</button>
-      {' '}<button type="button" className="primary" onClick={run}>Calculate returns</button></p>
+    <div className="pf-act">
+      <button type="button" className="btn" onClick={() => change(s => ({ ...s, flows: [...s.flows, BLANK] }))}>+ Add a cash flow</button>
+      <button type="button" className="primary" onClick={run} disabled={busy}>{busy ? 'Calculating…' : 'Calculate returns'}</button>
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
     {out?.error && <p className="error" role="alert">{out.error}</p>}
-    {out && !out.error && <TableWrap label="Fund returns"><table className="deal-table"><tbody>
-      <tr><th scope="row">Paid in · distributed · still held</th><td>{money(out.paid_in)} · {money(out.distributed)} · {money(out.nav)}</td></tr>
-      <tr className="tot"><th scope="row">IRR</th><td>{pc(out.irr)}</td></tr>
-      <tr><th scope="row">TVPI (total value / paid in)</th><td>{out.tvpi.toFixed(2)}x</td></tr>
-      <tr><th scope="row">DPI (distributed / paid in)</th><td>{out.dpi.toFixed(2)}x</td></tr>
-      <tr><th scope="row">RVPI (still held / paid in)</th><td>{out.rvpi.toFixed(2)}x</td></tr>
-      <tr><th scope="row">Public market equivalent (Kaplan–Schoar)</th><td>{out.pme == null ? 'add the Nifty level on every date' : `${out.pme.toFixed(2)}: ${out.pme >= 1 ? 'beat' : 'lagged'} the Nifty`}</td></tr>
-    </tbody></table></TableWrap>}
+    {out && !out.error && <div className="pf-fund-out" aria-live="polite">
+      <dl className="pf-kpis">
+        <Kpi k={<T k="irr" />} v={pc(out.irr)} tone="ours" sub={out.irr == null ? 'Needs money back: a distribution or a value still held' : 'A year, from each flow’s date'} />
+        <Kpi k="TVPI" v={`${out.tvpi.toFixed(2)}x`} sub="Total value ÷ paid in" />
+        <Kpi k="DPI" v={`${out.dpi.toFixed(2)}x`} sub="Distributed ÷ paid in" />
+        <Kpi k="RVPI" v={`${out.rvpi.toFixed(2)}x`} sub="Still held ÷ paid in" />
+        <Kpi k={<>Public market equivalent</>} v={out.pme == null ? '–' : out.pme.toFixed(2)}
+          sub={out.pme == null ? 'Add the Nifty level on every date, the NAV date too' : `Kaplan–Schoar: ${out.pme >= 1 ? 'ahead of' : 'behind'} the Nifty 50`} />
+      </dl>
+      <p className="small muted">Paid in Rs {money(out.paid_in)} · distributed Rs {money(out.distributed)} · still held Rs {money(out.nav)}.</p>
+    </div>}
     <details className="fold"><summary>How to fill it in</summary>
-      <p className="small">Capital calls are negative, distributions positive; then the value still held on its date. Add the Nifty’s level on each date to compare
-        with the index (public market equivalent). Kept in this browser.</p></details>
+      <p className="small">Capital calls (money you paid in) are negative, distributions (money paid back to you) positive; then the value still held on its date.
+        Add the Nifty’s level on each date to compare with the index: the public market equivalent (PME) is above 1 when the fund did better than the
+        same money in the Nifty 50. Blank rows are left out. Kept in this browser.</p></details>
   </section>
+}
+
+function Kpi({ k, v, sub, tone = '' }: { k: ReactNode; v: string; sub?: ReactNode; tone?: string }) {
+  return <div className="pf-kpi"><dt>{k}</dt><dd className={`num ${tone}`}>{v}</dd>{sub && <dd className="small muted">{sub}</dd>}</div>
 }
