@@ -11,6 +11,7 @@ import { Notice } from './ui/Notice'
 import { TableWrap } from './ui/Table'
 
 const HOSTED = import.meta.env.VITE_DEMO === '1'
+const NSE_PIT = 'https://www.nseindia.in/companies-listing/corporate-filings-insider-trading' // NSE's own page of insider-trade filings
 
 /** What backend/insiders.py view() sends. Money in Rs; pct is % of all shares; dates ISO. */
 interface Who { symbol: string | null; name: string | null; slug: string | null }
@@ -110,7 +111,7 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
       actions={local && !HOSTED && d && d.companies.some(c => c.symbol) ? (walk?.state === 'running'
         ? <button type="button" className="btn" onClick={stop}>Stop</button>
         : <button type="button" className="btn" onClick={refresh}>Refresh all</button>) : undefined} />
-    {error && <Notice kind="error">Couldn’t load this page: {error}</Notice>}
+    {error && <Notice kind="error" title="This page couldn’t be loaded." action={<button type="button" className="btn" onClick={load}>Try again</button>}>{error}</Notice>}
     {walk && <p className="small" role="status" aria-live="polite">
       {walk.state === 'running' ? (walk.step ?? 'Starting…')
         : walk.state === 'stopped' ? 'Stopped. What was read so far is shown; the rest keep their last reading.'
@@ -118,14 +119,17 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
         : `Done: ${walk.checked ?? 0} ${walk.checked === 1 ? 'company' : 'companies'} read${walk.asked != null && walk.checked ? `, ${walk.asked} asked of NSE (the rest were read in the last 6 hours)` : ''}${walk.missed.length ? `; not read: ${walk.missed.join(', ')}` : ''}.`}</p>}
     {d && local && d.companies.some(c => c.symbol) && <p className="small muted">NSE’s insider-trade and SAST lists, as last read on this computer{oldest ? <>: the oldest reading is from {clock(oldest)}</> : ''}.</p>}
     {d && !local && <Notice kind="info" title="The online app shows only what the exchanges publish as files and feeds">
-      Today’s bulk and block deal files and today’s filings in NSE’s insider, takeover and pledge feeds and NSE’s and BSE’s announcement feeds. Each company’s full list of insider trades, SAST disclosures
-      and pledges comes from NSE’s data service, which this shared site doesn’t read: the app on your computer reads them, or open a company’s Events &amp; disclosures page for links to NSE.</Notice>}
+      Here: today’s bulk and block deal files, and today’s insider, takeover and pledge filings in NSE’s and BSE’s feeds. Each company’s full list of
+      insider trades, SAST disclosures and pledges is on <a href={NSE_PIT} target="_blank" rel="noreferrer">NSE’s insider trading page</a>; the app on
+      your computer reads those lists for you.</Notice>}
     {d?.problems.length ? <Notice kind="warn">Today’s deal files or filing feeds couldn’t all be read: {d.problems.join(' ')}</Notice> : null}
     {d && <>
       <nav className="ix-jump" aria-label="Lists">{jump.map(([id, label, n]) => <a key={id} className="chip-b" href={`#${id}`}>{label}<span className="cnt">{n}</span></a>)}</nav>
       {local && <>
         <Block id="ins-net" n={d.companies.length} title="Net promoter buying" note="Promoters’ purchases less their sales, biggest 12-month buying first."
           how="By trade date, in Rs crore and as % of all shares (from the share count in the filings). Gifts, pledges and transfers that are not a purchase or a sale are left out. Pledged is from the latest shareholding filing read on each company’s Shareholding page.">
+          {!read.length && unread > 0 && <p className="mk-empty">No company’s insider trades have been read on this computer yet. Refresh all, at the top of the page,
+            reads NSE’s lists, one request a second.</p>}
           <Grid label="Net promoter buying by company" units="Rs crore; % of all shares" rows={d.companies} id={r => r.slug ?? r.name ?? ''} first={{ k: 'n12', dir: -1 }} cols={[
             { k: 'name', h: 'Company', txt: true, v: r => r.name, show: company },
             { k: 'n3', h: '3 months', v: r => r.read ? r.net_3m : null, show: r => r.read ? net(r.net_3m) : '–' },
@@ -140,12 +144,12 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
         </Block>
         {(['buys', 'sells'] as const).map(side => <Block key={side} id={`ins-${side}`} title={side === 'buys' ? 'Biggest insider buys' : 'Biggest insider sells'}
           note={`The largest ${side === 'buys' ? 'purchases' : 'sales'} by promoters, directors, key staff and their families in the last 12 months, by value.`}>
-          <Trades rows={d[side]} />
+          <Trades rows={d[side]} empty={`No insider ${side === 'buys' ? 'purchase' : 'sale'} in the lists read for your companies.`} />
         </Block>)}
         <Block id="ins-fell" n={d.fell.length} title="Promoters bought in the market while the price fell"
           note="Promoters’ open-market purchases in the last 6 months, in companies whose price fell over that time."
           how="The fall is the close on the last purchase against the close 3 months before the first (from the daily prices saved with the model), or, without saved prices, the price they paid on their last buying day against their first. It shows what they did, not what the price will do.">
-          <Grid label="Promoters bought while the price fell" units="Rs crore" rows={d.fell} id={r => `${r.slug}`} first={{ k: 'ch', dir: 1 }} cols={[
+          <Grid label="Promoters bought while the price fell" units="Rs crore" rows={d.fell} empty="No promoter bought in the market while the price fell, in the lists read." id={r => `${r.slug}`} first={{ k: 'ch', dir: 1 }} cols={[
             { k: 'name', h: 'Company', txt: true, v: r => r.name, show: company },
             { k: 'ch', h: 'Price change', v: r => r.change, show: r => <span className="bad">{pct(r.change * 100)}</span> },
             { k: 'basis', h: 'Price read from', txt: true, v: r => r.basis, show: r => r.basis === 'prices' ? 'Saved daily prices' : 'Prices they paid' },
@@ -158,7 +162,7 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
         <Block id="ins-pledges" n={d.pledges.length} title="Pledges created, released and invoked"
           note="Pledge filings in the insider-trade lists in the last 12 months."
           how="Created: shares given to a lender as security. Released: given back. Invoked: the lender took (and may sell) them.">
-          <Grid label="Pledges" units="% of all shares" rows={d.pledges} id={r => `${r.slug}${r.person}${r.to}${r.quantity}`} first={{ k: 'to', dir: -1 }} cols={[
+          <Grid label="Pledges" units="% of all shares" rows={d.pledges} empty="No pledge created, released or invoked in the lists read." id={r => `${r.slug}${r.person}${r.to}${r.quantity}`} first={{ k: 'to', dir: -1 }} cols={[
             { k: 'to', h: 'Date', txt: true, v: r => r.to, show: r => day(r.to) },
             { k: 'name', h: 'Company', txt: true, v: r => r.name, show: company },
             { k: 'person', h: 'By', txt: true, v: r => r.person, show: r => <>{r.person}{r.category && <span className="small muted"> · {r.category}</span>}</> },
@@ -171,7 +175,7 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
         <Block id="ins-sast" n={d.crossings.length} title="Holdings crossing 5%, 10% or 25% (SAST)"
           note="Filings of the last two years where a holder’s stake went past 5%, 10% or 25%, either way."
           how="Crossing 25% means an open offer to the other shareholders. Before is worked out from the stake after and the change filed.">
-          <Grid label="SAST crossings" units="% of all shares" rows={d.crossings} id={r => `${r.slug}${r.person}${r.to}${r.level}`} first={{ k: 'to', dir: -1 }} cols={[
+          <Grid label="SAST crossings" units="% of all shares" rows={d.crossings} empty="No holder crossed 5%, 10% or 25% in the lists read." id={r => `${r.slug}${r.person}${r.to}${r.level}`} first={{ k: 'to', dir: -1 }} cols={[
             { k: 'to', h: 'Date', txt: true, v: r => r.to, show: r => day(r.to) },
             { k: 'name', h: 'Company', txt: true, v: r => r.name, show: company },
             { k: 'person', h: 'Holder', txt: true, v: r => r.person, show: r => <>{r.person}{r.promoter && <span className="small muted"> · promoter</span>}</> },
@@ -184,7 +188,7 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
       </>}
       <Block id="ins-deals" title="Today’s bulk and block deals in your companies"
         note={<>From NSE’s published deal files for the last trading day. History: <a href={d.deals_history} target="_blank" rel="noreferrer">NSE’s bulk and block deals page</a>.</>}>
-        <Grid label="Bulk and block deals" units="Rs; value Rs crore" rows={d.deals} id={r => `${r.kind}${r.symbol}${r.client}${r.side}${r.quantity}${r.price}`} first={{ k: 'v', dir: -1 }} cols={[
+        <Grid label="Bulk and block deals" units="Rs; value Rs crore" rows={d.deals} empty="No bulk or block deal in your companies on the last trading day." id={r => `${r.kind}${r.symbol}${r.client}${r.side}${r.quantity}${r.price}`} first={{ k: 'v', dir: -1 }} cols={[
           { k: 'sym', h: 'Company', txt: true, v: r => r.symbol, show: r => { const s = libSlug.get(r.symbol); return s ? <a href={pathOf(s, 'events')}>{r.company}</a> : r.company } },
           { k: 'client', h: 'Client', txt: true, v: r => r.client },
           { k: 'side', h: 'Bought or sold', txt: true, v: r => r.side },
@@ -194,17 +198,17 @@ export default function Insiders({ models }: { models: ModelSummary[] | null }) 
           { k: 'v', h: 'Value', v: r => r.value_cr, show: r => dec2(r.value_cr) },
           { k: 'date', h: 'Date', txt: true, v: r => r.date, show: r => day(r.date) },
         ]} />
-        <h3>Clients in two or more of your companies</h3>
-        {d.repeats.length ? <ul className="small">{d.repeats.map(x => <li key={x.client}><b>{x.client}</b>: {x.symbols.join(', ')} · Rs {dec2(x.value_cr)} crore in {x.deals.length} deals</li>)}</ul>
-          : <p className="small muted">None today: no client traded more than one of your companies in the deal files.</p>}
+        <h3 className="rk-h3">Clients in two or more of your companies</h3>
+        {d.repeats.length ? <ul className="small ins-list">{d.repeats.map(x => <li key={x.client}><b>{x.client}</b>: {x.symbols.join(', ')} · Rs {dec2(x.value_cr)} crore in {x.deals.length} deals</li>)}</ul>
+          : <p className="mk-empty">None today: no client traded more than one of your companies in the deal files.</p>}
       </Block>
       <Block id="ins-filings" n={d.filings.length} title="Today’s insider, takeover and pledge filings"
         note="The latest insider-trade, SAST and pledge filings in your companies."
         how="From NSE’s own feeds of each, and from NSE’s and BSE’s announcement feeds. Trading-window closures are left out.">
-        {d.filings.length ? <ul className="small">{d.filings.map(f => <li key={f.link + f.exchange}>
+        {d.filings.length ? <ul className="small ins-list">{d.filings.map(f => <li key={f.link + f.exchange}>
           <a href={f.link} target="_blank" rel="noreferrer">{f.company}</a> ({f.exchange}{f.published ? `, ${clock(f.published)}` : ''}): {f.kinds.map(k => KIND[k]).join(', ')}.
           <span className="muted"> {(f.text || f.subject).slice(0, 220)}</span></li>)}</ul>
-          : <p className="small muted">None in the feeds right now. The feeds carry only the latest filings, so earlier ones are on each company’s Events &amp; disclosures page.</p>}
+          : <p className="mk-empty">None in the feeds right now. The feeds carry only the latest filings, so earlier ones are on each company’s Events &amp; disclosures page.</p>}
       </Block>
     </>}
     <Explain />
@@ -221,8 +225,8 @@ function Block({ id, title, note, how, n, children }: { id: string; title: strin
   </section>
 }
 
-function Trades({ rows }: { rows: Trade[] }) {
-  return <Grid label="Insider trades" units="Rs crore; % of all shares" rows={rows} id={r => `${r.slug}${r.person}${r.to}${r.quantity}${r.value}`} first={{ k: 'v', dir: -1 }} cols={[
+function Trades({ rows, empty }: { rows: Trade[]; empty: string }) {
+  return <Grid label="Insider trades" units="Rs crore; % of all shares" rows={rows} empty={empty} id={r => `${r.slug}${r.person}${r.to}${r.quantity}${r.value}`} first={{ k: 'v', dir: -1 }} cols={[
     { k: 'to', h: 'Date', txt: true, v: r => r.to, show: r => day(r.to) },
     { k: 'name', h: 'Company', txt: true, v: r => r.name, show: company },
     { k: 'person', h: 'By', txt: true, v: r => r.person, show: r => <>{r.person}{r.category && <span className="small muted"> · {r.category}</span>}</> },
@@ -236,9 +240,9 @@ function Trades({ rows }: { rows: Trade[] }) {
 
 interface Col<R> { k: string; h: ReactNode; v: (r: R) => number | string | null; show?: (r: R) => ReactNode; txt?: boolean }
 /** A sortable table: click a heading to sort by it, again to reverse; empty values always last. */
-function Grid<R>({ label, units, rows, cols, id, first }: { label: string; units: string; rows: R[]; cols: Col<R>[]; id: (r: R) => string; first: { k: string; dir: 1 | -1 } }) {
+function Grid<R>({ label, units, rows, cols, id, first, empty = 'None.' }: { label: string; units: string; rows: R[]; cols: Col<R>[]; id: (r: R) => string; first: { k: string; dir: 1 | -1 }; empty?: string }) {
   const [sort, setSort] = useState(first)
-  if (!rows.length) return <p className="small muted">None.</p>
+  if (!rows.length) return <p className="mk-empty">{empty}</p>
   const col = cols.find(c => c.k === sort.k) ?? cols[0]
   const sorted = [...rows].sort((a, b) => {
     const x = col.v(a), y = col.v(b)
