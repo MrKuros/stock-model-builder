@@ -11,6 +11,7 @@ import type { Company } from './Portfolio'
 /** Save the opening holdings and the whole transaction list; true when saved. */
 export type SaveAll = (opening: Holding[], txns: Txn[], done: ReactNode) => Promise<boolean>
 
+const DEMO = import.meta.env.VITE_DEMO === '1'
 const TYPES: Record<TxnType, string> = { buy: 'Buy', sell: 'Sell', dividend: 'Dividend received', bonus: 'Bonus', split: 'Split' }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const day = (d: string) => `${+d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`
@@ -260,7 +261,7 @@ function TxnForm({ init, companies, title, onSave, onCancel }: {
     const s = t.symbol.trim().toUpperCase()
     if (!/^\d{4}-\d{2}-\d{2}$/.test(t.date)) return setBad('Enter the date.')
     if (!corp && t.date > today()) return setBad('That date is in the future: check the year.')
-    if (!s) return setBad('Enter an NSE symbol (or a BSE scrip code).')
+    if (!s) return setBad(DEMO ? 'Pick one of your companies, or enter its identifier.' : 'Enter an NSE symbol (or a BSE scrip code).')
     const out: Txn = { ...t, symbol: s, qty: 0, price: 0, charges: 0, ratio: null }
     if (corp) {
       const a = num(f.a), b = num(f.b)
@@ -285,7 +286,7 @@ function TxnForm({ init, companies, title, onSave, onCancel }: {
       <div className="field"><label className="field-l" htmlFor="tx-type">Type</label><span className="field-box">
         <select id="tx-type" className="field-in" value={t.type} onChange={e => setT({ ...t, type: e.target.value as TxnType })}>
           {Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></span></div>
-      <div className="field"><label className="field-l" htmlFor="tx-sym">Symbol</label><span className="field-box">
+      <div className="field"><label className="field-l" htmlFor="tx-sym">{DEMO ? 'Company identifier' : 'Symbol'}</label><span className="field-box">
         <input id="tx-sym" className="field-in" value={t.symbol} onChange={e => setT({ ...t, symbol: e.target.value })} list="tx-syms" autoComplete="off" spellCheck={false} /></span></div>
       <datalist id="tx-syms">{companies.map(c => <option key={c.symbol} value={c.symbol}>{c.name}</option>)}</datalist>
       {corp ? <>
