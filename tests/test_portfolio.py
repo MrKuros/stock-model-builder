@@ -195,6 +195,8 @@ class Returns(unittest.TestCase):
         self.assertIsNone(s["total"]["xirr"])
         self.assertIn("no buy date", s["total"]["why"])
         self.assertEqual(s["total"]["put_in"], 1000)
+        two = ledger.summary([{"symbol": "A", "qty": 10, "cost": 100}, {"symbol": "B", "qty": 5, "cost": 50}], [], {"A": 120, "B": 60}, today="2026-01-01")
+        self.assertEqual(two["total"]["why"], "an opening holding has no buy date (A, B)", "each reason said once")
 
     def test_series_counts_shares_in_todays_terms(self):
         txns = [t("2025-01-01", "A", "buy", 10, 100), t("2025-01-08", "A", "split", ratio=[2, 1])]

@@ -241,7 +241,9 @@ def returns(b, prices, today=None, nifty=None):
              "put_in": put_in, "taken_out": taken,
              "absolute": (value + taken - put_in) / put_in if priced and put_in > 0 else None,
              "xirr": xirr(all_flows + [(today, value)]) if all_ok and all_flows else None,
-             "why": None if all_ok else ", ".join(f"{r['symbol']} ({r['why']})" for r in rows if r["why"]),
+             # each reason once, with the holdings it applies to: "an opening holding has no buy date (TITAN, HDFCBANK)"
+             "why": None if all_ok else "; ".join(f"{w} ({', '.join(r['symbol'] for r in rows if r['why'] == w)})"
+                                                  for w in dict.fromkeys(r["why"] for r in rows if r["why"])),
              "bench_value": tv, "bench_xirr": tx}
     return {"rows": rows, "total": total}
 
