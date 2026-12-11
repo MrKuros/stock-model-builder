@@ -140,11 +140,11 @@ ul.passed li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseli
 .pchart-top .chips { margin: 0; }
 .pchart-top .key2 { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .pchart-top .key2 i { display: inline-block; width: 14px; height: 0; vertical-align: middle; margin-right: 6px; border-top: 2px solid; }
-.pchart-top .k-px { border-color: var(--market); }
-.pchart-top .k-nifty { border-color: var(--ink-3); border-top-style: dashed; }
-.pchart-top .k-fv { border-color: var(--ours); }
-.pchart-top .k-ma50 { border-color: var(--s3); }
-.pchart-top .k-ma200 { border-color: var(--s4); }
+.pchart-top .key2 i.k-px { border-color: var(--market); }
+.pchart-top .key2 i.k-nifty { border-color: var(--ink-3); border-top-style: dashed; }
+.pchart-top .key2 i.k-fv { border-color: var(--ours); }
+.pchart-top .key2 i.k-ma50 { border-color: var(--s3); }
+.pchart-top .key2 i.k-ma200 { border-color: var(--s4); }
 .pchart-avg { margin: 0 0 8px; }
 .pchart .ma50 { fill: none; stroke: var(--s3); stroke-width: 1.2; }
 .pchart .ma200 { fill: none; stroke: var(--s4); stroke-width: 1.2; }
