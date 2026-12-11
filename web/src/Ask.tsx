@@ -81,7 +81,7 @@ export default function AskPage({ parsed, doc, setDoc, slug }: Props) {
   return (
     <>
       <PageHead page="ask"
-        answer={<>The financial statements{doc.reports.length ? <> and {doc.reports.length} document{doc.reports.length > 1 ? 's' : ''} ({pages.toLocaleString('en-IN')} pages)</> : ''} searchable.
+        answer={<>Answers come from the financial statements{doc.reports.length ? <> and {doc.reports.length} document{doc.reports.length > 1 ? 's' : ''} ({pages.toLocaleString('en-IN')} pages)</> : ''}.
           {list.length ? ` ${ok} of ${list.length} question${list.length > 1 ? 's' : ''} answered.` : ''}</>} />
       <section className="blk first" aria-labelledby="ask-h">
         <h2 id="ask-h" className="sr">Ask a question</h2>
