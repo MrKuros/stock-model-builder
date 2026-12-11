@@ -33,6 +33,6 @@
 @media (max-width: 760px) { .cr-add { padding: var(--sp-3) var(--sp-4); } .cr-add .feed-row .cell-in.wide { width: 100%; } }
 .ev-filter select { flex: 0 1 28rem; }
 /* a note under a table never touches the table */
-.table-wrap + p.small, .table-wrap + .ev-more { margin-top: var(--sp-2); }
+.blk:is([aria-labelledby^="ev-"], [aria-labelledby^="dv-"]) :is(.table-wrap + p.small, .table-wrap + .ev-more, .ev-more + p.small) { margin-top: var(--sp-2); }
 /* a phone: text columns keep a readable width and the table scrolls in its box, not five-line cells */
-@media (max-width: 760px) { .ev-table th.t, .ev-table td.t { min-width: 16ch; } }
+@media (max-width: 760px) { .ev-table th.t, .ev-table td.t:not(.src) { min-width: 16ch; } }
