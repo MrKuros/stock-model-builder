@@ -43,18 +43,25 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
   }, [slugs])
   const all = latestRows(models ?? []).sort((a, b) => name(a).localeCompare(name(b)))
   const cos = models ? picked(models, slugs) : []
+  const [gone, setGone] = useState<string[]>([]) // picks in the address that aren't in the library: dropped once, and said
+  useEffect(() => {
+    if (!models) return
+    const have = new Set(cos.map(r => slugOf(r.id))), miss = slugs.filter(s => !have.has(s))
+    if (miss.length) { setGone(miss); setSlugs(slugs.filter(s => have.has(s))) }
+  }, [models]) // eslint-disable-line react-hooks/exhaustive-deps
   const names = cos.map(name)
   const { rows, mixed } = rowsFor(cos)
   // a measure none of them has (no saved prices: RSI) is left out; shareholding stays, to link the pages that read it
   const shown = rows.filter(r => cos.some(c => r.of(c) != null || notRead(c, r.key)))
   const wins = cos.map((_, i) => rows.filter(r => best(r, cos).has(i)).length)
   const ranked = rows.filter(r => best(r, cos).size > 0).length
-  const lead = wins.indexOf(Math.max(...wins))
+  const top = Math.max(...wins), leads = cos.map((_, i) => i).filter(i => wins[i] === top) // ties all lead
 
   const answer = models == null ? null : all.length < 2 ? <>Your library has {all.length ? 'one company' : 'no companies'}: add at least two to compare them.</>
     : cos.length < 2 ? <>Pick {cos.length ? 'at least one more company' : 'two to five companies'} from your library to see them side by side.</>
     : !ranked ? <>{names.join(', ')}: no measure has values for two of them yet.</>
-    : <>Of {ranked} measures with a better direction, <b>{names[lead]}</b> has the best value on {wins[lead]}; {cos.map((_, i) => i).filter(i => i !== lead)
+    : <>Of {ranked} measures with a better direction, {leads.map((i, k) => <span key={i}>{k ? (k === leads.length - 1 ? ' and ' : ', ') : ''}<b>{names[i]}</b></span>)}{' '}
+      {leads.length > 1 ? `tie with the best value on ${top} each` : `has the best value on ${top}`}{cos.length > leads.length ? '; ' : ''}{cos.map((_, i) => i).filter(i => !leads.includes(i))
       .map(i => `${names[i]} on ${wins[i]}`).join(', ')}.</>
 
   const download = () => downloadCsv(`compare-${slugs.join('-').slice(0, 80)}.csv`, toCsv(cos, names))
@@ -66,6 +73,7 @@ export default function Compare({ models, error }: { models: ModelSummary[] | nu
         loading={models == null} answer={answer}
         next={cos.length > 1 ? <button type="button" className="btn" onClick={download}>{DL}Download for Excel (CSV)</button> : <a className="btn" href="/add">Add company</a>} />
       {error && <p className="notice-bar inline bad" role="alert">{error}</p>}
+      {gone.length > 0 && <p className="notice-bar inline" role="status">Not in your library, so left out: {gone.join(', ')}.</p>}
 
       {models != null && <Picker all={all} cos={cos} pick={setSlugs} add={s => setSlugs(x => [...x, s].slice(0, MAX))} remove={s => setSlugs(x => x.filter(y => y !== s))} />}
 
@@ -137,9 +145,15 @@ function Picker({ all, cos, pick, add, remove }: { all: ModelSummary[]; cos: Mod
   const full = cos.length >= MAX
   const submit = () => {
     const t = q.trim().toLowerCase()
-    const hit = left.find(r => name(r).toLowerCase() === t || (r.symbol ?? '').toLowerCase() === t)
-      ?? left.find(r => name(r).toLowerCase().includes(t) || (r.symbol ?? '').toLowerCase().startsWith(t))
-    if (!t || !hit) { setMsg(t ? `No company in your library matches “${q.trim()}”.` : 'Type a company’s name or NSE symbol.'); return }
+    const sym = (r: ModelSummary) => (r.symbol ?? '').toLowerCase(), nm = (r: ModelSummary) => name(r).toLowerCase()
+    // closest first: the exact name or symbol, then a symbol or name that starts with the words, then a name that has them
+    const find = (rs: ModelSummary[]) => rs.find(r => nm(r) === t || sym(r) === t) ?? rs.find(r => sym(r).startsWith(t)) ?? rs.find(r => nm(r).startsWith(t))
+      ?? rs.find(r => nm(r).includes(t))
+    const hit = t ? find(left) : undefined
+    if (!t || !hit) {
+      const had = t ? find(cos) : undefined
+      setMsg(!t ? 'Type a company’s name or NSE symbol.' : had ? `${name(had)} is already picked.` : `No company in your library matches “${q.trim()}”.`); return
+    }
     add(slugOf(hit.id)); setQ(''); setMsg(null)
   }
   return (
@@ -148,6 +162,7 @@ function Picker({ all, cos, pick, add, remove }: { all: ModelSummary[]; cos: Mod
       {cos.length > 0 && <ul className="chips cmp-picks" aria-label="Picked companies">{cos.map(r => <li key={r.id}>
         <span className="chip-b">{name(r)}{r.symbol && <span className="muted"> {r.symbol}</span>}
           <button type="button" className="cmp-x" onClick={() => remove(slugOf(r.id))} aria-label={`Remove ${name(r)}`}>×</button></span></li>)}</ul>}
+      <div className="cmp-ways">
       <form className="cmp-add" onSubmit={e => { e.preventDefault(); submit() }}>
         <label htmlFor={`${id}-q`}>{full ? `Five companies picked: remove one to add another` : 'Add a company from your library'}</label>
         <span className="cmp-row">
@@ -155,15 +170,16 @@ function Picker({ all, cos, pick, add, remove }: { all: ModelSummary[]; cos: Mod
             placeholder={left[0] ? `e.g. ${name(left[0])}${left[0].symbol ? ` or ${left[0].symbol}` : ''}` : 'Every company is picked'}
             onChange={e => { setQ(e.target.value); setMsg(null) }} aria-describedby={msg ? `${id}-m` : undefined} />
           <datalist id={`${id}-l`}>{left.map(r => <option key={r.id} value={name(r)}>{r.symbol ?? ''}</option>)}</datalist>
-          <button type="submit" className="btn" disabled={full || !q.trim()}>Add</button>
+          <button type="submit" className="btn" disabled={full || !left.length}>Add</button>
         </span>
         {msg && <span id={`${id}-m`} className="small bad" role="status">{msg}</span>}
       </form>
-      {b && <p className="cmp-add">
+      {b && <p className="cmp-add cmp-group">
         <label htmlFor={`${id}-g`}>Or compare a tag, list or index</label>
         <select id={`${id}-g`} className="sel" value="" onChange={e => byGroup(e.target.value)} aria-describedby={shown ? `${id}-n` : undefined}>
           <option value="">Pick a tag, list or index…</option><PickOptions b={b} value="" indices /></select>
         {shown && <span id={`${id}-n`} className="small" role="status">{shown}</span>}</p>}
+      </div>
       {!full && left.length > 0 && left.length <= 12 && <p className="small cmp-quick">Or pick: {left.map((r, i) => <span key={r.id}>{i ? ' · ' : ''}
         <button type="button" className="link" onClick={() => add(slugOf(r.id))}>{name(r)}</button></span>)}</p>}
     </section>

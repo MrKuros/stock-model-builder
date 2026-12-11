@@ -1,24 +1,41 @@
 /* Compare companies (Compare.tsx). */
-.cmp-picks { list-style: none; padding: 0; margin: 10px 0 12px; }
-.cmp-picks .chip-b { display: inline-flex; align-items: center; gap: 6px; padding-right: 4px; font-weight: 600; }
-.cmp-x { min-width: 32px; min-height: 32px; border: 0; border-radius: 999px; background: none; color: var(--ink-2); font: 18px/1 var(--ui); cursor: pointer; }
-.cmp-x:hover { background: var(--hover); color: var(--ink); }
-.cmp-add { display: grid; gap: 6px; max-width: 560px; }
-.cmp-add label { font-size: 14px; font-weight: 600; }
-.cmp-row { display: flex; gap: 8px; }
-.cmp-row input { flex: 1; min-width: 0; min-height: 40px; padding: 8px 10px; font: inherit; border: 1px solid var(--ink-3); border-radius: var(--r); background: var(--raise); color: var(--ink); }
-.cmp-quick { margin-top: 10px; }
+/* the picks: removable pills that wrap (never a sideways strip, so every pick and its remove button stay in view) */
+.cmp-picks { list-style: none; padding: 0; margin: var(--sp-3) 0 var(--sp-4); flex-wrap: wrap; overflow: visible; }
+.cmp-picks .chip-b { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 2px 2px 2px 14px; font-weight: 600; white-space: nowrap; }
+.cmp-picks .chip-b .muted { font-weight: 500; }
+.cmp-x { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 999px; background: none; color: var(--ink-2); font: 18px/1 var(--ui); cursor: pointer; }
+.cmp-x:hover { background: var(--hover); color: var(--flag); }
+/* two ways to add, side by side on a wide screen: by name, or a whole tag, list or index */
+.cmp-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--sp-3) var(--sp-5); max-width: 900px; align-items: start; }
+.cmp-add { display: grid; gap: 6px; margin: 0; min-width: 0; }
+.cmp-add label { font: 600 13px/1.3 var(--ui); }
+.cmp-row { display: flex; gap: var(--sp-2); }
+.cmp-row input { flex: 1; min-width: 0; min-height: 40px; padding: 8px 12px; font: inherit; border: 1px solid var(--cell-edge); border-radius: var(--r); background: var(--raise); color: var(--ink); }
+.cmp-row input:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.cmp-row input:disabled { background: var(--inset); }
+.cmp-add .btn, .cmp-add .sel { min-height: 40px; }
+.cmp-group .sel { width: 100%; }
+.cmp-quick { margin-top: var(--sp-3); }
+.cmp-page .notice-bar.inline { margin: var(--sp-5) 0 0; max-width: none; }
+/* the table: group names as quiet section rows (no sticky cell, so the row's border never breaks), the best value tinted */
 .cmp-table thead th { vertical-align: bottom; min-width: 110px; white-space: normal; }
 .cmp-table tbody th[scope="row"] { text-align: left; min-width: 180px; max-width: 280px; white-space: normal; font-weight: 400; }
-.cmp-table tr.cmp-g th { text-align: left; padding-top: 14px; font: 600 12px var(--ui); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.cmp-table tr.cmp-g th { position: static; box-shadow: none; text-align: left; padding-top: 14px; background: var(--panel);
+  font: 600 12px var(--ui); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.cmp-table tbody:first-of-type tr.cmp-g th { padding-top: 10px; }
 .cmp-table td.cmp-best { background: var(--accent-soft); font-weight: 700; }
+.cmp-page .table-wrap + details.fold { margin-top: var(--sp-4); }
 .cmp-chart .bchart path[class^="s"], .cmp-key line { fill: none; stroke-width: 1.8; stroke-linejoin: round; }
 .cmp-chart .s1, .cmp-key .s1 { stroke: var(--s1); }
 .cmp-chart .s2, .cmp-key .s2 { stroke: var(--s2); }
 .cmp-chart .s3, .cmp-key .s3 { stroke: var(--s3); }
 .cmp-chart .s4, .cmp-key .s4 { stroke: var(--s4); }
 .cmp-chart .s5, .cmp-key .s5 { stroke: var(--s5); }
-.cmp-key { flex-wrap: wrap; justify-content: flex-start; font-size: 12px; }
+.cmp-key { flex-wrap: wrap; justify-content: flex-start; gap: var(--sp-1) var(--sp-4); font-size: 12px; }
+.cmp-page .strip-head .chips { margin: 0; }
 @media (max-width: 760px) {
+  .cmp-picks { margin-right: 0; padding-right: 0; }
+  .cmp-picks .chip-b { white-space: normal; }
+  .cmp-x { width: 40px; height: 40px; }
   .cmp-table tbody th[scope="row"] { min-width: 140px; }
 }
