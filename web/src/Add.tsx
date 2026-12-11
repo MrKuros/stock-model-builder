@@ -227,9 +227,10 @@ export function BuildCard({ build, onWatch, onUpload, onClose }: { build: BuildA
       <ol className="steps" role="status">
         {b.steps.map((s, i) => {
           const now = i === last && b.state === 'running'
-          return <li key={i} className={now ? 'now' : 'done'}><span className="tick" aria-hidden="true">{now ? '●' : '✓'}</span>
+          const miss = i === last && (b.state === 'failed' || b.state === 'stopped') // the step it stopped on isn't done
+          return <li key={i} className={now ? 'now' : miss ? 'miss' : 'done'}><span className="tick" aria-hidden="true">{now ? '●' : miss ? '✕' : '✓'}</span>
             <span>{s.text}{s.detail && now && <span className="muted"> {s.detail}</span>}</span>
-            <span className="sr">{now ? ' (in progress)' : ' (done)'}</span></li>
+            <span className="sr">{now ? ' (in progress)' : miss ? ' (not done)' : ' (done)'}</span></li>
         })}
         {b.state === 'running' && <li className="todo"><span className="tick" aria-hidden="true">○</span><span>Build the model and run the checks</span></li>}
         {b.state === 'adding' && <li className="now"><span className="tick" aria-hidden="true">●</span><span>Saving {who} and opening its Summary…</span></li>}

@@ -51,6 +51,7 @@
 .steps li.todo { color: var(--ink-2); }
 .steps .tick { color: var(--clear); font-weight: 700; text-align: center; }
 .steps li.now .tick { color: var(--accent); }
+.steps li.miss .tick { color: var(--flag); }
 @media (prefers-reduced-motion: no-preference) {
   .steps li.now .tick { animation: pulse 1.2s ease-in-out infinite; }
 }
@@ -204,3 +205,9 @@
 .add-us + .bad:empty { display:none; }
 /* keys to pick from the list: a keyboard's, not a phone's */
 @media (pointer: coarse) { .add-keys { display:none; } }
+/* phones: the three import steps on one line (after the base rule above, so it wins) */
+@media (max-width:760px) {
+  .import-progress { font-size:11.5px; flex-wrap:nowrap; gap:10px; }
+  .import-progress li { padding-right:0; gap:5px; white-space:nowrap; }
+  .import-progress li::before { width:20px; height:20px; flex:none; }
+}
