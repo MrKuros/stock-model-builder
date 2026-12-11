@@ -10,18 +10,21 @@
 .radio b { display: block; font-size: 14.5px; }
 .radio span span { font-size: 13.5px; color: var(--ink-2); }
 /* add a company */
-.add-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-.add-grid > #upload { grid-column: 1; }
-.add-lead { margin-bottom: 22px; } /* the shared site's Find, above its upload */
+.add-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: stretch; }
+/* the upload, a build in progress and a lone pane take the whole row */
+.add-grid > #upload, .add-grid > .build, .add-grid > :only-child { grid-column: 1 / -1; }
+.add-grid > .pane, .first-cards > .pane, .import-upload { box-shadow: var(--shadow-1); }
+.add-lead { margin-bottom: var(--sp-5); } /* the shared site's Find, above its upload */
 .addbox { position: relative; display: grid; gap: 8px; min-width: 0; }
 .add-l { font: 600 13.5px/1.25 var(--ui); color: var(--ink); }
 .add-row { position: relative; }
-.add-ic { position: absolute; left: 15px; top: 17px; width: 16px; height: 16px; color: var(--ink-3); }
-.add-row input { width: 100%; font: inherit; font-size: 17px; padding: 11px 14px 11px 40px; min-height: 50px; border: 1px solid var(--cell-edge); border-radius: 12px; background: var(--raise); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
-.add-row input:focus { outline: none; border-color: var(--ours); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ours) 22%, transparent); }
-.add-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: 6px; list-style: none; background: var(--raise); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow-pop); max-height: 360px; overflow-y: auto; }
+.add-ic { position: absolute; left: 14px; top: 15px; width: 16px; height: 16px; color: var(--ink-3); }
+/* the two ticker boxes (name or NSE symbol, US ticker) share one look and height */
+.add-row input, .add-us input { width: 100%; font: inherit; font-size: 16px; padding: 10px 14px 10px 40px; min-height: 46px; border: 1px solid var(--cell-edge); border-radius: var(--r); background: var(--raise); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
+.add-row input:focus, .add-us input:focus { outline: none; border-color: var(--ours); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ours) 22%, transparent); }
+.add-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: 6px; list-style: none; background: var(--raise); border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); max-height: 360px; overflow-y: auto; }
 @media (prefers-reduced-motion: no-preference) { .add-list { animation: pop-in .14s var(--ease); } }
-.add-list li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 10px 12px; border-radius: 10px; cursor: pointer; font-size: 14px; min-height: 46px; }
+.add-list li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 10px 12px; border-radius: var(--r); cursor: pointer; font-size: 14px; min-height: 46px; }
 .add-list li.on { background: var(--accent-soft); }
 .al-main { display: grid; min-width: 0; flex: 1 1 160px; }
 .al-main b { font-weight: 600; }
@@ -30,10 +33,10 @@
 .al-act button, .al-act .btn { min-height: 32px; padding: 5px 12px; font-size: 12.5px; }
 .add-list .tag { font: 600 11px/1.2 var(--num); color: var(--ink-2); white-space: nowrap; border: 1px solid var(--rule); border-radius: 999px; padding: 3px 9px; }
 .addbox .small { line-height: 1.5; }
-.add-what { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 4px 0 0; font-size: 13px; }
+.add-what { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--sp-3) var(--sp-4); margin: 4px 0 0; font-size: 13px; }
 .add-what dt { font-weight: 700; }
 .add-what dd { margin: 2px 0 0; color: var(--ink-2); }
-.drop { display: grid; justify-items: center; gap: 8px; text-align: center; border: 1.5px dashed var(--rule-2); border-radius: 8px; padding: 22px 18px; background: var(--raise); cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.drop { display: grid; justify-items: center; gap: 8px; text-align: center; border: 1.5px dashed var(--rule-2); border-radius: var(--r); padding: 22px 18px; background: var(--raise); cursor: pointer; font-size: 13px; color: var(--ink-2); }
 .drop strong { font-size: 16px; color: var(--ink); }
 .drop u.btn { text-decoration: none; display: inline-flex; padding: 6px 12px; min-height: 34px; }
 .drop:hover, .drop.is-over { border-color: var(--accent); background: var(--accent-soft); }
@@ -58,15 +61,17 @@
 @media (max-width: 760px) {
   .add-what { grid-template-columns: minmax(0, 1fr); }
   .al-act { width: 100%; }
-  .al-act button { flex: 1; min-height: 40px; }
+  .al-act > * { flex: 1; min-height: 40px; padding: 0 8px; white-space: nowrap; }
 }
-.company-import { max-width: 1100px; }
 .import-progress li { display:flex; align-items:center; gap:8px; padding-right:24px; counter-increment:import-step; }
 .import-progress li::before { content:counter(import-step); border:1px solid var(--rule-2); width:24px; height:24px; display:grid; place-content:center; border-radius:50%; font-family:var(--num); font-size:11px; }
 .import-progress .current { color:var(--accent); font-weight:600; }
 .import-progress .current::before,.import-progress .complete::before { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
-.import-upload,.import-review { background:var(--panel); border:1px solid var(--rule); border-radius:8px; padding:26px; margin:0 0 22px; min-width:0; }
+.import-upload,.import-review { background:var(--panel); border:1px solid var(--rule); border-radius:var(--r-lg); padding:26px; margin:0 0 22px; min-width:0; }
 .import-upload h2,.import-review h2 { margin:0 0 9px; font:600 22px/1.25 var(--display); }
+/* the upload is one card among the ways in: the same padding and heading as theirs */
+.import-upload { padding:20px; }
+.import-upload h2 { margin:0 0 4px; font:650 var(--t-h3)/1.3 var(--ui); }
 .import-upload>.drop { margin:20px 0 12px; }
 .import-upload>.drop.compact { padding:20px; min-height:90px; }
 .import-files { list-style:none; margin:18px 0 0; padding:0; display:grid; gap:10px; }
@@ -107,6 +112,7 @@
 .import-sample { margin:20px 0; color:var(--ink-2); font-size:13px; }
 @media(max-width:760px) {
   .import-upload,.import-review { padding:19px; }
+  .import-upload { padding:16px; }
   .import-basis { grid-template-columns:1fr; }
   .import-progress { font-size:11px; flex-wrap:wrap; gap:10px; }
   .import-progress li { padding-right:9px; gap:5px; }
@@ -159,7 +165,7 @@
    place so it never covers a control still to be used */
 .import-confirm.is-ready { position:sticky; bottom:0; z-index:2; }
 .import-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin:26px -26px -26px; padding:14px 26px;
-  background:var(--panel); border-top:1px solid var(--rule); border-radius:0 0 8px 8px; }
+  background:var(--panel); border-top:1px solid var(--rule); border-radius:0 0 var(--r-lg) var(--r-lg); }
 .import-confirm button { min-height:42px; }
 .import-confirm .import-status { margin:0; flex:1 1 240px; }
 .import-confirm .import-status.todo { font-weight:600; }
@@ -192,6 +198,9 @@
 /* a US company by ticker (UsPane in Add.tsx) */
 .add-us { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .add-us .add-l { flex:1 0 100%; }
-.add-us input { flex:1 1 140px; min-width:0; font:inherit; font-size:17px; padding:10px 12px; min-height:44px; border:1.5px solid var(--ink-3); border-radius:8px; background:var(--raise); color:var(--ink); text-transform:uppercase; }
-.add-us input:focus { outline:2px solid var(--ours); outline-offset:1px; border-color:var(--ours); }
-.add-us .btn { min-height:44px; }
+.add-us input { flex:1 1 140px; min-width:0; padding-left:14px; text-transform:uppercase; }
+.add-us .btn { min-height:46px; padding:0 16px; }
+.add-us input[aria-invalid] { border-color:var(--flag); }
+.add-us + .bad:empty { display:none; }
+/* keys to pick from the list: a keyboard's, not a phone's */
+@media (pointer: coarse) { .add-keys { display:none; } }

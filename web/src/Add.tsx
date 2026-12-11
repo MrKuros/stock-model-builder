@@ -91,7 +91,7 @@ type Option = { key: string; kind: 'open'; name: string; href: string } | { key:
 /** One box for a name or an NSE symbol. Your saved companies come first (they open); an NSE match, when highlighted,
  * shows Build model and Watch price on its own row. ↑ ↓ pick, Enter builds, W watches (after picking with the arrows). */
 export function SearchBox({ models, onBuild, onWatch, busy }: {
-  models: ModelSummary[] | null; onBuild: (symbol: string, name: string) => void; onWatch: (symbol: string) => void; busy?: boolean
+  models: ModelSummary[] | null; onBuild: (symbol: string, name: string) => void; onWatch: (symbol: string, name?: string) => void; busy?: boolean
 }) {
   const id = useId()
   const [q, setQ] = useState('')
@@ -134,7 +134,7 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
     setOpen(false)
     if (o.kind === 'open') { navigate(o.href); return }
     setQ('')
-    if (watch) onWatch(o.symbol)
+    if (watch) onWatch(o.symbol, o.key.startsWith('a-') ? o.name : undefined) // a match from the list carries its name
     else onBuild(o.symbol, o.name)
   }
   const optId = (i: number) => `${id}-o${i}`
@@ -175,7 +175,7 @@ export function SearchBox({ models, onBuild, onWatch, busy }: {
       </div>
       <p className="small muted" id={`${id}-hint`} aria-live="polite">
         {error ? <span className="bad">{error} </span> : searching ? 'Looking on NSE… ' : text.length >= 2 && none && !saved.length ? `NSE has no listed share called “${text}”. Check the spelling or try the symbol. ` : null}
-        Use <kbd>↑</kbd> <kbd>↓</kbd> to pick, <kbd>Enter</kbd> to build, <kbd>W</kbd> to watch, <kbd>L</kbd> for a quick look.
+        <span className="add-keys">Use <kbd>↑</kbd> <kbd>↓</kbd> to pick, <kbd>Enter</kbd> to build, <kbd>W</kbd> to watch, <kbd>L</kbd> for a quick look.</span>
       </p>
       {text.length >= 2 && asked === text && !hits.length && !saved.length && <Unlisted />}
       {HOSTED ? <dl className="add-what">
@@ -300,9 +300,10 @@ export default function AddPage(p: AddProps) {
   // a listed company that couldn't be built on the shared site: where its own files are on NSE, for the upload below
   const listed = HOSTED && b.url === LISTED_FETCH && b.state === 'failed' && b.symbol && SYMBOL.test(b.symbol) ? b.symbol : undefined
   const card = (url: string) => b.url === url && b.state !== 'done' && <BuildCard build={p.build} onWatch={p.onWatch} onUpload={toUploadPane} onClose={p.build.clear} />
-  return HOSTED || ipo ? <><CompanyImport key={ipo?.url} onAdd={p.onAdd} models={p.models} first={p.first} ipo={ipo ?? undefined}
-    symbol={listed} lead={HOSTED && !ipo && <div className="add-grid add-lead"><HostedFind {...p} />{card(LISTED_FETCH)}</div>} />
-    {!ipo && !p.first && <div className="add-grid"><UsPane models={p.models} build={p.build} />{card(US_FETCH)}</div>}</>
+  // the two ways in by ticker side by side (an Indian and a US company), the upload under them
+  return HOSTED || ipo ? <CompanyImport key={ipo?.url} onAdd={p.onAdd} models={p.models} first={p.first} ipo={ipo ?? undefined}
+    symbol={listed} lead={HOSTED && !ipo && <div className="add-grid add-lead"><HostedFind {...p} />{!p.first && <UsPane models={p.models} build={p.build} />}
+      {card(LISTED_FETCH)}{card(US_FETCH)}</div>} />
     : <LocalAdd {...p} />
 }
 
@@ -419,8 +420,8 @@ function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) 
           <SearchBox models={models} onBuild={ticker} onWatch={onWatch} busy={running} />
           {watchMsg && <p className="small" role="status">{watchMsg}</p>}
         </section>
-        {!first && building}
         {!first && <UsPane models={models} build={build} />}
+        {!first && building}
         <section className="pane" id="upload" aria-labelledby="up-h" tabIndex={-1}>
           <h2 id="up-h">Upload an Excel export</h2>
           <p className="small">For companies NSE filings don’t cover, or years before FY2019: a 10-year financials export, or your own model with statements by year (forecast columns marked E are left out).</p>
@@ -481,16 +482,17 @@ function UsPane({ models, build }: { models: ModelSummary[] | null; build: Build
       <form className="add-us" onSubmit={go}>
         <label htmlFor={`${id}-in`} className="add-l">US ticker or CIK number</label>
         <input id={`${id}-in`} value={t} onChange={e => { setT(e.target.value); setHave(null) }} placeholder="AAPL" autoComplete="off"
-          spellCheck={false} maxLength={12} aria-invalid={t !== '' && !ok || undefined} />
+          spellCheck={false} maxLength={12} aria-invalid={t !== '' && !ok || undefined} aria-describedby={`${id}-e`} />
         <button type="submit" className="btn" disabled={!ok || running}>Build model</button>
       </form>
+      <p className="small bad" id={`${id}-e`} role="status">{t.trim() !== '' && !ok ? 'Use a ticker of letters, digits, dots or dashes (AAPL, BRK.B), or the SEC’s CIK number.' : ''}</p>
       {have && <p className="small" role="status">You already have {have.company.replace(/\.$/, '')}. <a href={pathOf(slugOf(have.id), 'tracking')}>Open it</a> and use Check for new results to bring in new filings.</p>}
     </section>
   )
 }
 
 /** Follow a symbol's price without a model: POST /api/watch. */
-export async function watchSymbol(symbol: string): Promise<{ list: WatchList; name: string }> {
-  const list = await api<WatchList>('/api/watch', postJson({ symbol }))
+export async function watchSymbol(symbol: string, name?: string): Promise<{ list: WatchList; name: string }> {
+  const list = await api<WatchList>('/api/watch', postJson({ symbol, name }))
   return { list, name: list.watch.find(x => x.symbol === symbol)?.name ?? symbol }
 }
