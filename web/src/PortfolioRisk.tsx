@@ -83,6 +83,7 @@ const amt = (s: string) => {
 }
 const notNum = (s: string) => s.trim() !== '' && amt(s) == null
 const DAY = /^\d{4}-\d{2}-\d{2}$/
+const BIG = 1e13  // Rs 10 lakh crore: more than any fund holds, so a typing slip
 const kind = (f: Flow) => { const a = amt(f.amount); return a == null || a === 0 ? '' : a < 0 ? 'Capital call' : 'Distribution' }
 
 /** Portfolio: a fund's returns from its cash flows (fund.py). Kept in this browser. */
@@ -104,11 +105,13 @@ export function FundReturnsSection() {
       const a = amt(f.amount), x = amt(f.index)
       if (!DAY.test(f.date)) bad.push(`Flow ${i + 1}: enter its date.`)
       else if (a == null || a === 0) bad.push(`Flow ${i + 1}: enter the amount (negative for money paid in, positive for money paid out).`)
+      else if (Math.abs(a) > BIG) bad.push(`Flow ${i + 1}: the amount is too large; check the zeros.`)
       else if (f.index.trim() && !(x! > 0)) bad.push(`Flow ${i + 1}: the Nifty level must be a number above 0.`)
       else flows.push({ date: f.date, amount: a, index: f.index.trim() ? x : null })
     })
     const nav = amt(st.nav), navIndex = amt(st.navIndex)
     if (notNum(st.nav) || (nav != null && nav < 0)) bad.push('The value still held must be a number, 0 or more.')
+    else if (nav != null && nav > BIG) bad.push('The value still held is too large; check the zeros.')
     if (st.navDate && !DAY.test(st.navDate)) bad.push('Enter a whole date for the value still held.')
     if (notNum(st.navIndex) || (navIndex != null && navIndex <= 0)) bad.push('The Nifty level on the NAV date must be a number above 0.')
     if (!flows.length && !bad.length) bad.push('Add at least one cash flow with a date and an amount.')
@@ -161,7 +164,7 @@ export function FundReturnsSection() {
     {out?.error && <p className="error" role="alert">{out.error}</p>}
     {out && !out.error && <div className="pf-fund-out" aria-live="polite">
       <dl className="pf-kpis">
-        <Kpi k={<T k="irr" />} v={pc(out.irr)} tone="ours" sub={out.irr == null ? 'Needs money back: a distribution or a value still held' : 'A year, from each flow’s date'} />
+        <Kpi k={<T k="irr" />} v={pc(out.irr)} tone="ours" sub={out.irr != null ? 'A year, from each flow’s date' : out.distributed + out.nav > 0 ? 'No yearly rate fits these flows' : 'Needs money back: a distribution or a value still held'} />
         <Kpi k="TVPI" v={`${out.tvpi.toFixed(2)}x`} sub="Total value ÷ paid in" />
         <Kpi k="DPI" v={`${out.dpi.toFixed(2)}x`} sub="Distributed ÷ paid in" />
         <Kpi k="RVPI" v={`${out.rvpi.toFixed(2)}x`} sub="Still held ÷ paid in" />
