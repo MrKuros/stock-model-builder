@@ -3,7 +3,7 @@ import { Checks } from './Sources'
 import { inputName } from './Model'
 import type { AiStatus as Ai } from './Sources'
 import {
-  NAMES, api, dec2, DOC_KINDS, docLabel, fmt, postJson, SCENARIOS, type Drafted, type Kind, type ModelDoc, type Parsed, type Path,
+  BOUNDS, NAMES, api, dec2, DOC_KINDS, docLabel, fmt, postJson, SCENARIOS, type Drafted, type Kind, type ModelDoc, type Parsed, type Path,
   type Proposal, type Scenario,
 } from './lib'
 
@@ -128,7 +128,8 @@ export default function DraftPanel({ parsed, doc, d, ai, href }: { parsed: Parse
       <div className="draft-head">
         <div>
           <h2 id="draft-h">Suggest from documents <span className="ai-tag">AI reads · rules check · you decide</span></h2>
-          {off ? <p className="small">AI reading is off, so nothing can suggest inputs. <a href={href.replace('#add', '#ai')}>How to turn it on</a> · or set them yourself below.</p>
+          {off ? <p className="small">{import.meta.env.VITE_DEMO === '1' ? 'AI reading isn’t available on this shared site, so nothing can suggest inputs.' : 'AI reading is off, so nothing can suggest inputs.'}{' '}
+            <a href={href.replace('#add', '#ai')}>{import.meta.env.VITE_DEMO === '1' ? 'Available features' : 'How to turn it on'}</a> · or set them yourself below.</p>
             : docs.length ? <p className="small">AI reads {docs.map(r => `the ${r.year} ${DOC_KINDS[r.kind ?? 'annual'].toLowerCase()}`).join(', ')} and suggests each input
                 with a quote; rules check the quote, the bounds and the company’s record{doc.company.kind === 'lender' ? ', including capital needed to support the proposed payout' : ''}. Inputs the documents don’t cover keep the rule’s figure.</p>
             : <p className="small">No documents attached, so AI has nothing to read: a suggestion would just repeat the rule defaults. <a href={href}>Attach an annual report or call transcript</a></p>}
@@ -175,12 +176,16 @@ function Row({ p, doc, kind, name, d }: { p: Proposal; doc: ModelDoc; kind: Kind
   const firstBad = p.checks.find(c => c.pass === false)
   const same = (s: Scenario) => JSON.stringify(v[s]) === JSON.stringify(doc.scenarios[s][p.field])
   const noop = p.status === 'proposed' && ORDER.every(same) // nothing to decide: it is what the model uses already
+  const [err, setErr] = useState('')
   const save = () => {
     if (d.busy) return
     const out = Object.fromEntries(ORDER.map(s => [s, parseIn(edit![s], kind)])) as Record<Scenario, number | null>
-    if (ORDER.some(s => out[s] == null)) return
+    // a value past the driver's bounds would make the statements impossible (the server refuses it): say so instead
+    const lim = BOUNDS[p.field]
+    if (ORDER.some(s => out[s] == null)) return setErr('Type a number in each case.')
+    if (lim && ORDER.some(s => out[s]! < lim[0] || out[s]! > lim[1])) return setErr(`Keep each case between ${fmt(lim[0], kind)} and ${fmt(lim[1], kind)}.`)
     d.edit(p, out as Record<Scenario, number>)
-    setEdit(null)
+    setEdit(null); setErr('')
   }
   return (
     <tr role="row" className={`${bad ? 'is-bad' : ''}${p.status !== 'proposed' || noop ? ' is-done' : ''}`}>
@@ -188,7 +193,7 @@ function Row({ p, doc, kind, name, d }: { p: Proposal; doc: ModelDoc; kind: Kind
       {ORDER.map(s => <td key={s} role="cell" className="dv" data-label={NAMES[s]}>{edit
         ? <label><span className="sr">{name}, {s} start{kind === 'pct' ? ', percent' : kind === 'days' ? ', days' : ', Rs crore'}</span>
           <input className="num" inputMode="decimal" value={edit[s]} disabled={!!d.busy} onChange={e => setEdit({ ...edit, [s]: e.target.value })}
-            aria-invalid={parseIn(edit[s], kind) == null} onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEdit(null) }} /></label>
+            aria-invalid={parseIn(edit[s], kind) == null} onKeyDown={e => { if (e.key === "Enter") save(); if (e.key === "Escape") { setEdit(null); setErr("") } }} /></label>
         : <><span className={`num${p.from_history ? '' : p.status === 'proposed' ? ' ai-num' : ' you-hl'}`}>{showPath(v[s])}</span>
           <span className="now">{same(s) ? 'same as now' : <>now <span className="num">{showPath(doc.scenarios[s][p.field])}</span></>}</span></>}</td>)}
       <td role="cell" className="ds">{p.from_history
@@ -204,8 +209,9 @@ function Row({ p, doc, kind, name, d }: { p: Proposal; doc: ModelDoc; kind: Kind
           && <span className="small"> · size not in the source</span>}</summary>
           <Checks checks={p.checks} /></details>}</td>
       <td role="cell" className="dd">{edit
-        ? <span className="acts"><button type="button" className="btn" onClick={save} disabled={!!d.busy}>Save</button>
-          <button type="button" className="link" onClick={() => setEdit(null)}>Cancel</button></span>
+        ? <><span className="acts"><button type="button" className="btn" onClick={save} disabled={!!d.busy}>Save</button>
+          <button type="button" className="link" onClick={() => { setEdit(null); setErr('') }}>Cancel</button></span>
+          {err && <span className="small bad-t" role="alert">{err}</span>}</>
         : <>{(state ?? (noop ? 'In use already' : null)) && <span className="small dstate">{state ?? 'In use already'}</span>}
           <span className="acts">
             {p.status === 'proposed' && !noop && <>

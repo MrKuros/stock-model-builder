@@ -413,8 +413,10 @@ function Track({ label, kind, value, rule, known, need, lim, onChange: set }: {
   const put: { p: number; row: number }[] = []
   const dots = known.map(([x, y], i) => {
     const p = at(clip(x))
-    let row = 0
-    while (put.some(d => d.row === row && Math.abs(d.p - p) < 1.8)) row++
+    // the same value draws one dot (years at 12.0% every year would otherwise stack into a column over the knob)
+    const same = put.find(d => Math.abs(d.p - p) < 0.3)
+    let row = same ? same.row : 0
+    while (!same && put.some(d => d.row === row && Math.abs(d.p - p) < 1.8)) row++
     put.push({ p, row })
     return { p, y, x, row: Math.min(row, 3), last: i >= known.length - 3 }
   })
@@ -634,14 +636,14 @@ function MovedOutCard({ doc, setDoc, year, revenue, netBlock, borrowings, used }
         EBITDA removed from {used.year}{used.assets_out ? <>; Rs {money(used.assets_out)} cr net block</> : null}{used.debt_out
           ? <>; Rs {money(used.debt_out)} cr borrowings</> : null} ({used.reason}).{used.from === 'annual report' && <> From an approved note: <a href={href('documents', 'reading')}>see its quote</a>.</>}</p>}
       <div className="moved-f">
-        <label>Revenue moved out, Rs cr<input inputMode="decimal" value={rev} onChange={x => setRev(x.target.value)} /></label>
-        <label>Its EBITDA, Rs cr <span className="dim">(optional: blank = at {year} margin)</span>
+        <label><span>Revenue moved out, Rs cr</span><input inputMode="decimal" value={rev} onChange={x => setRev(x.target.value)} /></label>
+        <label><span>Its EBITDA, Rs cr <span className="dim">(optional: blank = at {year} margin)</span></span>
           <input inputMode="decimal" value={ebitda} onChange={x => setEbitda(x.target.value)} /></label>
-        <label>Its assets (net block), Rs cr <span className="dim">(optional)</span>
+        <label><span>Its assets (net block), Rs cr <span className="dim">(optional)</span></span>
           <input inputMode="decimal" value={assets} onChange={x => setAssets(x.target.value)} /></label>
-        <label>Its borrowings, Rs cr <span className="dim">(optional)</span>
+        <label><span>Its borrowings, Rs cr <span className="dim">(optional)</span></span>
           <input inputMode="decimal" value={debt} onChange={x => setDebt(x.target.value)} /></label>
-        <label>Reason<input value={reason} maxLength={200} onChange={x => setReason(x.target.value)}
+        <label><span>Reason</span><input value={reason} maxLength={200} onChange={x => setReason(x.target.value)}
           placeholder="e.g. Steel unit moved into a JV from April" /></label>
       </div>
       <div className="next-act">

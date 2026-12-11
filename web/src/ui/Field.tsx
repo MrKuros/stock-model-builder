@@ -139,6 +139,8 @@ export function Stepper({ id, label, kind, value, onChange, you, min, max }: {
   const commit = () => {
     if (!editing.current) return
     editing.current = false
+    // leaving the box untouched is not an edit (it would pin the rule default, rounded to what the box shows)
+    if (draft.trim() === toText(value)) { setError(null); return }
     const r = readField(draft, unit, { signed: true, min, max })
     if ('error' in r) { setError(r.error); return }
     setError(null)
