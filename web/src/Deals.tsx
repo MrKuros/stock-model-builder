@@ -186,7 +186,7 @@ export function PrecedentsPage({ parsed, doc, setDoc, projection }: { parsed: Pa
     })
     if (added.length) set([...d.precedents, ...added])
     setPaste(left.join('\n'))
-    setPasted(`Added ${added.length} deal${added.length === 1 ? '' : 's'}.${skipped ? ` ${skipped} line${skipped === 1 ? '' : 's'} without a name and EV paid stay${skipped === 1 ? 's' : ''} in the box.` : ''}${cut ? ` ${cut} left out: 40 deals at most.` : ''}`)
+    setPasted(`Added ${added.length} deal${added.length === 1 ? '' : 's'}.${skipped ? ` ${skipped} line${skipped === 1 ? '' : 's'} without a name or a positive EV paid stay${skipped === 1 ? 's' : ''} in the box.` : ''}${cut ? ` ${cut} left out: 40 deals at most.` : ''}`)
   }
   const used = out?.multiples.filter(m => m.n > 0) ?? []
   const ebitda = out?.multiples.find(m => m.key === 'ev_ebitda')
@@ -194,7 +194,7 @@ export function PrecedentsPage({ parsed, doc, setDoc, projection }: { parsed: Pa
   return <>
     <PageHead page="precedents" purpose={<>What buyers paid for similar businesses, as <T k="ev_ebitda" /> and <T k="ev_revenue" />, applied to
       {' '}{parsed.company.name}’s last reported year.</>}
-      answer={!d.precedents.length ? <>No deals yet. Add one on the left, or paste rows from a spreadsheet.</>
+      answer={!d.precedents.length ? <>No deals yet. Add one with the form, or paste rows from a spreadsheet.</>
         : ebitda?.median != null ? <>{ebitda.n} deal{ebitda.n === 1 ? '' : 's'} with EBITDA: median {x(ebitda.median)} EV/EBITDA, implying <span className="num ours">{ps(ebitda.implied.median)}</span> per share.</>
         : <>{d.precedents.length} deal{d.precedents.length === 1 ? '' : 's'} entered; add EV and EBITDA or revenue to get multiples.</>} />
     <div className="wb res-first">
@@ -232,7 +232,7 @@ export function PrecedentsPage({ parsed, doc, setDoc, projection }: { parsed: Pa
             <table className="deal-table deal-edit">
               <thead><tr><th scope="col">Acquirer / target</th><th scope="col">EV paid</th><th scope="col">Stake</th>
                 <th scope="col">Revenue</th><th scope="col">EBITDA</th><th scope="col">Premium</th>
-                <th scope="col"><T k="ev_ebitda" /></th><th scope="col"><T k="ev_revenue" /></th><td /></tr></thead>
+                <th scope="col"><T k="ev_ebitda" /></th><th scope="col"><T k="ev_revenue" /></th><th scope="col"><span className="sr">Edit or remove</span></th></tr></thead>
               <tbody>{d.precedents.map((r, i) => { const o = out?.rows[i]; return <tr key={i} className={editing === i ? 'is-active' : undefined}>
                 <th scope="row" title={r.source ?? undefined}>{r.name || `Deal ${i + 1}`}{(r.date || r.source) && <span className="small muted cell-sub">{[r.date, r.source].filter(Boolean).join(' · ')}</span>}</th><td>{money(r.ev)}</td>
                 <td>{fmt(r.stake ?? 1, 'pct')}</td><td>{money(r.revenue)}</td><td>{money(r.ebitda)}</td><td>{fmt(r.premium, 'pct')}</td>

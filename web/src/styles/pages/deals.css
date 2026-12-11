@@ -7,6 +7,7 @@
 .wb.wide-in .wb-in { position: static; max-height: none; overflow: visible; }
 /* SOTP's parts table needs the full width below 1500px: the results go under it */
 .wb.wide-in.stack .wb-in { grid-template-columns: minmax(0, 1fr); }
+.wb.wide-in.stack .wb-in > .wb-g { max-width: 480px; } /* the discount's label and box stay together, not a page width apart */
 @media (max-width: 1500px) { .wb.wide-in.stack { grid-template-columns: minmax(0, 1fr); } .wb.wide-in.stack .wb-out { max-width: 760px; } }
 .wb-in > * { min-width: 0; } /* a wide table scrolls inside its region instead of widening the panel */
 .wb-in > h2 { font: 600 var(--fs-16)/1.3 var(--ui); margin: 0; }

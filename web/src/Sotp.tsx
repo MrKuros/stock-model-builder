@@ -49,7 +49,7 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
         {s.parts.length > 0 && <div><TableWrap label="Parts">
           <table className="deal-table deal-edit sotp-parts">
             <thead><tr><th scope="col">Part</th><th scope="col" className="txt">Kind</th><th scope="col">EBITDA, Rs cr</th><th scope="col">EV/EBITDA, x</th><th scope="col">Value, Rs cr</th>
-              <th scope="col" className="txt">Source</th><th scope="col">EV, Rs cr</th><td /></tr></thead>
+              <th scope="col" className="txt">Source</th><th scope="col">EV, Rs cr</th><th scope="col"><span className="sr">Remove</span></th></tr></thead>
             <tbody>{s.parts.map((p, i) => <tr key={i}>
               <td><input className="cell-in wide" aria-label={`Part ${i + 1} name`} value={p.name} maxLength={120} onChange={e => edit(i, 'name', e.target.value)} /></td>
               <td><select aria-label={`Part ${i + 1} kind`} value={p.kind} onChange={e => edit(i, 'kind', e.target.value as SotpPart['kind'])}>
