@@ -42,14 +42,14 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
       purpose={<>{name} valued business by business, less a <T k="holdco">holding-company discount</T>, net debt and minorities.</>}
       answer={!s.parts.length ? <>No parts yet.</>
         : out?.per_share != null ? <>The parts add up to Rs {rs(out.per_share)} a share (enterprise value Rs {money(out.ev)} cr).</> : <>Add EBITDA and a multiple, or a value, to each part.</>} />
-    <div className="wb in-cells wide-in">
+    <div className="wb in-cells wide-in stack">
       <section className="card wb-in" aria-labelledby="sotp-h">
         <h2 id="sotp-h">Parts</h2>
         <p className="why small">Segment EBITDA from the segment note; the multiple from that segment’s own peers or <a href={href('precedents')}>precedents</a>. Rs crore.</p>
-        <div><TableWrap label="Parts">
+        {s.parts.length > 0 && <div><TableWrap label="Parts">
           <table className="deal-table deal-edit">
-            <thead><tr><th scope="col">Part</th><th scope="col">Kind</th><th scope="col">EBITDA, Rs cr</th><th scope="col">EV/EBITDA, x</th><th scope="col">Value, Rs cr</th>
-              <th scope="col">Source</th><th scope="col">EV, Rs cr</th><td /></tr></thead>
+            <thead><tr><th scope="col">Part</th><th scope="col" className="txt">Kind</th><th scope="col">EBITDA, Rs cr</th><th scope="col">EV/EBITDA, x</th><th scope="col">Value, Rs cr</th>
+              <th scope="col" className="txt">Source</th><th scope="col">EV, Rs cr</th><td /></tr></thead>
             <tbody>{s.parts.map((p, i) => <tr key={i}>
               <td><input className="cell-in wide" aria-label={`Part ${i + 1} name`} value={p.name} maxLength={120} onChange={e => edit(i, 'name', e.target.value)} /></td>
               <td><select aria-label={`Part ${i + 1} kind`} value={p.kind} onChange={e => edit(i, 'kind', e.target.value as SotpPart['kind'])}>
@@ -59,10 +59,10 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
               <td>{p.kind !== 'segment' ? <Field compact label={`${p.name || 'Part'} value`} unit="cr" value={p.value} nullable positive onCommit={v => edit(i, 'value', v)} /> : '–'}</td>
               <td><input className="cell-in wide" aria-label={`Part ${i + 1} source`} value={p.source ?? ''} maxLength={300} placeholder="Segment note, p." onChange={e => edit(i, 'source', e.target.value || null)} /></td>
               <td>{money(out?.parts[i]?.ev)}</td>
-              <td><button type="button" className="link small" onClick={() => set(x => ({ ...x, parts: x.parts.filter((_, j) => j !== i) }))} aria-label={`Remove part ${i + 1}`}>Remove</button></td>
+              <td><button type="button" className="btn tr-rm" onClick={() => set(x => ({ ...x, parts: x.parts.filter((_, j) => j !== i) }))} aria-label={`Remove part ${i + 1}`} title="Remove this part">×</button></td>
             </tr>)}</tbody>
           </table>
-        </TableWrap></div>
+        </TableWrap></div>}
         <p className="wb-foot"><button type="button" className="btn" disabled={s.parts.length >= 20}
           onClick={() => set(x => ({ ...x, parts: [...x.parts, { name: '', kind: 'segment', ebitda: null, multiple: null, value: null, source: null }] }))}>Add a part</button>{' '}
           <button type="button" className="btn" disabled={busy} onClick={fillReported}
@@ -88,7 +88,8 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
               <table className="deal-table kv"><thead><tr><th scope="col">Rs crore</th><th scope="col">Value</th></tr></thead><tbody>
                 {out.parts.map((p, i) => <tr key={i}><th scope="row">{p.name || `Part ${i + 1}`}{p.note && <span className="small muted"> · {p.note}</span>}</th><td>{money(p.ev)}</td></tr>)}
                 <tr className="tot total"><th scope="row">Enterprise value of the parts</th><td>{money(out.ev)}</td></tr>
-                <tr><th scope="row">Less net debt and minorities</th><td>{out.equity != null ? money(out.equity - out.ev) : '–'}</td></tr>
+                <tr><th scope="row">{out.equity != null && out.equity >= out.ev ? 'Add net cash, less minorities' : 'Less net debt and minorities'}</th>
+                  <td>{out.equity != null ? money(out.equity - out.ev) : '–'}</td></tr>
                 <tr className="tot total"><th scope="row">Equity value</th><td>{money(out.equity)}</td></tr>
                 <tr><th scope="row">Per share, Rs</th><td>{out.per_share != null ? rs(out.per_share) : '–'}</td></tr>
               </tbody></table>

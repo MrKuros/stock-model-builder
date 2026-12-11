@@ -144,10 +144,10 @@ def football(dcf, comps_rows, precedent, hist_band, market, price, intrinsic=Non
     for r in comps_rows:
         if r["key"] in ("ev_ebitda", "ntm_ev_ebitda", "pe", "ntm_pe"):
             i = r["implied"]
-            add("Trading comps", f"Comps {r['label']}", i["q1"], i["median"], i["q3"], f"Peers' lower to upper quartile ({r['n']} peers)")
+            add("Trading comps", f"Comps {r['label']}", i["q1"], i["median"], i["q3"], f"Peers' lower to upper quartile ({r['n']} peer{'' if r['n'] == 1 else 's'})")
     for r in (precedent or {}).get("multiples", []):
         i = r["implied"]
-        add("Precedent transactions", f"Precedents {r['label']}", i["q1"], i["median"], i["q3"], f"Deals' lower to upper quartile ({r['n']} deals)")
+        add("Precedent transactions", f"Precedents {r['label']}", i["q1"], i["median"], i["q3"], f"Deals' lower to upper quartile ({r['n']} deal{'' if r['n'] == 1 else 's'})")
     if hist_band:
         add("Historical multiples", "Own EV/EBITDA range", hist_band.get("low"), hist_band.get("mid"), hist_band.get("high"),
             "Min to max of the reported years' EV/EBITDA on the last year's EBITDA")

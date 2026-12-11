@@ -127,6 +127,8 @@ export function FootballPage({ parsed, doc, setDoc, projection }: { parsed: Pars
           <Field id="ff-low" label="52-week low" unit="Rs" value={d.market.low52} nullable fallback="Not set" onCommit={setMarket('low52')} />
           <Field id="ff-high" label="52-week high" unit="Rs" value={d.market.high52} nullable fallback="Not set" onCommit={setMarket('high52')} />
         </div>
+        {d.market.low52 != null && d.market.high52 != null && d.market.low52 > d.market.high52
+          && <Notice kind="warn">The 52-week low is above the high. Check the two numbers: the chart shows the range between them.</Notice>}
         <p className="small muted">Fetched with the ticker, or typed. Rs per share.</p>
       </section>
       <div className="wb-out">
@@ -169,6 +171,15 @@ export function PrecedentsPage({ parsed, doc, setDoc, projection }: { parsed: Pa
     set(editing == null ? [...d.precedents, row] : d.precedents.map((r, j) => (j === editing ? row : r)))
     setForm(BLANK); setEditing(null)
   }
+  // a pasted line becomes a deal only with a name and EV paid, the same rule as the form; the rest are counted, not added
+  const [pasted, setPasted] = useState<string | null>(null)
+  const addPasted = () => {
+    const rows = parsePasted(paste), ok = rows.filter(r => r.name.trim() && r.ev != null), room = Math.max(0, 40 - d.precedents.length)
+    set([...d.precedents, ...ok])
+    const skipped = rows.length - ok.length, cut = Math.max(0, ok.length - room)
+    setPasted(`Added ${ok.length - cut} deal${ok.length - cut === 1 ? '' : 's'}.${skipped ? ` Skipped ${skipped} line${skipped === 1 ? '' : 's'} without a name and EV paid.` : ''}${cut ? ` ${cut} left out: 40 deals at most.` : ''}`)
+    if (!skipped) setPaste('')
+  }
   const used = out?.multiples.filter(m => m.n > 0) ?? []
   const ebitda = out?.multiples.find(m => m.key === 'ev_ebitda')
   const price = projection?.valuation?.price ?? null
@@ -202,7 +213,8 @@ export function PrecedentsPage({ parsed, doc, setDoc, projection }: { parsed: Pa
           <summary>Paste deals from a spreadsheet</summary>
           <p className="small">One deal per line, in this order: {COLS.join(', ')}. Tab- or comma-separated; percentages as 51 or 51%.</p>
           <textarea className="paste" rows={4} value={paste} onChange={e => setPaste(e.target.value)} aria-label="Deals to paste" />
-          <p><button type="button" className="btn" disabled={!paste.trim()} onClick={() => { set([...d.precedents, ...parsePasted(paste)]); setPaste('') }}>Add these deals</button></p>
+          <p className="next-act"><button type="button" className="btn" disabled={!paste.trim()} onClick={addPasted}>Add these deals</button>
+            {pasted && <span className="small" role="status">{pasted}</span>}</p>
         </details>
       </section>
       <div className="wb-out">
@@ -218,7 +230,7 @@ export function PrecedentsPage({ parsed, doc, setDoc, projection }: { parsed: Pa
                 <td>{fmt(r.stake ?? 1, 'pct')}</td><td>{money(r.revenue)}</td><td>{money(r.ebitda)}</td><td>{fmt(r.premium, 'pct')}</td>
                 <td>{xm(o?.ev_ebitda, r.ev != null && r.ebitda != null)}</td><td>{xm(o?.ev_revenue, r.ev != null && r.revenue != null)}</td>
                 <td className="acts"><button type="button" className="link" onClick={() => { setForm(r); setEditing(i) }} aria-label={`Edit deal ${i + 1}`}>Edit</button>
-                  {' '}<button type="button" className="link" onClick={() => { set(d.precedents.filter((_, j) => j !== i)); if (editing === i) { setEditing(null); setForm(BLANK) } }} aria-label={`Remove deal ${i + 1}`}>Remove</button></td>
+                  <button type="button" className="btn tr-rm" onClick={() => { set(d.precedents.filter((_, j) => j !== i)); if (editing === i) { setEditing(null); setForm(BLANK) } }} aria-label={`Remove deal ${i + 1}`} title="Remove this deal">×</button></td>
               </tr> })}</tbody>
             </table>
           </TableWrap> : <EmptyState title="No deals yet" action={<button type="button" className="btn" onClick={() => document.getElementById('pf-name')?.focus()}>Add a deal</button>}>
