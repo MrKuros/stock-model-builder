@@ -119,6 +119,7 @@ function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | 
   const [pick, setPick] = useState<Key>('pe')
   const [busy, setBusy] = useState(true)
   const [tries, setTries] = useState(0) // Try again reads afresh
+  const [missing, setMissing] = useState(false) // the server knows no such index (404): trying again won't help
   useEffect(() => {
     const k = `${name}|${years}`
     let live = true
@@ -135,7 +136,7 @@ function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | 
           runs.set(k, r)
           if (!live) return
           setH(r)
-        } catch (e) { if (live) setErr((e as Error).message); break }
+        } catch (e) { if (live) { setErr((e as Error).message); setMissing((e as { status?: number }).status === 404) } break }
       }
       if (live) setBusy(false)
     })()
@@ -149,8 +150,9 @@ function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | 
       purpose={<>Where today’s <T k="pe" />, <T k="pb" /> and dividend yield sit against this index’s own history, at each month end.</>}
       loading={!h && !err} answer={pe && pe.current != null && <>{h!.close.at(-1) != null && <>Closed at {rs(h!.close.at(-1)!)}; </>}P/E {val('pe', pe.current)} on {when(h!.date)}
         {pe.percentile != null ? <>, the {nth(pe.percentile)} percentile of its month ends over {h!.years} {h!.years === 1 ? 'year' : 'years'} (median {val('pe', pe.median)}).</> : '.'}</>} />
-    {err && <Notice kind="error" action={<button type="button" className="btn" onClick={() => setTries(t => t + 1)}>Try again</button>}>
-      {err} The daily files are also on <a href={NSE_REPORTS} target="_blank" rel="noreferrer">NSE’s daily reports page</a>.</Notice>}
+    {err && <Notice kind="error" action={missing ? <a className="btn" href="/indices">All indices</a>
+      : <button type="button" className="btn" onClick={() => setTries(t => t + 1)}>Try again</button>}>
+      {err}{!missing && <> The daily files are also on <a href={NSE_REPORTS} target="_blank" rel="noreferrer">NSE’s daily reports page</a>.</>}</Notice>}
     {h?.error && <Notice kind="warn">NSE stopped answering after {h.read} of {h.months + 1} files: {h.error} What was read is shown.</Notice>}
     {!(err && !h) && <div className="chips ix-win" role="group" aria-labelledby="ix-win-l"><span className="ix-win-l" id="ix-win-l">History</span>
       {YEARS.map(y => <button key={y} type="button" className="chip-b" aria-pressed={y === years} onClick={() => setYears(y)}>{y}Y</button>)}
@@ -176,7 +178,7 @@ function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | 
       <p className="small-note">From NSE’s published daily indices files: the last trading day of each month and the latest day ({h.read} files,{' '}
         <a href={h.source} target="_blank" rel="noreferrer">latest file</a>).{h.missing.length > 0 && ` ${h.missing.length} month${h.missing.length === 1 ? '' : 's'} had no figure (the index didn’t exist yet, or no file was found).`}</p>
     </>}
-    <Constituents name={name} models={models} />
+    {!(missing && err) && <Constituents name={name} models={models} />}
   </>
 }
 
@@ -238,7 +240,7 @@ export function IndexCompare({ b, doc }: { b: Bands; doc: ModelDoc }) {
 
 interface Members { error: string | null; members: Record<string, string[]>; read: number; total: number; complete: boolean }
 interface Constituent { name: string; industry: string; symbol: string; series: string; isin: string }
-interface ConstituentList { error: string | null; name: string; source: string; rows: Constituent[] }
+interface ConstituentList { error: string | null; name: string; source: string; rows: Constituent[]; missing?: boolean }
 
 /** The server reads a few lists a call (each one kept a day): ask again until all are read or NSE refuses. */
 async function membersOf(companies: string[]): Promise<Members> {
@@ -283,7 +285,8 @@ const SHOW = 100 // rows shown before "Show all"
  * you model as a list named after the index, for Coverage, Screens and Search. */
 function Constituents({ name, models }: { name: string; models: ModelSummary[] | null }) {
   const [tries, setTries] = useState(0) // Try again asks afresh: a new cache key
-  const d = useCached<ConstituentList>(`constituents ${name}${tries ? ` ${tries}` : ''}`, () => api<ConstituentList>('/api/indices/constituents', postJson({ name })))
+  const d = useCached<ConstituentList>(`constituents ${name}${tries ? ` ${tries}` : ''}`, () => api<ConstituentList>('/api/indices/constituents', postJson({ name }))
+    .catch(e => { if ((e as { status?: number }).status !== 404) throw e; return { error: (e as Error).message, missing: true } as ConstituentList })) // 404: NSE lists no companies for it
   const book = useTags()
   const [all, setAll] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
@@ -291,7 +294,7 @@ function Constituents({ name, models }: { name: string; models: ModelSummary[] |
   if (!d) return <p className="small muted" role="status">Reading NSE’s list of the companies in this index…</p>
   if (d.error || !d.rows) return <section className="blk" aria-labelledby="ix-co-h"><h2 id="ix-co-h">Companies in this index</h2>
     <p className="mk-empty">{d.error ?? 'NSE’s list of this index’s companies couldn’t be read.'}{' '}
-      <button type="button" className="link" onClick={() => setTries(t => t + 1)}>Try again</button></p></section>
+      {!d.missing && <button type="button" className="link" onClick={() => setTries(t => t + 1)}>Try again</button>}</p></section>
   const yours = d.rows.filter(r => lib.has(r.symbol)), rest = d.rows.filter(r => !lib.has(r.symbol))
   const rows = [...yours, ...rest], shown = all ? rows : rows.slice(0, SHOW)
   const slugs = yours.map(r => lib.get(r.symbol)!)

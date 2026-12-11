@@ -690,7 +690,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const body = await res.json().catch(() => null)
     const detail = typeof body?.detail === 'string' ? body.detail : `Server error (${res.status}). Try again.`
-    throw new Error(detail)
+    throw Object.assign(new Error(detail), { status: res.status }) // status: e.g. 404, nothing to try again
   }
   return res.json()
 }
