@@ -49,6 +49,7 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
   const [got, setGot] = useState<Reply | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [hint, setHint] = useState<string | null>(null) // words too short to search
   const [open, setOpen] = useState<Cite | null>(null)
   const aiOn = !!(ai?.available || ai?.ask)
 
@@ -72,7 +73,8 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
 
   const run = async (answer: boolean, query = q) => {
     const words = query.trim()
-    if (words.length < 2) { box.current?.focus(); return }
+    if (words.length < 2) { setHint(words ? 'Type at least two letters to search.' : 'Type the words to find first.'); box.current?.focus(); return }
+    setHint(null)
     ctl.current?.abort()
     if (slugs && !slugs.length) { setGot(null); setBusy(null); return } // the tag or list has no documents: nothing to search (said below the filters)
     const c = ctl.current = new AbortController()
@@ -95,6 +97,7 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
     if (got?.query) void run(false, got.query)
   }, [filters]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const only = latestRows(models ?? []).length === 1 ? latestRows(models!)[0] : null // one company: its Documents page is the next step
   const docs = lib ? Object.values(lib.documents).reduce((s, n) => s + n, 0) : 0
   const withDocs = lib ? Object.values(lib.documents).filter(Boolean).length : 0
   // a tag or list picked: the headline counts its companies and documents, not the whole library's
@@ -110,8 +113,10 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
     : !got && group ? (inGroup.length ? <>{plural(inGroup.length, 'company', 'companies')} {what} with {plural(inDocs, 'document')} to search.</>
       : <>No company {what} has documents attached.</>)
     : !got ? <>{plural(withDocs, 'company', 'companies')} with {plural(docs, 'document')} ({plural(lib.searched.pages, 'page')}) to search.</>
-    : !groups.length ? <>No page uses those words{got.searched.companies < withDocs ? ' in the companies and documents picked' : ''}.</>
-    : <><b>{plural(full, 'company', 'companies')}</b> {full === 1 ? 'uses' : 'use'} all your words{groups.length > full ? <>; {plural(groups.length - full, 'more')} use some of them</> : ''}.
+    : !groups.length ? <>No page uses “{got.query}”{got.searched.companies < withDocs ? ' in the companies and documents picked' : ''}.</>
+    : !full ? <><b>{plural(groups.length, 'company', 'companies')}</b> {groups.length === 1 ? 'uses' : 'use'} some of your words; none uses them all.
+      {' '}<span className="muted small">{plural(got.searched.documents, 'document')}, {plural(got.searched.pages, 'page')} searched in {(got.ms / 1000).toFixed(2)} s.</span></>
+    : <><b>{plural(full, 'company', 'companies')}</b> {full === 1 ? 'uses' : 'use'} all your words{groups.length > full ? <>; {(groups.length - full).toLocaleString('en-IN')} more {groups.length - full === 1 ? 'uses' : 'use'} some of them</> : ''}.
       {' '}<span className="muted small">{plural(got.searched.documents, 'document')}, {plural(got.searched.pages, 'page')} searched in {(got.ms / 1000).toFixed(2)} s.</span></>
 
   return (
@@ -121,7 +126,7 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
       {error && <p className="notice-bar inline bad" role="alert">{error}</p>}
 
       {lib && !docs ? <EmptyState title="Attach documents to search them."
-        action={<a className="btn" href="/">Open a company</a>}>
+        action={only ? <a className="primary" href={pathOf(slugOf(only.id), 'documents')}>Attach documents to {name(only.company)}</a> : <a className="btn" href="/">Open a company</a>}>
         Search filings reads the annual reports, call transcripts and presentations attached to each company. Open a company, then use Attach documents on its
         Documents page.</EmptyState>
         : <section className="blk first" aria-labelledby={`${id}-h`}>
@@ -129,14 +134,15 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
           <form className="ask-form" role="search" onSubmit={e => { e.preventDefault(); void run(false) }}>
             <label htmlFor={`${id}-q`} className="ask-l">Words to find in every company’s documents</label>
             <div className="ask-row">
-              <input id={`${id}-q`} ref={box} type="search" value={q} maxLength={400} onChange={e => setQ(e.target.value)} autoComplete="off"
-                placeholder="e.g. price hike, capex guidance FY27, lithium" />
+              <input id={`${id}-q`} ref={box} type="search" value={q} maxLength={400} onChange={e => { setQ(e.target.value); setHint(null) }} autoComplete="off"
+                placeholder="e.g. price hike, capex guidance FY27, lithium" aria-describedby={hint ? `${id}-hint` : undefined} />
               {busy ? <span className="chk-run" role="status">{busy} <button type="button" className="link" onClick={() => { ctl.current?.abort(); setBusy(null) }}>Stop</button></span>
                 : <>
                   <button type="submit" className="primary">Search</button>
                   {aiOn && <button type="button" className="btn" onClick={() => void run(true)}>Answer across companies</button>}
                 </>}
             </div>
+            {hint && <p id={`${id}-hint`} className="small bad" role="status">{hint}</p>}
             <div className="ask-sugg" role="group" aria-label="Suggested searches">
               {SUGGESTED.map(([k, words]) => <button key={k} type="button" className="chip" onClick={() => { setQ(words); void run(false, words) }}>{k}</button>)}
             </div>
@@ -171,8 +177,7 @@ export default function SearchPage({ models }: { models: ModelSummary[] | null }
       <div aria-live="polite" className="srch-out">
         {got?.message && <p className="small muted">{got.message}</p>}
         {got?.answer && <AcrossAnswer a={got.answer} onOpen={setOpen} />}
-        {got && got.query && !groups.length && <p className="small" role="status">No page of the documents searched uses “{got.query}”. Try other words
-          (order book, capex, margin), or clear a filter.</p>}
+        {got && got.query && !groups.length && <p className="small muted"><span className="sr">No page uses “{got.query}”. </span>Try other words (order book, capex, margin), or clear a filter.</p>}
         {groups.length > 0 && <section className="blk" aria-labelledby={`${id}-r`}>
           <h2 id={`${id}-r`}>Companies, best match first</h2>
           <ol className="srch-list">{groups.map(g => {

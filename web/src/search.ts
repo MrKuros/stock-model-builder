@@ -47,10 +47,11 @@ export function snippet(text: string, words: string[], width = 260) {
   return s.length <= width ? s : s.slice(0, width).replace(/\s+\S*$/, '') + ' …'
 }
 
-/** The snippet in pieces, the words searched for marked (the page shows them in <mark>). */
+/** The snippet in pieces, the words searched for marked (the page shows them in <mark>). Control characters a PDF's
+ * text sometimes carries (a bell for a bullet) are dropped: they show as empty boxes. */
 export function marks(text: string, words: string[]): { text: string; hit: boolean }[] {
   const want = new Set(words), out: { text: string; hit: boolean }[] = []
-  for (const part of text.split(/([A-Za-z0-9]+(?:[&-][A-Za-z0-9]+)*)/)) {
+  for (const part of text.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').split(/([A-Za-z0-9]+(?:[&-][A-Za-z0-9]+)*)/)) {
     if (!part) continue
     const hit = pageWords(part).some(w => want.has(w))
     if (out.length && out.at(-1)!.hit === hit) out.at(-1)!.text += part

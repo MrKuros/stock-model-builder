@@ -44,5 +44,6 @@ try {
   assert.deepEqual(S.marks('Price increases of 7%, priced in.', S.terms('price increase')),
     [{ text: 'Price', hit: true }, { text: ' ', hit: false }, { text: 'increases', hit: true }, { text: ' of 7%, priced in.', hit: false }],
     'the words searched for are marked, not other words')
+  assert.equal(S.marks('1. \u0007Capital expenditure', ['expenditure']).map(m => m.text).join(''), '1. Capital expenditure', 'a PDF bell character is dropped')
   console.log('search ok')
 } finally { rmSync(out, { recursive: true, force: true }) }
