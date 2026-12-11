@@ -4023,9 +4023,11 @@ def sheet_text(data):
     for ws in wb.worksheets[:10]:
         out = io.StringIO()
         w = csv.writer(out, lineterminator="\n")
-        for r in ws.iter_rows(max_row=TXNS_MAX + 200, max_col=40, values_only=True):
-            if any(v not in (None, "") for v in r):
-                w.writerow(["" if v is None else v.date().isoformat() if isinstance(v, datetime) else v for v in r])
+        rows = [r for r in ws.iter_rows(max_row=TXNS_MAX + 200, max_col=40, values_only=True) if any(v not in (None, "") for v in r)]
+        # cut the empty columns to the right of the last one used, so the paste box shows no trail of commas
+        width = max((i + 1 for r in rows for i, v in enumerate(r) if v not in (None, "")), default=0)
+        for r in rows:
+            w.writerow(["" if v is None else v.date().isoformat() if isinstance(v, datetime) else v for v in r[:width]])
         texts.append(out.getvalue())
     text = next((t for t in texts if ledger.read_trades(t) is not None), texts[0] if texts else "")
     if not text.strip():  # else the paste box stays empty with no word why

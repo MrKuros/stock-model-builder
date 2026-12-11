@@ -388,6 +388,8 @@ class Endpoints(unittest.TestCase):
         for client in (self.client, TestClient(demo_server.app)):
             r = client.post("/api/portfolio/sheet", files={"file": ("tradebook.xlsx", data.getvalue())})
             self.assertEqual(r.status_code, 200, r.text[:200])
+            last = [row[-1] for row in csv.reader(io.StringIO(r.json()["text"])) if row]
+            self.assertTrue(any(last), "the last column is one in use, not a trail of empty ones")
             got = client.post("/api/portfolio/parse", json={"text": r.json()["text"]}).json()
             self.assertEqual([(x["date"], x["symbol"], x["type"], x["qty"]) for x in got["transactions"]], WANT)
             self.assertEqual(got["skipped"], 1)
