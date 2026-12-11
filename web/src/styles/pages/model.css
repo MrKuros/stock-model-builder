@@ -345,7 +345,8 @@ section.draft h2 { font: 700 18px/1.3 var(--ui); display: flex; flex-wrap: wrap;
   .stmt-bar .stmt-tools { margin: 0; }
   .stmt-bar .stmt-tools .btn { min-height: 44px; }
 }
-/* Historical trends: the CAGR table is three numbers wide, not the page */
+/* Historical trends: the CAGR table is three numbers wide, not the page; a note under a table (a bank's RoA tree) gets a gap */
+[data-page=financials] .tw + p { margin-top: var(--sp-2); }
 .growth { max-width: 760px; }
 /* chart keys match the marks: lines as strokes (solid, dashed, dotted), a third bar series in grey */
 .k-ln { border-top: 2px solid var(--ink); height: 0 !important; width: 16px !important; vertical-align: 3px; }

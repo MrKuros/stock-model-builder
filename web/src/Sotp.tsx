@@ -117,7 +117,7 @@ export function QoePage({ parsed, doc, setDoc, projection }: { parsed: Parsed; d
     <p className="why small">{hint}</p>
     {q[key].length > 0 && <div><TableWrap label={title}>
       <table className="deal-table deal-edit">
-        <thead><tr><th scope="col">Item</th><th scope="col">Rs crore</th><th scope="col">Source (page, note)</th><td /></tr></thead>
+        <thead><tr><th scope="col">Item</th><th scope="col">Rs crore</th><th scope="col">Source (page, note)</th><th scope="col"><span className="sr">Remove</span></th></tr></thead>
         <tbody>{q[key].map((a: QoeItem, i: number) => <tr key={i}>
           <td><input className="cell-in wide" aria-label={`${one} ${i + 1}`} value={a.label} maxLength={200}
             onChange={e => set(x => ({ ...x, [key]: x[key].map((y, j) => j === i ? { ...y, label: e.target.value } : y) }))} /></td>

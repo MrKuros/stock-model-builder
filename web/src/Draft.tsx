@@ -9,6 +9,7 @@ import {
 import { word } from './view'
 
 const ORDER: Scenario[] = ['bear', 'base', 'bull']
+const HOSTED = import.meta.env.VITE_DEMO === '1'
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
 interface Msg { text: string; bad?: boolean }
 
@@ -129,8 +130,8 @@ export default function DraftPanel({ parsed, doc, d, ai, href }: { parsed: Parse
       <div className="draft-head">
         <div>
           <h2 id="draft-h">Suggest from documents <span className="ai-tag">AI reads · rules check · you decide</span></h2>
-          {off ? <p className="small">{import.meta.env.VITE_DEMO === '1' ? 'AI reading isn’t available on this shared site, so nothing can suggest inputs.' : 'AI reading is off, so nothing can suggest inputs.'}{' '}
-            <a href={href.replace('#add', '#ai')}>{import.meta.env.VITE_DEMO === '1' ? 'Available features' : 'How to turn it on'}</a> · or set them yourself below.</p>
+          {off ? <p className="small">{HOSTED ? 'AI reading isn’t available on this shared site, so nothing can suggest inputs.' : 'AI reading is off, so nothing can suggest inputs.'}{' '}
+            <a href={href.replace('#add', '#ai')}>{HOSTED ? 'Available features' : 'How to turn it on'}</a> · or set them yourself below.</p>
             : docs.length ? <p className="small">AI reads {docs.map(r => `the ${r.year} ${DOC_KINDS[r.kind ?? 'annual'].toLowerCase()}`).join(', ')} and suggests each input
                 with a quote; rules check the quote, the bounds and the company’s record{doc.company.kind === 'lender' ? ', including capital needed to support the proposed payout' : ''}. Inputs the documents don’t cover keep the rule’s figure.</p>
             : <p className="small">No documents attached, so AI has nothing to read: a suggestion would just repeat the rule defaults. <a href={href}>Attach an annual report or call transcript</a></p>}
@@ -192,9 +193,9 @@ function Row({ p, doc, kind, name, d }: { p: Proposal; doc: ModelDoc; kind: Kind
     <tr role="row" className={`${bad ? 'is-bad' : ''}${p.status !== 'proposed' || noop ? ' is-done' : ''}`}>
       <th scope="row" role="rowheader">{name}</th>
       {ORDER.map(s => <td key={s} role="cell" className="dv" data-label={word(s)}>{edit
-        ? <label><span className="sr">{name}, {s} start{kind === 'pct' ? ', percent' : kind === 'days' ? ', days' : ', Rs crore'}</span>
+        ? <label><span className="sr">{name}, {word(s).toLowerCase()} start{kind === 'pct' ? ', percent' : kind === 'days' ? ', days' : ', Rs crore'}</span>
           <input className="num" inputMode="decimal" value={edit[s]} disabled={!!d.busy} onChange={e => setEdit({ ...edit, [s]: e.target.value })}
-            aria-invalid={parseIn(edit[s], kind) == null} onKeyDown={e => { if (e.key === "Enter") save(); if (e.key === "Escape") { setEdit(null); setErr("") } }} /></label>
+            aria-invalid={parseIn(edit[s], kind) == null} onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { setEdit(null); setErr('') } }} /></label>
         : <><span className={`num${p.from_history ? '' : p.status === 'proposed' ? ' ai-num' : ' you-hl'}`}>{showPath(v[s])}</span>
           <span className="now">{same(s) ? 'same as now' : <>now <span className="num">{showPath(doc.scenarios[s][p.field])}</span></>}</span></>}</td>)}
       <td role="cell" className="ds">{p.from_history
