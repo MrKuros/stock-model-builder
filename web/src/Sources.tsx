@@ -593,7 +593,7 @@ export function AttachReport({ years, ai, onReports }: {
   const off = !!busy || ai?.pdf === false
   return (
     <>
-      <div className="prop-ask">
+      <div className="prop-ask attach-row">
         <label className="ar-year">Document{' '}
           <select className="sel" value={kind} onChange={e => setKind(e.target.value as DocKind)} disabled={!!busy}>
             {Object.entries(DOC_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

@@ -437,7 +437,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
               <section className="blk" id="by-input" tabIndex={-1}><Accuracy doc={doc} setDoc={setDoc} projection={proj} /></section>
               <p className="chk-line">{checkButton()} {chk.msg && <span className="small" role="status">{chk.msg}</span>}</p></>
           : <div className="empty-state">
-              <p>{import.meta.env.VITE_DEMO === '1' ? 'To add a new year, upload the next annual report from Add company and choose “Update financials”.' : lender ? 'Checking fetches CMP and any results filed since: a new quarter joins the quarters above, a new year the history (the forecast it replaces is recorded first).' : 'Quarterly results are due within 45 days of quarter-end (60 for Q4). Checking fetches CMP and any results filed since.'}</p>
+              <p>{import.meta.env.VITE_DEMO === '1' ? <>To add a new year, upload the next annual report from <a href="/add#upload">Add company</a> and choose “Update financials”.</> : lender ? 'Checking fetches CMP and any results filed since: a new quarter joins the quarters above, a new year the history (the forecast it replaces is recorded first).' : 'Quarterly results are due within 45 days of quarter-end (60 for Q4). Checking fetches CMP and any results filed since.'}</p>
               <p className="chk-line">{checkButton('primary')} {chk.msg && <span className="small" role="status">{chk.msg}</span>}</p>
             </div>}
         <Next lead="Earlier versions of this model, one per day it changed."><a className="btn" href={href('versions')}>Versions</a></Next></div>

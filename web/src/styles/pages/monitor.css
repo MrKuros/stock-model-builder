@@ -198,12 +198,12 @@ a.cell { color: var(--ink); text-decoration: none; }
 .write .ai-off { flex: 1 1 100%; margin: 0; }
 details.notes { margin-top: 34px; }
 /* versions */
-.ver-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); }
+.ver-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--panel); box-shadow: var(--shadow-1); }
 .ver-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 12px 18px; border-bottom: 1px solid var(--rule); }
 .ver-list li:last-child { border-bottom: 0; }
 .doc-rows .d-act { text-align: right; }
 /* Documents and sources */
-.doc-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); }
+.doc-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--panel); overflow: hidden; }
 .doc-rows li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 4.5em; gap: 4px 16px; padding: 12px 16px; align-items: baseline; font-size: 14.5px; }
 .doc-ask { margin: 10px 0 18px; }
 .doc-rows li + li { border-top: 1px solid var(--rule); }
@@ -237,9 +237,9 @@ details.notes { margin-top: 34px; }
   form[aria-label="Record cited management guidance"] input, form[aria-label="Record cited management guidance"] select, form[aria-label="Record cited management guidance"] textarea {
     min-width: 0; max-width: 100%; border: 1px solid var(--ink-3); border-radius: 4px; padding: 8px 10px; background: var(--raise); color: var(--ink); font: 400 13px/1.4 var(--ui);
   }
-  #review-queue { background: var(--panel); border: 1px solid var(--rule); border-left: 3px solid var(--ours); border-radius: 5px; padding: 18px 20px; }
-  #review-queue ul { margin: 0; padding-left: 18px; display: grid; gap: 10px; }
-  #review-queue li { font-size: 12px; }
+  #review-queue { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: var(--shadow-1); padding: var(--sp-5) var(--sp-5) var(--sp-4); }
+  #review-queue ul { margin: var(--sp-3) 0 0; padding-left: 18px; display: grid; gap: var(--sp-3); }
+  #review-queue li > .small { display: block; margin-top: 2px; color: var(--ink-2); } /* the detail under its link, not run into it */
   #guidance { padding-top: 4px; }
 }
 @media screen and (max-width: 760px) {
@@ -253,3 +253,33 @@ details.notes { margin-top: 34px; }
 #variance { margin-top: 32px; }
 .var-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
 .var-print-head { display: none; }
+
+/* Results tracking: breathing room between a card's lead line, its table, the note under it and its fold */
+.provenance.trk > p.serif { margin: 0 0 var(--sp-3); }
+.provenance.trk > .table-wrap + .small-note, .blk > .table-wrap + p.small { margin-top: var(--sp-2); }
+.provenance.trk > .small-note + details.fold { margin-top: var(--sp-3); }
+.var-top { margin-bottom: var(--sp-3); }
+.var-top > h2 { margin: 0; }
+#guidance > .why + .small { margin-top: var(--sp-3); }
+#guidance > .btn { margin-top: var(--sp-2); }
+#guidance > details.fold, #guidance > form { margin-top: var(--sp-3); }
+.chk-line:not(:has(*)) { display: none; } /* the shared site has no Check button: no empty line under the text */
+.trk-page > .empty-state, .trk-page > .chk-line { margin-top: var(--sp-6); }
+
+/* Attach a document (Documents, Ask the filings, What changed): labels above their boxes, one height, a real button */
+.attach-row { align-items: end; gap: var(--sp-3); margin: var(--sp-3) 0 var(--sp-2); }
+.attach-row .ar-year { display: grid; gap: 4px; font-size: var(--fs-12); color: var(--ink-2); min-width: 0; }
+.attach-row .ar-year select { min-height: 38px; font-size: 14px; max-width: 100%; }
+.attach-row .file-btn { min-height: 38px; padding: 0 var(--sp-4); border-radius: var(--r); font: 600 13px/1.2 var(--ui); background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.attach-row .file-btn:hover { background: color-mix(in srgb, var(--accent) 86%, var(--ink)); }
+.attach-row .file-btn:focus-within { outline-color: var(--accent); }
+.attach-row .file-btn.is-off { background: var(--inset); border-color: var(--rule); color: var(--ink-3); }
+.attach-row > [role="status"]:empty { display: none; }
+.attach-row + p.small { margin-top: 0; }
+.attach { margin-top: var(--sp-6); }
+.attach > .h3 { margin: 0; }
+.attach > p.small:last-child { margin-top: var(--sp-2); }
+@media (max-width: 760px) {
+  .attach-row .ar-year, .attach-row .file-btn { flex: 1 1 100%; }
+  .attach-row .file-btn { justify-content: center; text-align: center; min-height: 44px; }
+}
