@@ -680,7 +680,13 @@ export interface DealsOut {
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init)
+  let res: Response
+  try {
+    res = await fetch(path, init)
+  } catch (e) { // no answer at all (offline, server down): the browser's own words ("Failed to fetch") mean little
+    if ((e as Error).name === 'AbortError') throw e
+    throw new Error('The server couldn’t be reached. Check your internet connection, then try again.')
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => null)
     const detail = typeof body?.detail === 'string' ? body.detail : `Server error (${res.status}). Try again.`
