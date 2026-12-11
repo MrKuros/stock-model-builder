@@ -4,7 +4,7 @@ import { More, Next, PageHead, Sev } from './Shell'
 import { useHref } from './route'
 import { forecastOf } from './Tracking'
 import { kpiHistory } from './kpis'
-import { fmt, money, properName, fy, type Forensic, type Parsed, type Row, type Tracking } from './lib'
+import { fmt, money, noNegZero, properName, fy, type Forensic, type Parsed, type Row, type Tracking } from './lib'
 
 /** Financials: what the company reported, before any forecast. Everything here derives from the parsed history
  * (parsed.hist, parsed.ratios) and the forensic radar's lit flags; nothing is computed on the server for it. */
@@ -59,6 +59,14 @@ export function Plot({ years, lines, kind, show, refLine, label, neg, marks }: {
   const name = `${label}: ${years.map((yr, i) => `${yr} ${lines.map(l => (fin(l.v[i]) ? show(l.v[i]!) : 'none')).join(' and ')}${fin(marks?.[i]) ? ` (you forecast ${show(marks![i]!)})` : ''}`).join(', ')}`
   const lastV = lines[0].v[n - 1]
   const lift = fin(marks?.[n - 1]) ? y(marks![n - 1]!) - 4 : Infinity // the last value's label sits above a pencil tick
+  // each line's last value: the first line's above its point, the others' under theirs (above near the year labels);
+  // labels that would overlap move apart (11px), inside the plot
+  const tags = kind === 'lines' ? lines.flatMap((l, j) => {
+    const v = l.v[n - 1]
+    return fin(v) ? [{ j, v, at: j ? (y(v) + 14 > H - B - 2 ? y(v) - 7 : y(v) + 14) : Math.min(y(v), lift) - 7 }] : []
+  }).sort((a, b) => a.at - b.at) : []
+  tags.forEach((t, i) => { if (i) t.at = Math.max(t.at, tags[i - 1].at + 11) })
+  for (let i = tags.length - 1, cap = H - B - 2; i >= 0; i--) { tags[i].at = Math.min(tags[i].at, cap); cap = tags[i].at - 11 }
   return (
     <div className="plot" ref={box}>
       {all.length === 0 ? <p className="small dim">Not in this export.</p> :
@@ -68,9 +76,10 @@ export function Plot({ years, lines, kind, show, refLine, label, neg, marks }: {
           <text className="tx" x={L + 2} y={y(refLine) - 4} textAnchor="start">median {show(refLine)}</text></g>}
         {kind === 'bars' && lines.map((l, j) => l.v.map((v, i) => {
           if (!fin(v)) return null
-          const wide = lines.length > 1 ? band * 0.34 : band * 0.62
-          const x0 = lines.length > 1 ? L + i * band + band * (j ? 0.52 : 0.14) : x(i) - wide / 2
-          return <rect key={`${j}-${i}`} className={`${l.cls === 'out' ? 'b2' : 'b'}${neg && v < 0 ? ' neg' : ''}`} x={x0} width={wide}
+          // two or three series side by side in each year's band (an insurer's premium chart has three)
+          const k = lines.length, wide = k > 1 ? (band * 0.72) / k : band * 0.62
+          const x0 = k > 1 ? L + i * band + band * 0.14 + j * wide : x(i) - wide / 2
+          return <rect key={`${j}-${i}`} className={`${l.cls === 'out' ? 'b2' : l.cls === 'alt' ? 'b b3' : 'b'}${neg && v < 0 ? ' neg' : ''}`} x={x0} width={Math.max(1, wide - (k > 1 ? 1 : 0))}
             y={Math.min(y(v), y(0))} height={Math.max(1, Math.abs(y(v) - y(0)))} />
         }))}
         {kind === 'lines' && lines.map((l, j) => {
@@ -78,7 +87,7 @@ export function Plot({ years, lines, kind, show, refLine, label, neg, marks }: {
           return <g key={j} className={l.cls}>
             <polyline className="ln" points={pts.map(p => p.join(',')).join(' ')} />
             {pts.map((p, i) => <circle key={i} className="dt" cx={p[0]} cy={p[1]} r="2.4" />)}
-            {fin(l.v[n - 1]) && <text className="tv" x={x(n - 1)} y={j ? y(l.v[n - 1]!) + 14 : Math.min(y(l.v[n - 1]!), lift) - 7} textAnchor="end">{show(l.v[n - 1]!)}</text>}
+            {tags.filter(t => t.j === j).map(t => <text key="v" className="tv" x={x(n - 1)} y={t.at} textAnchor="end">{show(t.v)}</text>)}
           </g>
         })}
         {kind === 'bars' && lines.length === 1 && fin(lastV) && <text className="tv" x={x(n - 1)} textAnchor="end"
@@ -88,7 +97,7 @@ export function Plot({ years, lines, kind, show, refLine, label, neg, marks }: {
           <line className="fc-mark" x1={x(i) - band * 0.42} x2={x(i) + band * 0.42} y1={y(v)} y2={y(v)} /></g>)}
         {years.map((yr, i) => ((n - 1 - i) % every ? null : <text key={yr} className="tx" x={x(i)} y={H - 5} textAnchor="middle">{fy(yr)}</text>))}
       </svg>}
-      {lines.length > 1 && <p className="key2" aria-hidden="true">{lines.map(l => <span key={l.name}><i className={`k-${l.cls ?? 'ink'}`} />{l.name}</span>)}</p>}
+      {lines.length > 1 && <p className="key2" aria-hidden="true">{lines.map(l => <span key={l.name}><i className={`k-${kind === 'lines' ? (l.cls === 'alt' ? 'alt' : l.cls === 'out' ? 'dot' : 'ln') : l.cls === 'alt' ? 'grey' : l.cls ?? 'ink'}`} />{l.name}</span>)}</p>}
     </div>
   )
 }
@@ -145,7 +154,7 @@ export default function Fundamentals({ parsed, tracking, notes, hasAnnual }: { p
     { id: 'receivables', title: 'Debtor days', big: fin(dsoNow) ? `${Math.round(dsoNow)} days` : '–', to: st(BS, 'receivables'), table: 'Balance sheet', lit: dsoLit,
       says: <>Receivables ÷ revenue × 365{fin(dsoThen) && fin(dsoNow) ? <>: {Math.round(dsoThen)} in {fy(years[n - 4])}, {Math.round(dsoNow)} in {last}</> : null}.{dsoLit ? ' Flagged by a forensic rule.' : ''}</>,
       chart: <Plot years={years} kind="lines" lines={[{ v: dso, cls: dsoLit && dsoLit.severity !== 'low' ? 'flag' : undefined }]} show={x => String(Math.round(x))} refLine={med(dso)} label="Debtor days by year" /> },
-    { id: 'netcash', title: nc[n - 1] != null && nc[n - 1]! < 0 ? 'Net debt' : 'Net cash', big: `Rs ${money(nc[n - 1])} cr`, to: st(BS, 'cash'), table: 'Balance sheet', lit: debtLit,
+    { id: 'netcash', title: nc[n - 1] != null && nc[n - 1]! < 0 ? 'Net debt' : 'Net cash', big: nc[n - 1] == null ? '–' : `Rs ${money(Math.abs(nc[n - 1]!))} cr`, to: st(BS, 'cash'), table: 'Balance sheet', lit: debtLit,
       says: <>Cash + investments − borrowings{hist.some(h => h.lease) ? ' incl. leases' : ''}. {ncN ? (pos === ncN ? 'Net cash in every year.' : pos === 0 ? 'Net debt in every year.' : `Net cash in ${pos} of ${ncN} years.`) : ''}</>,
       chart: <Plot years={years} kind="bars" neg lines={[{ v: nc }]} show={money} label="Net cash/(debt) by year, Rs cr" /> },
   ]
@@ -162,7 +171,7 @@ export default function Fundamentals({ parsed, tracking, notes, hasAnnual }: { p
     ['Debtor days', dso, x => String(Math.round(x)), st(BS, 'receivables'), !!dsoLit],
     ['Asset turnover', col('asset_turnover'), x => x.toFixed(2) + 'x', st(RT, 'asset_turnover')],
     ['Dividend payout', ratios.map(r => r.payout ?? null), pc, st(PL, 'dividend')],
-    ['Net debt/EBITDA', col('nd_ebitda'), x => x.toFixed(1) + 'x', st(RT, 'nd_ebitda')],
+    ['Net debt/EBITDA', col('nd_ebitda'), x => noNegZero(x.toFixed(1)) + 'x', st(RT, 'nd_ebitda')],
     ['Interest cover', col('int_cover'), x => x.toFixed(0) + 'x', st(RT, 'int_cover')],
   ]
 

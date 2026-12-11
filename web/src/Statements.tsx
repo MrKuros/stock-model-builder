@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Next, PageHead } from './Shell'
 import { STATEMENTS, navigate, useHref } from './route'
 import { fmt, fy, money, properName, qfy, type LayoutLine, type LineKind, type ModelDoc, type Parsed, type Projection, type Quarters, type Row, type Ttm } from './lib'
@@ -41,6 +41,19 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
   // EPS per year: reported years on that year's share count where the export has it, the forecast on today's
   const sh = company.market?.shares_hist ?? [], now = projection?.valuation.shares ?? company.market?.shares ?? null
   const shares = rows.map((_, i) => (i < nPl ? null : i < nPl + nHist ? sh[i - nPl] ?? now : now))
+  // the table opens at the first year; one button jumps to the latest reported years
+  const wrap = useRef<HTMLDivElement>(null)
+  // shown only when the table is wider than its box (a wide screen may show every year already)
+  const [wide, setWide] = useState(false)
+  useEffect(() => {
+    const check = () => setWide(!!wrap.current && wrap.current.scrollWidth > wrap.current.clientWidth + 2)
+    check(); addEventListener('resize', check)
+    return () => removeEventListener('resize', check)
+  }, [sub, years.length])
+  const jump = () => {
+    const w = wrap.current, th = w?.querySelectorAll<HTMLElement>('thead tr:last-child th')
+    if (w && th?.length) w.scrollTo({ left: Math.max(0, th[Math.max(1, nPl + nHist - 2)].offsetLeft - th[0].offsetWidth - 8), behavior: 'smooth' })
+  }
   return (
     <>
       <PageHead page="statements"
@@ -60,12 +73,15 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
           : <>Every line, every year. Reported in black; forecast in blue, marked E. Rs cr.</>}
         answer={tab === 'QUARTERS' ? (quarterly ? <>Quarters to {qfy(quarterly.quarters.dates[quarterly.quarters.dates.length - 1])}.</> : <>No quarterly data in this file.</>)
           : <>Reported {fy(nPl ? pl[0].year : histYears[0])}–{histYears[nHist - 1].slice(-2)}{nPl ? <> ({fy(pl[0].year)}–{pl[nPl - 1].year.slice(-2)} P&amp;L only)</> : null}{proj ? <>; {NAMES[active]}-case forecast to {fy(projection!.years[n - 1])}</> : null}.</>} />
-      <nav className="stmt-tabs" aria-label="Statements">
-        {tabs.map(([id, name]) => <a key={id} href={href('statements', '', id)} aria-current={id === cur[0] ? 'true' : undefined}>{name}</a>)}
-      </nav>
-      <label className="stmt-sel">Statement{' '}
-        <select className="sel" value={cur[0]} onChange={e => navigate(href('statements', '', e.target.value))}>
-          {tabs.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+      <div className="stmt-bar">
+        <nav className="stmt-tabs" aria-label="Statements">
+          {tabs.map(([id, name]) => <a key={id} href={href('statements', '', id)} aria-current={id === cur[0] ? 'true' : undefined}>{name}</a>)}
+        </nav>
+        <label className="stmt-sel">Statement{' '}
+          <select className="sel" value={cur[0]} onChange={e => navigate(href('statements', '', e.target.value))}>
+            {tabs.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        {tab !== 'QUARTERS' && wide && <p className="stmt-tools"><button type="button" className="btn" onClick={jump}>Jump to latest years →</button></p>}
+      </div>
       <section className="statements" aria-labelledby="page-h">
         {tab === 'QUARTERS'
           ? quarterly
@@ -75,7 +91,7 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
                 : company.source ? `No quarterly results in the ${company.source.exchange} filings fetched. Refresh from ${company.source.exchange} once the next results are filed.`
                 : 'No quarterly data in this Excel export. Exports with the Quarters block show the last ten quarters and TTM here.'}</p>
           : <StatementTable layout={layout} section={tab} years={years} rows={rows} nPl={nPl} nHist={nHist} hide={hide} shares={shares}
-              cogs={parsed.sources?.basis === 'cogs'} lender={lender} />}
+              cogs={parsed.sources?.basis === 'cogs'} lender={lender} wrap={wrap} />}
         {tab !== 'QUARTERS' && nPl > 0 && <p className="muted small">
           {fy(pl[0].year)}{nPl > 1 ? `–${fy(pl[nPl - 1].year)}` : ''}: P&amp;L only (NSE’s older XBRL filings carry no balance sheet or
           cash flow). They fill the P&amp;L and revenue <T k="cagr" />; forecast defaults, balance-sheet ratios and forensic checks start at {fy(histYears[0])}.
@@ -89,6 +105,7 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
           come from the export: provisions sit inside operating expenses (PPOP blank) and advances include other assets. From the first filed
           year these are split as filed.</p>}
         {tab === 'QUARTERS' && quarterly && !quarterly.ttm && !lender && <p className="muted small">No TTM here: the last four quarters in the file aren’t consecutive.</p>}
+      </section>
         {(tab === 'RATIOS' || (tab === 'QUARTERS' && quarterly)) && <details className="fold">
         <summary>How these are worked out</summary>
         {tab === 'RATIOS' && ins && <p className="muted small">
@@ -119,7 +136,6 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
           </p>
         )}
         </details>}
-      </section>
       <Next lead="Full model in Excel, with live formulas.">{excel}</Next>
       <ExcelRefresh slug={slug} tables={tabs.filter(t => t[0] !== 'quarters' || quarterly).map(([id, name]) => [id, name] as const)} />
     </>
@@ -141,9 +157,9 @@ function cell(key: string, v: number | null | undefined, kind: LineKind): string
   return fmt(v, kind)
 }
 
-function StatementTable({ layout, section, years, rows, nPl, nHist: nRep, hide, shares, cogs, lender }: {
+function StatementTable({ layout, section, years, rows, nPl, nHist: nRep, hide, shares, cogs, lender, wrap }: {
   layout: LayoutLine[]; section: string; years: string[]; rows: Row[]; nPl: number; nHist: number; hide?: Set<string>
-  shares: (number | null)[]; cogs: boolean; lender?: boolean
+  shares: (number | null)[]; cogs: boolean; lender?: boolean; wrap: RefObject<HTMLDivElement>
 }) {
   let lines: Line[] = []
   let at = ''
@@ -182,15 +198,8 @@ function StatementTable({ layout, section, years, rows, nPl, nHist: nRep, hide, 
     lines = [...lead, ...lines.slice(0, turn), ...days, ...lines.slice(turn)]
   }
   const nHist = nPl + nRep // reported columns, P&L-only ones first
-  // opens at the first year; one button jumps to the latest
-  const wrap = useRef<HTMLDivElement>(null)
-  const jump = () => {
-    const w = wrap.current, th = w?.querySelectorAll<HTMLElement>('thead tr:last-child th')
-    if (w && th?.length) w.scrollTo({ left: Math.max(0, th[Math.max(1, nHist - 2)].offsetLeft - th[0].offsetWidth - 8), behavior: 'smooth' })
-  }
   const nProj = years.length - nHist
   return (<>
-    <p className="stmt-tools"><button type="button" className="btn" onClick={jump}>Jump to latest years →</button></p>
     <div className="table-wrap" ref={wrap} tabIndex={0} role="region" aria-labelledby="page-h">
       <table>
         <thead>

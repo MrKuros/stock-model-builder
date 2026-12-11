@@ -39,6 +39,6 @@ export const Next = ({ lead, children }: { lead: ReactNode; children: ReactNode 
 )
 /** One labelled click for the rest: the summary says what is inside and how many; `state` adds e.g. "2 edited". */
 export const More = ({ title, n, state, id, open, children }: { title: ReactNode; n?: number; state?: ReactNode; id?: string; open?: boolean; children: ReactNode }) => (
-  <details className="fold" id={id} open={open}><summary>{state == null ? <>{title}{n != null ? ` (${n})` : ''}</>
+  <details className="fold" id={id} open={open}><summary>{state == null ? <span>{title}{n != null ? ` (${n})` : ''}</span>
     : <span>{title}{n != null ? ` (${n})` : ''}<span className="fold-state"> · {state}</span></span>}</summary>{children}</details>
 )
