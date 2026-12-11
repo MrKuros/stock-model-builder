@@ -76,6 +76,8 @@ function latest(store = read()) {
   }
   return [...found.values()]
 }
+/** A watched symbol's Yahoo ticker, as lib.ts yahooOf (repeated: this file is tested on its own, without lib.ts). */
+const yahooOf = (symbol: string) => `${symbol}.${/^\d+$/.test(symbol) ? 'BO' : 'NS'}`
 /** The Yahoo ticker a model's prices come from (Market risk's feed, else an exchange listing), as MarketFeed reads it. */
 export function tickerOf(doc: ModelDoc): string | null {
   const s = doc.deals?.market?.symbol ?? doc.company.source
@@ -351,20 +353,23 @@ export function installDemoApi() {
         if (method === 'POST' && (await body()).enabled) throw new ApiError('Scheduled exchange checks require an always-running service. Upload newer statements to update this browser’s models.', 503)
         return response({ enabled: false, running: false, next_at: null, last: null })
       }
+      // a watched ticker shows the last Yahoo quote Refresh prices kept for it (TCS: TCS.NS; a BSE scrip code: .BO)
+      const priced = (data: Store) => ({ watch: data.watch.map(w => { const q = data.prices?.[yahooOf(w.symbol)]; return q ? { ...w, price: q.price, at: q.at } : w }), history: {} })
       if (path === '/api/watch') {
         const data = read()
         if (method === 'POST') {
-          const symbol = String((await body()).symbol ?? '').trim().toUpperCase()
+          const b = await body(), symbol = String(b.symbol ?? '').trim().toUpperCase()
           if (!SYMBOL.test(symbol)) throw new ApiError('Enter a valid symbol or local company identifier.')
-          if (!data.watch.some(w => w.symbol === symbol)) data.watch.push({ symbol, name: symbol, added_at: new Date().toISOString(), price: null, at: null, industry: null })
+          const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 120) : symbol // the name the page showed, when it had one
+          if (!data.watch.some(w => w.symbol === symbol)) data.watch.push({ symbol, name, added_at: new Date().toISOString(), price: null, at: null, industry: null })
           write(data)
         }
-        return response({ watch: data.watch, history: {} })
+        return response(priced(data))
       }
       if (path.startsWith('/api/watch/') && method === 'DELETE') {
         const data = read(), symbol = decodeURIComponent(path.slice('/api/watch/'.length))
         data.watch = data.watch.filter(w => w.symbol !== symbol); write(data)
-        return response({ watch: data.watch, history: {} })
+        return response(priced(data))
       }
       if (path === '/api/alerts' && method === 'GET') return response({ alerts: read().alerts ?? [], damaged: false })
       if (path === '/api/alerts' && method === 'POST') {

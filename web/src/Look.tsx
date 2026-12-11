@@ -64,7 +64,7 @@ function MultipleRow({ k, m, from }: { k: 'pe' | 'pb'; m: Multiple; from: string
 /** /look/<SYMBOL>: a listed company at a glance, before (or without) a model. Facts from free public data, in plain
  * words; the actions build the full model, watch the price or set an alert. */
 export default function LookPage({ symbol, models, watch, onWatch, watchMsg }: {
-  symbol: string; models: ModelSummary[] | null; watch: WatchList | null; onWatch: (s: string) => void; watchMsg: ReactNode
+  symbol: string; models: ModelSummary[] | null; watch: WatchList | null; onWatch: (s: string, name?: string) => void; watchMsg: ReactNode
 }) {
   const [d, setD] = useState<Look | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -86,14 +86,14 @@ export default function LookPage({ symbol, models, watch, onWatch, watchMsg }: {
     {mine ? <a className="primary" href={pathOf(slugOf(mine.id), 'summary')}>Open your model</a>
       : <a className="primary" href={`/add?symbol=${encodeURIComponent(symbol)}`}>Build full model</a>}
     {watched ? <span className="small muted">On your <a href="/#watching">watchlist</a></span>
-      : <button type="button" className="btn" onClick={() => onWatch(symbol)}>Watch price</button>}
+      : <button type="button" className="btn" onClick={() => onWatch(symbol, d?.name)}>Watch price</button>}
     {/* alerts check the prices of watched and modelled companies, so setting one here also watches it */}
-    <span onClickCapture={() => { if (!watched && !mine) onWatch(symbol) }}>
+    <span onClickCapture={() => { if (!watched && !mine) onWatch(symbol, d?.name) }}>
       <AddAlert target={{ key: symbol, name: d?.name ?? symbol, price: p?.price ?? null, model: false }} /></span>
   </>
   return (
     <main id="main" className="page look-page" tabIndex={-1} aria-busy={!d && !error}>
-      <PageHead label="Quick look" title={d?.name ?? symbol} purpose={where || 'A listed company at a glance, from free public data.'} loading={!d && !error}
+      <PageHead label="Quick look" title={d?.name ?? symbol} purpose={(!unknown && where) || 'A listed company at a glance, from free public data.'} loading={!d && !error}
         answer={p?.price != null && <>Rs {px(p.price)}{p.change_pct != null && <>, {signed(p.change_pct, 'pct')} on the day</>}
           {p.in_range != null && <>, {Math.round(p.in_range * 100)}% of the way from its 52-week low to its high</>}
           {v?.pe && <>. <T k="pe" /> {v.pe.now == null ? 'NM' : v.pe.now.toFixed(1)}, {place(v.pe)}</>}.</>}

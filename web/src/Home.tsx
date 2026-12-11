@@ -10,7 +10,7 @@ import { Q_WORD, quarterWords } from './Tracking'
 import { T } from './Term'
 import { isSimple, word } from './view'
 import { Prices, Spark, WatchSection } from './Watch'
-import { AddAlert, AlertsSection, targetOf } from './Alerts'
+import { AddAlert, AlertsSection, targetOf, useAlerts } from './Alerts'
 import { NO_SECTOR, coverageCsv, filterRows, groupRows, readView, sectors, viewSearch, type Group, type View } from './library'
 import { PickOptions, TagSheet, pickOf, pickTo, useTags } from './Tags'
 import { downloadCsv } from './csv'
@@ -60,6 +60,7 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
   const [picked, setPicked] = useState<Set<string>>(() => new Set()) // companies picked for a change to all of them
   const [tagging, setTagging] = useState<{ slugs: string[]; title: string } | null>(null)
   const book = useTags()
+  const alerts = useAlerts()
   const ix = useIndexFilter(models, view.index) // ?index=Nifty 50: NSE's list of it today
   useEffect(() => { // the address keeps the view, so it can be bookmarked; no new Back step for each change
     if (location.pathname !== '/') return
@@ -95,7 +96,10 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
       <p className="purpose">{HOSTED ? 'Upload its annual statements or a financials Excel export' : 'Build it from an NSE symbol, upload an Excel export'}, or
         open the sample. Every page is then built from it: <T k="dcf" /> fair value against <T k="cmp" />, the forecast, forensic checks and the evidence behind each number.</p>
       <AddPage first models={models} build={build} onAdd={onAdd} onWatch={onWatch} watchMsg={watchMsg} />
-      {!HOSTED && <WatchSection list={watch} models={[]} onChange={setWatch} />}
+      {/* tickers watched from a Quick look, and their alerts, before any company is modelled */}
+      {(watch?.watch.length || alerts?.alerts.length || location.hash === '#alerts') ? <AlertsSection models={[]} watch={watch?.watch ?? []} /> : null}
+      {(!HOSTED || !!watch?.watch.length) && <WatchSection list={watch} models={[]} onChange={setWatch}
+        prices={!!watch?.watch.length && <Prices models={[]} watch={watch.watch} onDone={onReload} />} />}
     </main>
   )
 
@@ -212,11 +216,11 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
 
       <CalendarPanel models={latest} />
 
-      {!HOSTED && <WatchSection list={watch} models={latest} onChange={setWatch} />}
+      <WatchSection list={watch} models={latest} onChange={setWatch} />
       {watchMsg && <p className="small" role="status">{watchMsg}</p>}
       <footer className="foot">
         <p>Valuation basis: FCFF DCF for non-financials; residual income for banks and NBFCs. Prices reflect their stated check time.
-          Models save locally. Review assumptions and source evidence before relying on the analysis.</p>
+          Models save {HOSTED ? 'in this browser' : 'on this computer'}. Review assumptions and source evidence before relying on the analysis.</p>
         <NotAdvice />
       </footer>
       <TagSheet open={!!tagging} onClose={() => setTagging(null)} slugs={tagging?.slugs ?? []} title={tagging?.title ?? ''} />

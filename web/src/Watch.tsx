@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { api, clock, postJson, rs, type ModelSummary, type Watched, type WatchList } from './lib'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { api, clock, postJson, rs, yahooOf, type ModelSummary, type Watched, type WatchList } from './lib'
 import { ago, streamFetch } from './Fetch'
 import { Menu } from './Shell'
 import { AddAlert, watchTarget } from './Alerts'
@@ -13,15 +13,16 @@ type Quotes = { quotes: { symbol: string; price: number | null; error: string | 
  * NSE can't be reached (the last prices kept stay on screen). Opening the page refreshes prices older than 15 minutes
  * by itself; nothing here changes a saved model or calls the AI. The hosted demo has no exchange connection: it asks
  * Yahoo Finance for the tickers of models that have one, and the browser keeps those prices for this list only. */
-export function Prices({ models, watch, onDone }: { models: ModelSummary[]; watch: Pick<Watched, 'at'>[]; onDone: () => void }) {
+export function Prices({ models, watch, onDone }: { models: ModelSummary[]; watch: (Pick<Watched, 'at'> & { symbol?: string })[]; onDone: () => void }) {
   const [state, setState] = useState<'idle' | 'running' | 'done' | 'stopped' | 'offline'>('idle')
   const [step, setStep] = useState<string | null>(null)
   const [missed, setMissed] = useState<string[]>([])
   const [checked, setChecked] = useState(0)
   const ctl = useRef<AbortController | null>(null)
-  const tickers = [...new Set(models.map(m => m.ticker).filter((t): t is string => !!t))]
-  const times = DEMO ? models.filter(m => m.ticker).map(m => m.price_live ? m.price_at : null)
-    : [...models.filter(m => m.symbol).map(m => m.price_live ? m.price_at : null), ...watch.map(w => w.at)]
+  // the shared site asks Yahoo for the watched tickers too (the browser keeps their last quote)
+  const watched = DEMO ? watch.filter(w => w.symbol) : watch
+  const tickers = [...new Set([...models.map(m => m.ticker), ...(DEMO ? watched.map(w => yahooOf(w.symbol!)) : [])].filter((t): t is string => !!t))]
+  const times = [...(DEMO ? models.filter(m => m.ticker) : models.filter(m => m.symbol)).map(m => m.price_live ? m.price_at : null), ...watched.map(w => w.at)]
   const src = DEMO ? 'Yahoo' : 'NSE'
   const oldest = times.filter((t): t is string => !!t).sort()[0] ?? null
   const stale = times.some(t => t == null || Date.now() - new Date(t).getTime() > FRESH)
@@ -101,7 +102,7 @@ export function Spark({ pts }: { pts: [string, number, number | null, number, nu
 }
 
 /** Tickers on the watchlist without a model yet: CMP, Build model (Add company, by that symbol) and Stop watching. */
-export function WatchSection({ list, models, onChange }: { list: WatchList | null; models: ModelSummary[]; onChange: (w: WatchList) => void }) {
+export function WatchSection({ list, models, onChange, prices }: { list: WatchList | null; models: ModelSummary[]; onChange: (w: WatchList) => void; prices?: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const head = useRef<HTMLHeadingElement>(null)
   const modelled = new Set(models.map(m => m.symbol).filter(Boolean))
@@ -112,11 +113,13 @@ export function WatchSection({ list, models, onChange }: { list: WatchList | nul
   return (
     <section aria-labelledby="watch-head" className="watching" id="watching" tabIndex={-1}>
       <h2 id="watch-head" ref={head} tabIndex={-1}>Watchlist <span className="cnt">price only, not modelled</span></h2>
-      {!rows.length ? <p className="small muted">Nothing watched. To follow a price before you model it, <a href="/add">find a company</a> and choose Watch price.</p>
-      : <><p className="purpose">Build a model for fair value and forensic checks.</p>
+      {prices}
+      {!rows.length ? <p className="small muted">{list?.watch.length ? `The ${list.watch.length === 1 ? 'ticker' : `${list.watch.length} tickers`} you watch ${list.watch.length === 1 ? 'has a model' : 'all have models'} now, so ${list.watch.length === 1 ? 'its price is' : 'their prices are'} in the list above. `
+        : 'Nothing watched. '}To follow a price before you model it, <a href="/add">find a company</a> and choose Watch price.</p>
+      : <><p className="small muted">Build a model for fair value and forensic checks.</p>
       <ul className="watch-list">{rows.map(w => (
         <li key={w.symbol}>
-          <span className="c-name"><b><a href={lookHref(w.symbol)}>{w.name}</a></b><span className="c-meta">{w.symbol}{w.industry ? ` · ${w.industry}` : ''}</span></span>
+          <span className="c-name"><b><a href={lookHref(w.symbol)}>{w.name}</a></b><span className="c-meta">{[w.name !== w.symbol && w.symbol, w.industry].filter(Boolean).join(' · ')}</span></span>
           <span className="w-px">{w.price != null ? <>CMP <b className="num mkt">Rs {rs(w.price)}</b> · {ago(w.at)}</> : 'No CMP yet'}</span>
           <a className="primary" href={`/add?symbol=${encodeURIComponent(w.symbol)}`}>Build model</a>
           <AddAlert target={watchTarget(w)} label="Alert" />

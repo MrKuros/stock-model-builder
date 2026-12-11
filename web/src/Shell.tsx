@@ -8,7 +8,6 @@ import { PriceAxis } from './ui/PriceAxis'
 import { AlertBell } from './Alerts'
 import { EXPERT, isSimple, setView, useView, useViewPick, viewChosen, word, type View } from './view'
 
-const HOSTED = import.meta.env.VITE_DEMO === '1'
 const THEME = 'financial-model:theme'
 const KEYS = 'financial-model:keys'
 /** The single-key shortcuts can be turned off (they get in the way of speech input); on unless turned off here. */
@@ -342,14 +341,14 @@ export function ViewChooser() {
 }
 
 type Top = 'home' | 'add' | 'portfolio' | 'screens' | 'funds' | 'indices' | 'ipos' | 'market' | 'economy' | 'compare' | 'search' | 'insiders'
-/** Coverage, Watchlist (local only: the shared site can't watch a ticker), Portfolio, Screens, Compare companies, Search filings, Mutual funds, Indices, IPOs, Market today, Insiders & deals, Economy, Add company. */
+/** Coverage, Watchlist, Screens, Compare companies, Search filings, Mutual funds, Indices, IPOs, Market today, Insiders & deals, Economy, Add company. */
 const LIBRARY: [Top | 'watching', string, string][] = [['home', 'Coverage', '/'], ['watching', 'Watchlist', '/#watching'],
   ['portfolio', 'Portfolio', '/portfolio'], ['screens', 'Screens', '/screens'], ['compare', 'Compare companies', '/compare'], ['search', 'Search filings', '/search'], ['funds', 'Mutual funds', '/funds'], ['indices', 'Indices', '/indices'], ['ipos', 'IPOs', '/ipos'], ['market', 'Market today', '/market'], ['insiders', 'Insiders & deals', '/insiders'], ['economy', 'Economy', '/economy'], ['add', 'Add company', '/add']]
-const library = (count: number | null, watching: number | null) => LIBRARY.filter(([k]) => !(HOSTED && k === 'watching'))
+const library = (count: number | null, watching: number | null) => LIBRARY
   .map(([k, label, href]) => ({ k, label, href, n: k === 'home' ? count : k === 'watching' ? watching : null }))
 
 /** The rail in three groups: your own work, tools across your companies, and the whole market. */
-const RAIL_GROUPS: [string, string[]][] = [['Your work', ['home', 'watching', 'portfolio', 'add']],
+const RAIL_GROUPS: [string, string[]][] = [['Your work', ['home', 'watching', 'alerts', 'portfolio', 'add']],
   ['Research', ['screens', 'compare', 'search']], ['Market', ['market', 'indices', 'insiders', 'ipos', 'funds', 'economy']]]
 
 /** The library pages in the phone's bottom bar; the rest are in the ⋯ menu on top (PhoneTop). */
@@ -362,13 +361,15 @@ export function HomeRail({ here, count, watching = null, foot }: { here: Top; co
       <Brand />
       <ViewSwitch label className="rail-vs" />
       <GoTo />
-      <AlertBell className="bell rail-bell" />
       <nav className="rail-nav" aria-label="Library">
         {RAIL_GROUPS.map(([name, ks]) => <div key={name} className="rail-g">
           <p className="rail-gh">{name}</p>
-          <ul>{library(count, watching).filter(it => ks.includes(it.k)).sort((x, y) => ks.indexOf(x.k) - ks.indexOf(y.k)).map(it => (
-            <li key={it.k}><a href={it.href} aria-current={here === it.k ? 'page' : undefined}>
-              <span className="rail-link-label">{ICON[it.k === 'home' ? 'companies' : it.k]}<span>{it.label}</span></span>{it.n != null && <span className="rn">{it.n}</span>}</a></li>))}
+          <ul>{ks.map(k => {
+            if (k === 'alerts') return <li key={k}><AlertBell className="bell rail-bell" /></li> // the count is what fired and waits
+            const it = library(count, watching).find(x => x.k === k)!
+            return <li key={k}><a href={it.href} aria-current={here === it.k ? 'page' : undefined}>
+              <span className="rail-link-label">{ICON[it.k === 'home' ? 'companies' : it.k]}<span>{it.label}</span></span>{it.n != null && <span className="rn">{it.n}</span>}</a></li>
+          })}
           </ul>
         </div>)}
       </nav>

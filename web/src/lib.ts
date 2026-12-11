@@ -474,6 +474,8 @@ export interface AutoState {
 }
 /** GET /api/watch: tickers watched without a model, and the daily [date, price, bear, base, bull] per company slug. */
 export interface Watched { symbol: string; name: string; added_at: string; price: number | null; at: string | null; industry: string | null }
+/** A watched symbol's Yahoo ticker: an NSE symbol on .NS, a BSE scrip code (digits) on .BO. */
+export const yahooOf = (symbol: string) => `${symbol}.${/^\d+$/.test(symbol) ? 'BO' : 'NS'}`
 export interface WatchList { watch: Watched[]; history: Record<string, [string, number, number | null, number, number | null][]> }
 /** GET /api/portfolio (server.portfolio): holdings at CMP against their models, totals, look-through multiples,
  * sector exposure and concentration. Weights are of the market value that has a CMP. */

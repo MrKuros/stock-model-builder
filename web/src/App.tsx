@@ -14,7 +14,7 @@ import AddPage, { useBuild, watchSymbol, type AddOpts } from './Add'
 import Workspace from './Workspace'
 import LookPage from './Look'
 import { openAsk } from './Ask'
-import { AboutSheet, BottomBar, Finder, HomeRail, KeysDialog, PhoneTop, ViewChooser, keysOn, slugOf } from './Shell'
+import { AboutSheet, BottomBar, Finder, HomeRail, KeysDialog, PhoneTop, ViewChooser, keysOn, openFinder, slugOf } from './Shell'
 import { ANSWERS, navigate, onLinkClick, pathOf, placed, readRoute, type Route } from './route'
 import { api, defaultPaths, fyEnd, postJson, seed, type ModelDoc, type AutoState, type ModelSummary, type Opened, type Parsed, type Report, type WatchList } from './lib'
 import { shortName } from './Note'
@@ -337,10 +337,10 @@ export default function App() {
   const [watchMsg, setWatchMsg] = useState<ReactNode>(null)
   const loadWatch = () => api<WatchList>('/api/watch').then(setWatch).catch(() => setWatch({ watch: [], history: {} }))
   useEffect(() => { loadWatch() }, [])
-  const watchIt = async (symbol: string) => {
+  const watchIt = async (symbol: string, name?: string) => {
     setWatchMsg(`Looking up ${symbol} on NSE…`)
     try {
-      const w = await watchSymbol(symbol)
+      const w = await watchSymbol(symbol, name)
       setWatch(w.list)
       setWatchMsg(<>Added {w.name} to the <a href="/#watching">watchlist</a>.</>)
     } catch (e) { setWatchMsg(<span className="bad">Couldn’t watch {symbol}: {(e as Error).message}</span>) }
@@ -434,7 +434,7 @@ export default function App() {
   return (
     <div className="app">
       <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }}>Skip to the page</a>
-      <HomeRail here={top} count={n} watching={watch?.watch.length ?? null} foot={building ? <p><a href="/add">Adding {build.b.name ?? build.b.symbol}…</a></p> : undefined} />
+      <HomeRail here={top} count={n} watching={watch ? watch.watch.filter(w => !models?.some(m => m.symbol === w.symbol)).length : null} foot={building ? <p><a href="/add">Adding {build.b.name ?? build.b.symbol}…</a></p> : undefined} />
       <div className="col">
         <PhoneTop menu={[]} />
         <ViewChooser />
@@ -443,13 +443,16 @@ export default function App() {
           ? <main id="main" className="page" tabIndex={-1}>
               {missing
                 ? <div className="gone"><h1 id="page-h" tabIndex={-1} className="h1">Couldn’t open this company</h1>
-                    <p className="purpose">{missing} Other companies are unaffected.</p><p><a className="primary" href="/">Back to coverage</a></p></div>
+                    <p className="purpose">{missing} Other companies are unaffected.</p><p className="gone-act"><a className="primary" href="/">Back to coverage</a>
+                    <button type="button" className="btn" onClick={() => openFinder('goto')}>Go to a page or company</button></p></div>
                 : <div aria-busy="true"><p className="label">Opening</p><h1 id="page-h" tabIndex={-1} className="h1">Opening {route.slug.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}…</h1>
                     <div className="skel-block" /></div>}
             </main>
           : route.top === 'none'
-          ? <main id="main" className="page" tabIndex={-1}><div className="gone"><h1 id="page-h" tabIndex={-1} className="h1">There’s no page here</h1>
-              <p><a className="primary" href="/">Coverage</a></p></div></main>
+          ? <main id="main" className="page" tabIndex={-1}><div className="gone"><p className="label">Not found</p><h1 id="page-h" tabIndex={-1} className="h1">There’s no page here</h1>
+              <p className="purpose">The address may be mistyped, or the page has moved.</p>
+              <p className="gone-act"><a className="primary" href="/">Coverage</a>
+                <button type="button" className="btn" onClick={() => openFinder('goto')}>Go to a page or company</button></p></div></main>
           : route.top === 'portfolio'
           ? <Portfolio models={models} />
           : route.top === 'funds'
