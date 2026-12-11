@@ -198,7 +198,7 @@ function Announcements({ list, since }: { list: CompanyEvents['announcements']; 
     <Refused list={list} />
     {!list.rows.length ? !list.error && <p className="small muted">{list.note ? 'None in the latest feeds.' : 'No announcements in the last two years.'}</p> : <>
       <div className="ev-filter">
-        <label htmlFor="ev-cat">Category <select id="ev-cat" value={cat} onChange={e => setCat(e.target.value)}>
+        <label htmlFor="ev-cat">Category <select id="ev-cat" className="sel" value={cat} onChange={e => setCat(e.target.value)}>
           <option value="">All ({list.rows.length})</option>
           {cats.map(([c, k]) => <option key={c} value={c}>{c} ({k})</option>)}
         </select></label>
