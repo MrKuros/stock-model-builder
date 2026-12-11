@@ -81,7 +81,7 @@ export function ExitCheck({ deals, active }: { deals: DealsOut | null | undefine
   const scen = (['bear', 'base', 'bull'] as Scenario[]).filter(s => e.scenarios[s])
   return <section className="blk" id="exit-check" aria-labelledby="exit-h">
     <h2 id="exit-h">Terminal value cross-check</h2>
-    <p className="why">The <T k="tv" /> as a multiple of final-year EBITDA, and the value if the company were sold at an <T k="exit_multiple" /> instead
+    <p className="small">The <T k="tv" /> as a multiple of final-year EBITDA, and the value if the company were sold at an <T k="exit_multiple" /> instead
       (discounted from the final year end).</p>
     {scen.length ? <TableWrap title="Perpetuity against exit" units={e.multiple != null ? `exit at ${x(e.multiple)} EV/EBITDA · value in Rs per share` : 'no exit multiple yet'}>
       <table className="deal-table">
@@ -171,14 +171,22 @@ export function PrecedentsPage({ parsed, doc, setDoc, projection }: { parsed: Pa
     set(editing == null ? [...d.precedents, row] : d.precedents.map((r, j) => (j === editing ? row : r)))
     setForm(BLANK); setEditing(null)
   }
-  // a pasted line becomes a deal only with a name and EV paid, the same rule as the form; the rest are counted, not added
+  // a pasted line becomes a deal only with a name and EV paid, the same rule as the form; lines that weren't added (no name or
+  // EV, or past the 40-deal limit) stay in the box to fix, so pressing the button again never adds a deal twice
   const [pasted, setPasted] = useState<string | null>(null)
   const addPasted = () => {
-    const rows = parsePasted(paste), ok = rows.filter(r => r.name.trim() && r.ev != null), room = Math.max(0, 40 - d.precedents.length)
-    set([...d.precedents, ...ok])
-    const skipped = rows.length - ok.length, cut = Math.max(0, ok.length - room)
-    setPasted(`Added ${ok.length - cut} deal${ok.length - cut === 1 ? '' : 's'}.${skipped ? ` Skipped ${skipped} line${skipped === 1 ? '' : 's'} without a name and EV paid.` : ''}${cut ? ` ${cut} left out: 40 deals at most.` : ''}`)
-    if (!skipped) setPaste('')
+    const lines = paste.split(/\r?\n/).filter(l => l.trim()), rows = lines.map(l => parsePasted(l)[0]) // undefined: a header line
+    let room = Math.max(0, 40 - d.precedents.length), skipped = 0, cut = 0
+    const added: Precedent[] = [], left: string[] = []
+    rows.forEach((r, i) => {
+      if (!r) return
+      if (!r.name.trim() || r.ev == null) { skipped++; left.push(lines[i]) }
+      else if (room > 0) { added.push(r); room-- }
+      else { cut++; left.push(lines[i]) }
+    })
+    if (added.length) set([...d.precedents, ...added])
+    setPaste(left.join('\n'))
+    setPasted(`Added ${added.length} deal${added.length === 1 ? '' : 's'}.${skipped ? ` ${skipped} line${skipped === 1 ? '' : 's'} without a name and EV paid stay${skipped === 1 ? 's' : ''} in the box.` : ''}${cut ? ` ${cut} left out: 40 deals at most.` : ''}`)
   }
   const used = out?.multiples.filter(m => m.n > 0) ?? []
   const ebitda = out?.multiples.find(m => m.key === 'ev_ebitda')
