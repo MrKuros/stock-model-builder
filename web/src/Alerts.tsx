@@ -150,9 +150,16 @@ function AlertForm({ target, targets, many, onDone }: { target?: Target; targets
   }, [kind, t?.key]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!t) return <p className="small">Add a company or watch a ticker first.</p>
   const level = Number(text.replace(/,/g, ''))
-  const bad = !!unit && (text.trim() === '' || !Number.isFinite(level))
+  // the numbers each kind can take: a price above zero, RSI 0 to 100, days ahead, a day's move, an upside
+  const range = !unit ? null : text.trim() === '' || !Number.isFinite(level) ? 'Enter a number.'
+    : unit === 'Rs' && !(level > 0 && level < 1e7) ? 'Enter a price above zero (in rupees a share).'
+    : unit === 'RSI' && !(level >= 0 && level <= 100) ? 'RSI runs from 0 to 100.'
+    : unit === 'days' && !(level >= 0 && level <= 365) ? 'Enter 0 to 365 days.'
+    : kind === 'day_move' && !(level > 0 && level <= 100) ? 'Enter a move from 0 to 100%.'
+    : kind === 'upside_above' && !(level >= -100 && level <= 1000) ? 'Enter a percent from −100 to 1,000.' : null
+  const bad = !!range
   const save = async () => {
-    if (bad) { setError('Enter a number.'); return }
+    if (range) { setError(range); return }
     setBusy(true); setError(null)
     let done = 0
     try {
