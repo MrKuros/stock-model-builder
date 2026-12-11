@@ -107,7 +107,7 @@ svg.mc-hist { width: 100%; height: auto; display: block; margin: 0 0 var(--sp-2)
 .tear-page > header { display: grid; gap: 2px; }
 .tear-page h1 { margin: 0; font-size: var(--fs-22); }
 .tear-page h2 { font: 600 var(--fs-14)/1.3 var(--ui); margin: 0 0 6px; color: var(--ink-2); }
-.tear-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--sp-4) var(--sp-6); }
+.tear-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--sp-4) var(--sp-6); }
 /* the tear sheet's ten-year table and top risks */
 .tear-ten th, .tear-ten td { white-space: nowrap; }
 .tear-risks { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--fs-14); }

@@ -152,13 +152,14 @@ export function TearSheetPage({ parsed, doc, projection }: { parsed: Parsed; doc
   const day = (s: string | Date) => new Date(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
   // what the file was, never a review it didn't get (B2): review status comes only from doc.reviewed_at
   const from = (parsed.company.source?.from ?? 'the company’s statements').replace(/^reviewed\s+/i, '')
+  const basis = parsed.company.source?.basis // unknown for an upload: left out, never a leading ' · '
   const status = doc.reviewed_at ? `Reviewed ${day(doc.reviewed_at)}` : 'Draft, not yet reviewed'
   return <div className="tear">
     <PageHead page="tearsheet" purpose={<>{name} on one A4 page: valuation, ten years of figures, the top risks, the <T k="football" />, credit, the <T k="lbo" /> and <T k="comps">trading comps</T>.</>}
       answer={<>Ready to print: {bars.length} valuation method{bars.length === 1 ? '' : 's'} on the football field{lboR ? ', the LBO' : ''}; {status.toLowerCase()}.</>}
       actions={<button type="button" className="primary" onClick={() => window.print()}>Print or save as PDF</button>} />
     <article className="tear-page" aria-label={`${name} tear sheet`}>
-      <header><h1>{name}</h1><p className="small">{parsed.company.source?.basis ?? ''} · {fy(last)} reported · base case · {status} · {day(new Date())}</p></header>
+      <header><h1>{name}</h1><p className="small">{[basis && basis[0].toUpperCase() + basis.slice(1), `${fy(last)} reported`, 'base case', status, day(new Date())].filter(Boolean).join(' · ')}</p></header>
       <div className="tear-grid">
         <section><h2>Valuation</h2><table className="deal-table kv"><tbody>
           <tr><th scope="row">CMP</th><td>{v?.price != null ? `Rs ${rs(v.price)}` : 'not entered'}</td></tr>
