@@ -157,7 +157,7 @@ export function FundReturnsSection() {
     </div>
     {early && <p id="fund-nav-msg" className="field-msg">Date the NAV on or after the last cash flow ({last}).</p>}
     <div className="pf-act">
-      <button type="button" className="btn" onClick={() => change(s => ({ ...s, flows: [...s.flows, BLANK] }))}>+ Add a cash flow</button>
+      <button type="button" className="btn pf-plus" onClick={() => change(s => ({ ...s, flows: [...s.flows, BLANK] }))}>Add a cash flow</button>
       <button type="button" className="primary" onClick={run} disabled={busy}>{busy ? 'Calculating…' : 'Calculate returns'}</button>
     </div>
     {error && <p className="error" role="alert">{error}</p>}

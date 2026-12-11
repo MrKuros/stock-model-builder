@@ -12,6 +12,7 @@
 .pf-kpi dd.num { margin-top: 6px; font: 600 22px/1.2 var(--num); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .pf-kpi dd.small { margin-top: 4px; line-height: 1.4; }
 .blk > .pf-kpis, .blk > .pf-fund-out { margin-top: var(--sp-4); }
+.pf-plus::before { content: '+' / ''; margin-right: 6px; font-weight: 600; } /* drawn and silent, so the button's name stays "Add a cash flow" */
 
 /* holdings table and its tools */
 .pf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); font-size: 13px; }
