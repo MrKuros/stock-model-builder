@@ -283,3 +283,4 @@ details.notes { margin-top: 34px; }
   .attach-row .ar-year, .attach-row .file-btn { flex: 1 1 100%; }
   .attach-row .file-btn { justify-content: center; text-align: center; min-height: 44px; }
 }
+.keys :is(th, td) { border-left: 0; } /* the note's key metrics read as a list: rows only, no column lines */
