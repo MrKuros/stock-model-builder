@@ -83,7 +83,7 @@ export function MergerPage({ slug, parsed, doc, setDoc, projection }: { slug: st
         <h2 id="mg-in-h">Deal terms</h2>
         <fieldset className="wb-g"><legend className="label">Target</legend>
           {models.length > 0 && <div className="pick-line">
-            <select id="mg-pick" aria-label="Target from your library" value={pick} onChange={e => setPick(e.target.value)}>
+            <select id="mg-pick" className="sel" aria-label="Target from your library" value={pick} onChange={e => setPick(e.target.value)}>
               <option value="">From your library…</option>
               {models.map(x => <option key={x.id} value={x.id}>{x.company}</option>)}
             </select>

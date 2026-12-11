@@ -235,7 +235,7 @@ details.notes { margin-top: 34px; }
   form[aria-label="Record cited management guidance"] { background: var(--panel); }
   form[aria-label="Record cited management guidance"] label { display: grid; gap: 6px; font-size: 12px; color: var(--ink-2); min-width: 0; }
   form[aria-label="Record cited management guidance"] input, form[aria-label="Record cited management guidance"] select, form[aria-label="Record cited management guidance"] textarea {
-    min-width: 0; max-width: 100%; border: 1px solid var(--ink-3); border-radius: 4px; padding: 8px 10px; background: var(--raise); color: var(--ink); font: 400 13px/1.4 var(--ui);
+    min-width: 0; max-width: 100%; border: 1px solid var(--ink-3); border-radius: var(--r); padding: 8px 10px; background: var(--raise); color: var(--ink); font: 400 13px/1.4 var(--ui);
   }
   #review-queue { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: var(--shadow-1); padding: var(--sp-5) var(--sp-5) var(--sp-4); }
   #review-queue ul { margin: var(--sp-3) 0 0; padding-left: 18px; display: grid; gap: var(--sp-3); }
@@ -256,7 +256,7 @@ details.notes { margin-top: 34px; }
 
 /* Results tracking: breathing room between a card's lead line, its table, the note under it and its fold */
 .provenance.trk > p.serif { margin: 0 0 var(--sp-3); }
-.provenance.trk > .table-wrap + .small-note, .blk > .table-wrap + p.small { margin-top: var(--sp-2); }
+.provenance.trk > .table-wrap + .small-note, .trk-page .blk > .table-wrap + p.small { margin-top: var(--sp-2); }
 .provenance.trk > .small-note + details.fold { margin-top: var(--sp-3); }
 .var-top { margin-bottom: var(--sp-3); }
 .var-top > h2 { margin: 0; }
@@ -283,4 +283,4 @@ details.notes { margin-top: 34px; }
   .attach-row .ar-year, .attach-row .file-btn { flex: 1 1 100%; }
   .attach-row .file-btn { justify-content: center; text-align: center; min-height: 44px; }
 }
-.keys :is(th, td) { border-left: 0; } /* the note's key metrics read as a list: rows only, no column lines */
+.keys :is(th, td) { border-left: 0; box-shadow: none; } /* the note's key metrics read as a list: rows only, no column lines */
