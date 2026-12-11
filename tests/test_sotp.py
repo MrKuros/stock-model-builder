@@ -16,6 +16,8 @@ class Parts(unittest.TestCase):
         self.assertAlmostEqual(r["equity"], 1548)
         self.assertAlmostEqual(r["per_share"], 154.8)
         self.assertIsNone(r["parts"][3]["ev"], "a loss-making segment has no EBITDA value")
+        self.assertIn("not valued", r["parts"][3]["note"], "and the build-up says why, instead of dropping it silently")
+        self.assertEqual(r["parts"][0]["note"], "EBITDA x multiple")
         self.assertAlmostEqual(r["unallocated"], 160 - 145)
 
     def test_minority_floor(self):

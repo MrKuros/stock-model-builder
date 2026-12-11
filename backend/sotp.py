@@ -17,10 +17,13 @@ def run(parts, holdco_discount, bridge, group_ebitda=None):
         kind = p.get("kind") or "segment"
         if kind == "segment":
             v = p["ebitda"] * p["multiple"] if p.get("ebitda") is not None and p.get("multiple") is not None and p["ebitda"] > 0 else None
-            note = "EBITDA x multiple"
+            # say why a segment adds nothing, so it isn't dropped silently from the total
+            note = ("EBITDA x multiple" if v is not None else "not valued: EBITDA is zero or negative; enter it as another asset at a value"
+                    if p.get("ebitda") is not None and p["ebitda"] <= 0 else "not valued yet: needs EBITDA and a multiple")
         else:
             v = p["value"] * (1 - holdco_discount) if p.get("value") is not None and p["value"] > 0 else None
-            note = f"value less {holdco_discount:.0%} holding discount" if holdco_discount else "value"
+            note = ("not valued yet: needs a value" if v is None else f"value less {holdco_discount:.0%} holding discount" if holdco_discount
+                    else "value")
         rows.append({**p, "kind": kind, "ev": v, "note": note})
         ev += v or 0.0
     total = ev if any(r["ev"] is not None for r in rows) else None

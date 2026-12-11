@@ -31,7 +31,7 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
     try {
       const d = keptSegments(sym) ?? (sym ? await loadSegments(sym) : null)
       const got = d && sotpParts(d)
-      if (!got) { setMsg(d?.single ? `${name} reports a single segment.` : 'No year of segment results read yet: open Segments to read the filings or add them.'); return }
+      if (!got) { setMsg(d?.single ? `${name} reports a single segment.` : 'No year of segment results read yet. Read the filings or add them here:'); return }
       const before = s.parts.filter(p => p.kind === 'segment').length
       set(x => ({ ...x, parts: [...got.parts, ...x.parts.filter(p => p.kind !== 'segment')].slice(0, 20) }))
       setMsg(`${got.parts.length} segments from ${fy(got.period.label)}${before ? `, in place of the ${before} typed before` : ''}. Their result is EBIT, after depreciation: use an EV/EBIT multiple, or add each segment’s depreciation to make it EBITDA.`)
@@ -47,16 +47,16 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
         <h2 id="sotp-h">Parts</h2>
         <p className="why small">Segment EBITDA from the segment note; the multiple from that segment’s own peers or <a href={href('precedents')}>precedents</a>. Rs crore.</p>
         {s.parts.length > 0 && <div><TableWrap label="Parts">
-          <table className="deal-table deal-edit">
+          <table className="deal-table deal-edit sotp-parts">
             <thead><tr><th scope="col">Part</th><th scope="col" className="txt">Kind</th><th scope="col">EBITDA, Rs cr</th><th scope="col">EV/EBITDA, x</th><th scope="col">Value, Rs cr</th>
               <th scope="col" className="txt">Source</th><th scope="col">EV, Rs cr</th><td /></tr></thead>
             <tbody>{s.parts.map((p, i) => <tr key={i}>
               <td><input className="cell-in wide" aria-label={`Part ${i + 1} name`} value={p.name} maxLength={120} onChange={e => edit(i, 'name', e.target.value)} /></td>
               <td><select aria-label={`Part ${i + 1} kind`} value={p.kind} onChange={e => edit(i, 'kind', e.target.value as SotpPart['kind'])}>
                 {Object.entries(KIND).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
-              <td>{p.kind === 'segment' ? <Field compact label={`${p.name || 'Part'} EBITDA`} unit="cr" value={p.ebitda} nullable signed onCommit={v => edit(i, 'ebitda', v)} /> : '–'}</td>
-              <td>{p.kind === 'segment' ? <Field compact label={`${p.name || 'Part'} multiple`} unit="x" value={p.multiple} nullable min={0} max={200} onCommit={v => edit(i, 'multiple', v)} /> : '–'}</td>
-              <td>{p.kind !== 'segment' ? <Field compact label={`${p.name || 'Part'} value`} unit="cr" value={p.value} nullable positive onCommit={v => edit(i, 'value', v)} /> : '–'}</td>
+              <td>{p.kind === 'segment' ? <Field compact label={`${p.name || `Part ${i + 1}`} EBITDA`} unit="cr" value={p.ebitda} nullable signed onCommit={v => edit(i, 'ebitda', v)} /> : '–'}</td>
+              <td>{p.kind === 'segment' ? <Field compact label={`${p.name || `Part ${i + 1}`} multiple`} unit="x" value={p.multiple} nullable min={0} max={200} onCommit={v => edit(i, 'multiple', v)} /> : '–'}</td>
+              <td>{p.kind !== 'segment' ? <Field compact label={`${p.name || `Part ${i + 1}`} value`} unit="cr" value={p.value} nullable positive onCommit={v => edit(i, 'value', v)} /> : '–'}</td>
               <td><input className="cell-in wide" aria-label={`Part ${i + 1} source`} value={p.source ?? ''} maxLength={300} placeholder="Segment note, p." onChange={e => edit(i, 'source', e.target.value || null)} /></td>
               <td>{money(out?.parts[i]?.ev)}</td>
               <td><button type="button" className="btn tr-rm" onClick={() => set(x => ({ ...x, parts: x.parts.filter((_, j) => j !== i) }))} aria-label={`Remove part ${i + 1}`} title="Remove this part">×</button></td>
@@ -73,7 +73,8 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
             defaultValue={0.2} min={0} max={0.99} step={0.05} onCommit={v => v != null && set(x => ({ ...x, holdco_discount: v }))} />
         </div>
       </section>
-      <div className="wb-out">
+      {/* parts without a value yet: the answer line says what they need, so no results column */}
+      {(!s.parts.length || (out && out.ev != null)) && <div className="wb-out">
         {!s.parts.length ? <EmptyState title="Add segments from the annual report’s segment note.">
           Each part gets its own value: an operating segment at an EV/EBITDA multiple, a listed holding at its market value, any other asset at a value you enter.
         </EmptyState> : out && out.ev != null ? <>
@@ -97,8 +98,8 @@ export function SotpPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
             {out.unallocated != null && Math.abs(out.unallocated) > 0.5 && <p className="small">Segment EBITDA adds up to Rs {money(out.segment_ebitda)} cr against the group’s Rs {money(out.group_ebitda)} cr:
               Rs {money(out.unallocated)} cr is unallocated (head office costs, eliminations). Value it as a part, often at a negative multiple of costs, or leave it as a check.</p>}
           </section>
-        </> : <EmptyState title="Add EBITDA and a multiple, or a value, to each part." />}
-      </div>
+        </> : null}
+      </div>}
     </div>
     <Next lead="Compare it with the other methods."><a className="btn" href={href('football')}>Football field</a></Next>
   </>

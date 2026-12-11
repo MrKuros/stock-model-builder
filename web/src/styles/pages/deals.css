@@ -110,3 +110,8 @@ svg.mc-hist { width: 100%; height: auto; display: block; margin: 0 0 var(--sp-2)
 /* the tear sheet's ten-year table and top risks */
 .tear-ten th, .tear-ten td { white-space: nowrap; }
 .tear-risks { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--fs-14); }
+
+/* SOTP's parts: every box fills its cell at one height, so a row reads as a line of inputs */
+.wb.in-cells .wb-in .sotp-parts td .cell-in, .wb.in-cells .wb-in .sotp-parts td select { width: 100%; min-width: 9ch; min-height: var(--control-h); }
+.wb.in-cells .wb-in .sotp-parts td .cell-in.wide { min-width: 14ch; }
+.wb.in-cells .wb-in .sotp-parts td select { min-width: 19ch; }
