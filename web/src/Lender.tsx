@@ -4,6 +4,7 @@ import { Plot, cagrOf, med } from './Fundamentals'
 import { Bars } from './Summary'
 import type { Fix } from './Note'
 import { Next, PageHead } from './Shell'
+import { word } from './view'
 import { PriceAxis } from './ui/PriceAxis'
 import { Notice } from './ui/Notice'
 import { useHref } from './route'
@@ -439,8 +440,8 @@ export function LenderReadout({ parsed, projection, active, n }: { parsed: Parse
       <T k="roa" /> {pc(r?.roa)} → <O>{pc(end.roa)}</O>; <T k="roe_l" /> {pc(r?.roe)} → <O>{pc(end.roe)}</O>; <T k="cet1" /> <O>{pc(end.cet1)}</O> in {Y}.</p>
     {raised >= 0.5 && <p className="guard">Capital: <b>Rs {money(raised)} cr</b> of equity is raised over {n} years to hold the CET1 floor of{' '}
       {pc(proj[0].cet1_min)}. It counts as a negative dividend in the valuation. Lower loan growth or payout, or the floor, to avoid it.</p>}
-    <p className="compare">{Y} PAT (Rs cr): {ORDER.map((s, i) => <span key={s}>{i > 0 && ' · '}{NAMES[s]} {s === active
+    <p className="compare">{Y} PAT (Rs cr): {ORDER.map((s, i) => <span key={s}>{i > 0 && ' · '}{word(s)} {s === active
       ? <b className="num ours">{money(all[s][n - 1].pat)}</b> : <span className="num">{money(all[s][n - 1].pat)}</span>}</span>)}. RoE:{' '}
-      {ORDER.map((s, i) => <span key={s}>{i > 0 && ' · '}{NAMES[s]} {pc(all[s][n - 1].roe)}</span>)}.</p>
+      {ORDER.map((s, i) => <span key={s}>{i > 0 && ' · '}{word(s)} {pc(all[s][n - 1].roe)}</span>)}.</p>
   </>
 }
