@@ -84,8 +84,9 @@ export function EventsPage({ parsed, doc }: { parsed: Parsed; doc: ModelDoc }) {
   const bad = typed.trim() !== '' && !SYMBOL.test(typed.trim().toUpperCase())
   const form = <form className="ev-sym" onSubmit={e => { e.preventDefault(); const s = typed.trim().toUpperCase(); if (SYMBOL.test(s)) { setSym(s); setTries(t => t + 1) } }}>
     <div className="field"><label htmlFor="ev-sym" className="field-l">NSE symbol</label>
-      <span className="field-box"><input id="ev-sym" className="field-in text" value={typed} maxLength={20} autoComplete="off" placeholder="TCS"
-        aria-invalid={bad || undefined} aria-describedby={own ? undefined : 'ev-sym-h'} onChange={e => setTyped(e.target.value)} /></span></div>
+      <span className="field-box"><input id="ev-sym" className="field-in text" value={typed} maxLength={20} autoComplete="off" placeholder="e.g. TCS"
+        aria-invalid={bad || undefined} aria-describedby={[bad ? 'ev-sym-bad' : '', own ? '' : 'ev-sym-h'].filter(Boolean).join(' ') || undefined} onChange={e => setTyped(e.target.value)} /></span>
+      {bad && <p className="field-msg" id="ev-sym-bad" role="alert">A symbol has only letters, digits, &amp; and -, such as TCS or M&amp;M.</p>}</div>
     <button type="submit" className={sym ? 'btn' : 'primary'} disabled={busy || bad || !typed.trim() || (typed.trim().toUpperCase() === sym && !!data)}>{busy ? 'Reading NSE…' : error && typed.trim().toUpperCase() === sym ? 'Try again' : 'Load'}</button>
     {!own && <p className="field-hint" id="ev-sym-h">Added from an upload: type its NSE symbol.</p>}
   </form>

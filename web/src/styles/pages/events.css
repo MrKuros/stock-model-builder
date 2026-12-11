@@ -21,7 +21,13 @@
 .ev-table tr.cr-lit th, .ev-table tr.cr-lit td { background: var(--flag-soft); }
 .cr-unread { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; font-size: 13px; }
 .risk-card.cr-card { grid-template-columns: minmax(0, 1fr); }
-.cr-add { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 18px 0 8px; padding: 12px 14px; border: 1px solid var(--rule); }
+.cr-add { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); margin: var(--sp-5) 0 var(--sp-3); padding: var(--sp-4) var(--sp-5); border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--panel); }
 .cr-add h3 { margin: 0; font: 600 15px var(--ui); }
 .cr-add p { margin: 0; }
 .cr-add .feed-row .cell-in.wide { width: 30rem; }
+.ev-sym { margin-bottom: var(--sp-5); }
+.ev-sym > .btn, .ev-sym > .primary { min-height: var(--control-h); }
+.cr-add .feed-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.cr-add .feed-row .cell-in, .cr-add .feed-row .btn { min-height: 38px; }
+.cr-add .feed-row .cell-in { padding: 0 var(--sp-3); border-radius: var(--r); text-align: left; font-family: var(--ui); }
+@media (max-width: 760px) { .cr-add { padding: var(--sp-3) var(--sp-4); } .cr-add .feed-row .cell-in.wide { width: 100%; } }
