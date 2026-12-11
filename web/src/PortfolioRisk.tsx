@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { TableWrap } from './ui/Table'
 import { T } from './Term'
+import { slugOf } from './Shell'
+import { pathOf } from './route'
 import { api, fmt, money, postJson, type FundOut, type Opened, type PortfolioRisk, type PortfolioView } from './lib'
 
 const pc = (v: number | null | undefined) => fmt(v, 'pct')
@@ -10,24 +12,26 @@ const rs = (v: number | null | undefined) => (v == null ? '–' : `Rs ${money(v)
 export function PortfolioRiskSection({ p }: { p: PortfolioView }) {
   const [out, setOut] = useState<PortfolioRisk | null>(null)
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState<string | null>(null)
+  const [note, setNote] = useState<ReactNode>(null)
   const held = p.holdings.filter(h => h.weight)
   async function run() {
     setBusy(true); setNote(null); setOut(null)
     try {
-      const missing: string[] = []
+      const missing: { name: string; id: string | null }[] = []
       const holdings = (await Promise.all(held.map(async h => {
         const o = h.id ? await api<Opened>(`/api/models/${h.id}`).catch(() => null) : null
         const s = o?.doc?.deals?.prices
-        if (!s) { missing.push(h.name ?? h.symbol); return null }
+        if (!s) { missing.push({ name: h.name ?? h.symbol, id: h.id }); return null }
         return { name: h.name ?? h.symbol, weight: h.weight!, series: s, value: h.value ?? 0 }
       }))).filter((x): x is NonNullable<typeof x> => !!x)
-      if (missing.length) setNote(`No daily prices for ${missing.join(', ')}: upload them on each company’s Price & market risk page. ${holdings.length ? 'They are left out and the weights rescaled.' : 'Nothing to work out yet.'}`)
+      // each name links to its Price & market risk page, where its daily prices are uploaded
+      if (missing.length) setNote(<>No daily prices for {missing.map((m, i) => <span key={m.name}>{i ? ', ' : ''}{m.id ? <a href={pathOf(slugOf(m.id), 'market')}>{m.name}</a> : m.name}</span>)}:
+        upload them on each company’s Price & market risk page. {holdings.length ? 'They are left out and the weights rescaled.' : 'Nothing to work out yet.'}</>)
       if (!holdings.length) return
       // the Rs amounts are on the part of the portfolio that has prices, not the whole of it
       const covered = holdings.reduce((a, h) => a + h.value, 0)
       setOut(await api<PortfolioRisk>('/api/risk/portfolio', postJson({ holdings: holdings.map(({ value: _, ...h }) => h), value: covered })))
-    } catch (e) { setNote((e as Error).message) } finally { setBusy(false) }
+    } catch (e) { setNote(<span className="bad">{(e as Error).message}</span>) } finally { setBusy(false) }
   }
   return <section className="blk" id="risk" aria-labelledby="pr-h">
     <h2 id="pr-h">Value at risk</h2>

@@ -52,7 +52,10 @@ export function ReturnsSection({ p }: { p: PortfolioView }) {
       <dl className="pf-kpis">
         <Card k="XIRR (your yearly return)" v={pct(t.xirr)} tone="ours" sub={t.xirr == null ? (t.why ? `Not worked out: ${t.why}.` : 'Needs money in and out') : 'Money-weighted, over your actual dates'} />
         <Card k="Same money in the Nifty 50" v={pct(bench)} sub={h == null ? (txns.length && !opening.length ? 'Loading Nifty prices…' : 'Needs every holding dated')
-          : h.error ? h.error : bench != null && t.xirr != null ? `${t.xirr >= bench ? 'You are ahead by' : 'You are behind by'} ${fmt(Math.abs(t.xirr - bench), 'pct')} a year` : 'XIRR of the same rupees on the same dates'} />
+          : h.error ? h.error : bench != null && t.xirr != null ? `${t.xirr >= bench ? 'You are ahead by' : 'You are behind by'} ${fmt(Math.abs(t.xirr - bench), 'pct')} a year`
+          // your sales took out more rupees than the Nifty side held, so it goes below zero and has no yearly rate
+          : (h.total?.bench_value ?? 0) < 0 ? `Not worked out: your sales took out more than this Nifty money held (it ends at −Rs ${money(Math.abs(h.total!.bench_value!))})`
+          : 'XIRR of the same rupees on the same dates'} />
         <Card k="Absolute return" v={pct(t.absolute)} sub={`Rs ${money(t.put_in)} put in, Rs ${money(t.taken_out)} taken out`} />
         <Card k="Unrealised P&L" v={rsx(t.unrealised)} sub="On shares you still hold" />
         <Card k="Realised P&L" v={rsx(t.realised)} sub="On shares sold (FIFO)" />
