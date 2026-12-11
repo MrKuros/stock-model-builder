@@ -18,6 +18,9 @@ const UNIT: Record<Metric['unit'], string> = { cr: 'Rs cr', pct: '%', pp: 'pp', 
 const newId = (n: string) => `${n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || 'screen'}-${Date.now().toString(36)}`
 const blank = (): Condition => ({ metric: 'roce', op: '>', value: 15 })
 const fromPreset = (p: typeof PRESETS[number]): Screen => ({ id: '', name: p.name, join: p.join, year: p.year, groups: structuredClone(p.groups) })
+const same = (a: Screen, b: Screen) => JSON.stringify([a.name, a.join, a.year, a.groups]) === JSON.stringify([b.name, b.join, b.year, b.groups])
+/** A typed value as a number: commas and a trailing unit (15%, 1.5x) allowed; null when it isn't one. */
+const parse = (t: string) => { const v = Number(t.replace(/,/g, '').replace(/\s*(%|x|pp|days|cr)$/i, '').trim()); return t.trim() !== '' && Number.isFinite(v) ? v : null }
 /** A condition in words: "Revenue CAGR (5Y) > 15%". */
 const words = (c: Condition) => {
   const m = metric(c.metric)!
@@ -82,8 +85,9 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
   const list = saved?.screens ?? []
   const mine = list.find(s => s.id === draft.id)
   const saveIt = async (asNew: boolean) => {
-    const n = draft.name.trim()
+    let n = draft.name.trim()
     if (!n) { setMsg(<span className="bad">Name the screen first.</span>); document.getElementById('scr-name')?.focus(); return }
+    if (asNew || !mine) for (let k = 2; list.some(x => x.name === n); k++) n = `${draft.name.trim()} (${k})` // a new screen never shares its name with a saved one
     const s = { ...draft, name: n, id: !asNew && mine ? draft.id : newId(n) }
     if (await put(mine && !asNew ? list.map(x => x.id === s.id ? s : x) : [...list, s], `Saved “${n}”.`)) setDraft(s)
   }
@@ -96,11 +100,13 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
   const setGroup = (i: number, f: (g: Group) => Group) => setDraft(d => ({ ...d, groups: d.groups.map((g, j) => j === i ? f(g) : g) }))
   const setCond = (gi: number, ci: number, c: Partial<Condition>) => setGroup(gi, g => ({ ...g, conditions: g.conditions.map((x, j) => j === ci ? { ...x, ...c } : x) }))
   const n = hits.length
+  const edited = !draft.id && PRESETS.some(p => p.name === draft.name && !same(draft, fromPreset(p))) // a ready-made screen with its conditions changed
+  const addGroup = <button type="button" className="btn" onClick={() => setDraft(d => ({ ...d, groups: [...d.groups, { join: 'and', conditions: [blank()] }] }))} disabled={draft.groups.length >= 10}>+ Group</button>
 
   const answer = models == null ? null : !n && among ? <>No company in your library is{among}. Run the screen on every company instead, or tag some on Coverage.</>
     : !n ? 'Your library is empty: add companies, then screen them here.'
-    : !conds.length ? <>No conditions yet: all <b className="num">{n}</b> companies in your library are listed.</>
-    : <><b className="num">{passing.length}</b> of {n} {n === 1 ? 'company' : 'companies'} in your library{among} pass{passing.length === 1 ? 'es' : ''} <b>{draft.name || 'this screen'}</b>
+    : !conds.length ? <>No conditions yet: {n === 1 ? <>the one company in your library is listed</> : <>all <b className="num">{n}</b> companies in your library are listed</>}.</>
+    : <><b className="num">{passing.length}</b> of {n} {n === 1 ? 'company' : 'companies'} in your library{among} pass{passing.length === 1 ? 'es' : ''} <b>{draft.name || 'this screen'}</b>{edited ? ' (edited)' : ''}
       {yearOk ? ` (reported figures for ${yearOk})` : ''}{untested.length ? `; ${untested.length} could not be tested on every condition for lack of data` : ''}.</>
 
   return (
@@ -117,7 +123,7 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
         <h2 id="scr-pre-h">Ready-made screens</h2>
         <ul className="scr-cards">{PRESETS.map(p => {
           const k = p.pending ? null : run(fromPreset(p), rows).filter(h => h.pass).length
-          const on = !p.pending && draft.name === p.name && !draft.id
+          const on = !p.pending && !draft.id && same(draft, fromPreset(p)) // an edited preset is no longer this card
           return <li key={p.name}><button type="button" className="scr-card" aria-pressed={on} aria-disabled={!!p.pending || undefined}
             onClick={() => { if (!p.pending) { setDraft(fromPreset(p)); setMsg(null) } }}>
             <b>{p.name}</b><span className="small muted">{p.why}</span>
@@ -156,15 +162,18 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
           <legend className={draft.groups.length > 1 ? undefined : 'sr'}>{draft.groups.length > 1 ? <>Group {gi + 1}{gi > 0 && <span className="scr-join"> {draft.join === 'or' ? 'OR' : 'AND'}</span>}</> : 'Conditions'}</legend>
           {g.conditions.length > 1 && <label className="scr-gjoin">Pass <select className="sel" value={g.join} onChange={e => setGroup(gi, x => ({ ...x, join: e.target.value as 'and' | 'or' }))}>
             <option value="and">all of these (AND)</option><option value="or">any of these (OR)</option></select></label>}
-          <ol className="scr-conds">{g.conditions.map((c, ci) => <Cond key={ci} c={c} n={ci + 1} uid={`${gi}-${ci}`} join={ci ? g.join : null}
+          {!g.conditions.length && <p className="small muted">No conditions in this group, so it is skipped. Add one, or remove the group.</p>}
+          <ol className="scr-conds">{g.conditions.map((c, ci) => <Cond key={ci} c={c} n={ci + 1} of={draft.groups.length > 1 ? gi + 1 : null} uid={`${gi}-${ci}`} join={ci ? g.join : null}
             onChange={x => setCond(gi, ci, x)} onRemove={() => setGroup(gi, x => ({ ...x, conditions: x.conditions.filter((_, j) => j !== ci) }))} />)}</ol>
           <div className="scr-gact">
             <button type="button" className="btn" onClick={() => setGroup(gi, x => ({ ...x, conditions: [...x.conditions, blank()] }))} disabled={g.conditions.length >= 20}>+ Condition</button>
-            {draft.groups.length > 1 && <button type="button" className="link" onClick={() => setDraft(d => ({ ...d, groups: d.groups.filter((_, j) => j !== gi) }))}>Remove group {gi + 1}</button>}
+            {draft.groups.length === 1 && addGroup}
+            {draft.groups.length > 1 && <button type="button" className="btn scr-quiet" onClick={() => setDraft(d => ({ ...d, groups: d.groups.filter((_, j) => j !== gi) }))}>Remove group {gi + 1}</button>}
           </div>
         </fieldset>)}
         <div className="scr-act">
-          <button type="button" className="btn" onClick={() => setDraft(d => ({ ...d, groups: [...d.groups, { join: 'and', conditions: [blank()] }] }))} disabled={draft.groups.length >= 10}>+ Group</button>
+          {draft.groups.length > 1 && addGroup}
+          {msg ? <p className="small" role="status">{msg}</p> : saved && !list.length && <p className="small muted">Saved screens show above, under Your screens.</p>}
           <span className="scr-save">
             <button type="button" className="primary" onClick={() => saveIt(false)}>{mine ? 'Save' : 'Save screen'}</button>
             <Menu label="More: save as new, delete, start over" items={[
@@ -173,7 +182,6 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
               ...mine ? [{ label: `Delete “${mine.name}”`, onClick: remove, danger: true }] : []]} />
           </span>
         </div>
-        {msg ? <p className="small" role="status">{msg}</p> : saved && !list.length && <p className="small muted">Saved screens are listed above the conditions.</p>}
       </section>
 
       <section className="blk" aria-labelledby="scr-r-h">
@@ -181,7 +189,7 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
           {passing.length > 0 && <button type="button" className="btn" onClick={() => downloadCsv(`screen-${(draft.name || 'results').replace(/[^\w-]+/g, '-').slice(0, 60)}.csv`, resultsCsv(sorted, cols))}>{DL}Download CSV</button>}</div>
         {models != null && !n ? <EmptyState title="No companies in your library yet" action={<a className="primary" href="/add">Add company</a>}>
             Screens run over the companies you have added; each one brings its reported years, CMP and fair values.</EmptyState>
-          : !passing.length ? <p className="muted">No company in your library passes. Loosen a condition, switch AND to OR, or add more companies.</p>
+          : !passing.length ? <p className="muted scr-none">No company in your library passes. Loosen a condition, switch AND to OR, or add more companies.</p>
           : <TableWrap label="Companies that pass">
             <table className="scr-table">
               <thead><tr>
@@ -258,10 +266,11 @@ function Th({ k, sort, setSort, first, children }: { k: string; sort: { key: str
 }
 
 /** One condition: metric, window (where it has one), operator, value in the metric's unit, remove. */
-function Cond({ c, n, uid, join, onChange, onRemove }: { c: Condition; n: number; uid: string; join: 'and' | 'or' | null; onChange: (c: Partial<Condition>) => void; onRemove: () => void }) {
+function Cond({ c, n, of, uid, join, onChange, onRemove }: { c: Condition; n: number; of: number | null; uid: string; join: 'and' | 'or' | null; onChange: (c: Partial<Condition>) => void; onRemove: () => void }) {
   const m = metric(c.metric)!
   const [text, setText] = useState(String(c.value))
-  useEffect(() => { if (Number(text) !== c.value) setText(String(c.value)) }, [c.value]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (parse(text) !== c.value) setText(String(c.value)) }, [c]) // a new condition in this row (one removed above it, a screen loaded) brings its own value // eslint-disable-line react-hooks/exhaustive-deps
+  const bad = parse(text) == null
   const groups = [...new Set(METRICS.map(x => x.group))]
   const id = (s: string) => `scr-${s}-${uid}`
   return (
@@ -275,17 +284,20 @@ function Cond({ c, n, uid, join, onChange, onRemove }: { c: Condition; n: number
         {groups.map(g => <optgroup key={g} label={g}>{METRICS.filter(x => x.group === g).map(x =>
           <option key={x.key} value={x.key} disabled={!!x.pending}>{x.label}{x.pending ? ` (${x.pending.toLowerCase()})` : ''}</option>)}</optgroup>)}
       </select>
-      {m.years && <><label className="sr" htmlFor={id('y')}>Window</label>
-        <select id={id('y')} className="sel" value={c.years ?? m.years[0]} onChange={e => onChange({ years: Number(e.target.value), ...(m.unit === 'n' ? { value: Number(e.target.value) } : {}) })}>
-          {[...m.years].sort((a, b) => a - b).map(k => <option key={k} value={k}>{m.unit === 'n' ? `of last ${k} years` : k === 1 ? 'over 1 year' : `over ${k} years`}</option>)}</select></>}
+      {m.years ? <><label className="sr" htmlFor={id('y')}>Window</label>
+        <select id={id('y')} className="sel scr-y" value={c.years ?? m.years[0]} onChange={e => onChange({ years: Number(e.target.value), ...(m.unit === 'n' ? { value: Number(e.target.value) } : {}) })}>
+          {[...m.years].sort((a, b) => a - b).map(k => <option key={k} value={k}>{m.unit === 'n' ? `of last ${k} years` : k === 1 ? 'over 1 year' : `over ${k} years`}</option>)}</select></> : <span className="scr-y" aria-hidden="true" />}
       <label className="sr" htmlFor={id('o')}>Operator</label>
-      <select id={id('o')} className="sel" value={c.op} onChange={e => onChange({ op: e.target.value as Condition['op'] })}>
+      <select id={id('o')} className="sel scr-o" value={c.op} onChange={e => onChange({ op: e.target.value as Condition['op'] })}>
         {OPS.map(([o, s]) => <option key={o} value={o}>{s}</option>)}</select>
       <span className="field-box scr-v"><label className="sr" htmlFor={id('v')}>Value, {UNIT[m.unit]}</label>
-        <input id={id('v')} className="field-in" value={text} inputMode="decimal" autoComplete="off" aria-invalid={!Number.isFinite(Number(text)) || text.trim() === '' || undefined}
-          onChange={e => { setText(e.target.value); const v = Number(e.target.value.replace(/,/g, '')); if (e.target.value.trim() !== '' && Number.isFinite(v)) onChange({ value: v }) }} />
+        <input id={id('v')} className="field-in" value={text} inputMode="decimal" autoComplete="off" aria-invalid={bad || undefined}
+          aria-describedby={bad ? id('e') : undefined}
+          onChange={e => { setText(e.target.value); const v = parse(e.target.value); if (v != null) onChange({ value: v }) }} />
         <span className="field-u" aria-hidden="true">{UNIT[m.unit]}</span></span>
-      <button type="button" className="btn scr-x" onClick={onRemove} aria-label={`Remove condition ${n}`}>×</button>
+      <button type="button" className="btn scr-x" onClick={onRemove} aria-label={`Remove condition ${n}${of ? ` of group ${of}` : ''}`}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg></button>
+      {bad && <span id={id('e')} className="field-hint scr-hint bad">Type a number; the screen uses {c.value} until then.</span>}
       {m.cmp && <span className="field-hint scr-hint">{m.hint ?? 'at today’s CMP'}</span>}
     </li>
   )
