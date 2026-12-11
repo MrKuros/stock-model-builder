@@ -57,10 +57,10 @@ export default function Ipos() {
         {error} The lists are also on <a href={SEBI_LISTS} {...SEBI}>SEBI’s site</a>.</Notice>}
       {data && data.problems.length > 0 && <Notice kind="warn" title="Part of the pipeline is missing.">{data.problems.join(' ')}</Notice>}
 
-      <section aria-labelledby="ipo-list-h">
+      {!(error && !data) && <section aria-labelledby="ipo-list-h">
         <h2 id="ipo-list-h">The pipeline</h2>
         <p className="small muted">Newest first. Model this IPO {HOSTED ? 'asks you to download the PDF from SEBI, then add it' : 'reads the offer document from SEBI'}.</p>
-        {!(error && !data) && <div className="ipo-filter">
+        <div className="ipo-filter">
           <div className="field ipo-stages"><span className="field-l" id="ipo-stage-l">Stage</span>
             <div className="seg" role="group" aria-labelledby="ipo-stage-l">
               {(['', 'drhp', 'rhp', 'prospectus'] as const).map(s => <button key={s} type="button" aria-pressed={stage === s} onClick={() => setStage(s)}>
@@ -68,7 +68,7 @@ export default function Ipos() {
             </div></div>
           <div className="field ipo-q"><label htmlFor="ipo-q" className="field-l">Find a company</label>
             <span className="field-box"><input id="ipo-q" className="field-in text" type="search" value={q} onChange={e => setQ(e.target.value)} autoComplete="off" /></span></div>
-        </div>}
+        </div>
         {!data && !error && <div className="skel-block" aria-hidden="true" />}
         {data && !shown.length && <EmptyState title={all.length ? 'No company matches.' : 'SEBI’s lists had no offer documents just now.'}
           action={all.length ? <button type="button" className="btn" onClick={() => { setQ(''); setStage('') }}>Show every company</button> : undefined}>
@@ -88,7 +88,7 @@ export default function Ipos() {
           of each), read {clock(data.fetched)} and kept for an hour. Open the full lists on SEBI’s site:{' '}
           <a href={data.links.drhp} {...SEBI}>drafts</a>, <a href={data.links.rhp} {...SEBI}>red herring prospectuses</a>,{' '}
           <a href={data.links.prospectus} {...SEBI}>prospectuses</a>.</p>}
-      </section>
+      </section>}
 
       <details className="fold ipo-terms" id="ipo-terms">
         <summary>What DRHP, RHP and price band mean</summary>
