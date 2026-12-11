@@ -37,7 +37,7 @@ export function CalendarPanel({ models }: { models: ModelSummary[] }) {
   return (
     <section className="today" id="calendar" tabIndex={-1} aria-labelledby="cal-h" aria-busy={!c && !error}>
       <div className="today-head"><h2 id="cal-h">Coming up: ex-dates and board meetings</h2></div>
-      <p className="small muted">{c && !c.site_api
+      <p className="small muted">{(c ? !c.site_api : import.meta.env.VITE_DEMO === '1') // before an answer (or after an error), as this build is
         ? 'From BSE’s published feed of corporate actions going ex today. This shared site doesn’t read the exchanges’ calendars ahead; the app on your computer lists the next 60 days.'
         : `The next ${c?.days ?? 60} days, from NSE’s lists. Shares bought before the ex-date get the dividend.`}</p>
       {error && <Notice kind="error">{error}</Notice>}

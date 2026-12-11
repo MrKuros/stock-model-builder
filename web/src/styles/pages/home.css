@@ -152,7 +152,7 @@
 .alert-act { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .alert-form { display: grid; gap: 12px; }
 .alert-form .sel { width: 100%; }
-@media (max-width: 760px) { .watch-list li { grid-template-columns: minmax(0, 1fr) 40px; } .watch-list .btn { grid-column: 1; justify-self: start; } .watching { padding: 14px; } }
+@media (max-width: 760px) { .watch-list li { grid-template-columns: minmax(0, 1fr) 40px; } .watch-list .btn { grid-column: 1; justify-self: start; } }
 
 /* Coverage, simplified: prices under the title, one toolbar, More for the rest, count and pick-all above the rows */
 .home-head .prices { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
@@ -184,6 +184,7 @@
 }
 .cov-org { gap: 10px 14px; }
 .cov-org .sel { max-width: 16em; }
+.cov-org .cov-sort { max-width: 19em; } /* the longest sort name (Simple view) in full */
 @media (min-width: 1201px) {
   .cov-head, .cov-row { grid-template-columns: minmax(200px, 1.2fr) minmax(160px, 1fr) minmax(200px, 1.15fr) minmax(130px, .7fr) 40px; }
 }
@@ -215,3 +216,5 @@
 }
 /* first run: the ways in sit a step below the purpose line */
 .coverage-page > .company-import { margin-top: var(--sp-5); }
+/* inside a panel: a notice or fold is one more row of its grid, with no margin of its own (none left under the last) */
+:is(.today, .alerts, .watching) > :is(.notice, details.fold) { margin: 0; max-width: none; }

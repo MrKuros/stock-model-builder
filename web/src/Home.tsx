@@ -93,13 +93,12 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
     <main id="main" className="page coverage-page" tabIndex={-1}>
       <p className="label">Library</p>
       <h1 id="page-h" tabIndex={-1} className="h1">Add your first company</h1>
-      <p className="purpose">{HOSTED ? 'Upload its annual statements or a financials Excel export' : 'Build it from an NSE symbol, upload an Excel export'}, or
-        open the sample. Every page is then built from it: <T k="dcf" /> fair value against <T k="cmp" />, the forecast, forensic checks and the evidence behind each number.</p>
+      <p className="purpose">Find it by name or NSE symbol, upload its statements or an Excel export, or open the sample. Every page is then built from it: <T k="dcf" /> fair value against <T k="cmp" />, the forecast, forensic checks and the evidence behind each number.</p>
       <AddPage first models={models} build={build} onAdd={onAdd} onWatch={onWatch} watchMsg={watchMsg} />
       {/* tickers watched from a Quick look, and their alerts, before any company is modelled */}
       {(watch?.watch.length || alerts?.alerts.length || location.hash === '#alerts') ? <AlertsSection models={[]} watch={watch?.watch ?? []} /> : null}
-      {(!HOSTED || !!watch?.watch.length) && <WatchSection list={watch} models={[]} onChange={setWatch}
-        prices={!!watch?.watch.length && <Prices models={[]} watch={watch.watch} onDone={onReload} />} />}
+      <WatchSection list={watch} models={[]} onChange={setWatch}
+        prices={!!watch?.watch.length && <Prices models={[]} watch={watch.watch} onDone={onReload} />} />
     </main>
   )
 
@@ -164,7 +163,7 @@ export default function Home({ models, error, build, onAdd, onWatch, watch, setW
             {view.industry && !secs.some(([, is]) => is.includes(view.industry)) && <option value={`i:${view.industry}`}>{view.industry} (none now)</option>}
             {secs.map(([s, is]) => <optgroup key={s} label={s}>{s !== NO_SECTOR && <option value={`s:${s}`}>All of {s}</option>}
               {is.map(i => <option key={i} value={`i:${i}`}>{i}</option>)}</optgroup>)}</select></label>}
-          <label>Sort <select className="sel" value={sort} onChange={e => setSort(e.target.value as Sort)}>
+          <label>Sort <select className="sel cov-sort" value={sort} onChange={e => setSort(e.target.value as Sort)}>
             {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{k === 'cheap' && isSimple() ? 'Upside to expected estimate' : v}</option>)}</select></label>
           <details className="cov-more">
             <summary>More</summary>

@@ -100,6 +100,7 @@
 .page { max-width: var(--content-max); padding: 28px 32px 96px; margin: 0 auto; }
 .page:focus, #page-h:focus { outline: none; }
 .lib-notice { display: block; max-width: var(--content-max); margin: 0 auto; padding: 20px 32px 0; }
+.lib-notice .notice { max-width: none; margin: 0; } /* as wide as the page under it */
 .chk-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px; }
 
 /* menus and dialogs */
