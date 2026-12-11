@@ -410,7 +410,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
         <PageHead page="peers" purpose={<>Relative valuation: {shortName(company.name)} against listed peers on
           multiples, scale, growth, margins, returns and leverage.</>}
           actions={<a className="btn" href={compareHref(cmp)} title={cmp.length > 1 ? `${cmp.length - 1} of the peers are in your library` : 'Pick companies from your library to compare with'}>Compare side by side</a>}
-          answer={!peers?.approved_at && import.meta.env.VITE_DEMO === '1' ? <>No peer set yet. Choose peers from the companies saved in this browser.</> : !peers?.approved_at ? <>No peer set yet. Rules shortlist listed companies in the same NSE industry{ai?.available ? '; AI can pick the closest' : ''}; you approve the set.</>
+          answer={!peers?.approved_at && import.meta.env.VITE_DEMO === '1' ? <>No peer set yet. Choose 3–12 peers{lender ? '' : ' by ticker from Yahoo Finance, or'} from the companies saved in this browser.</> : !peers?.approved_at ? <>No peer set yet. Rules shortlist listed companies in the same NSE industry{ai?.available ? '; AI can pick the closest' : ''}; you approve the set.</>
             : read && t ? peerWords(t, read, subjectOf(company)) : <>Peer set chosen; financials not read yet.</>} />
         {import.meta.env.VITE_DEMO === '1' ? <BrowserPeers slug={slug} parsed={parsed} doc={doc} setDoc={setDoc} projection={proj} /> : <PeersSection parsed={parsed} doc={doc} setDoc={setDoc} projection={proj} short={shortName(company.name)} />}
         {!lender && <CompsValuation deals={proj?.deals} short={shortName(company.name)} />}

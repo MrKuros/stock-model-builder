@@ -50,7 +50,7 @@ export function MarketFeed({ parsed, doc, setDoc }: { parsed: Parsed; doc: Model
   return <div className="feed" role="group" aria-label="Market data from Yahoo Finance">
     <div className="feed-row">
       <label htmlFor="feed-sym" className="field-l">Ticker</label>
-      <TickerSearch id="feed-sym" value={sym} placeholder="Company or ticker, e.g. TCS" describedBy="feed-hint"
+      <TickerSearch id="feed-sym" value={sym} placeholder="Name or ticker, e.g. TCS" describedBy="feed-hint"
         onChange={setSym} onPick={h => { setSym(h.symbol); setHits([]) }} onEnter={() => { if (sym.trim()) fetchIt() }} />
       <button type="button" className="primary" disabled={busy || !sym.trim()} onClick={fetchIt}>{busy ? 'Fetching…' : m.symbol ? 'Refresh prices' : 'Fetch prices'}</button>
     </div>

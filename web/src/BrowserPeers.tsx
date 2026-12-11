@@ -3,7 +3,6 @@ import { TickerSearch } from './ui/TickerSearch'
 import { PeerComparisonTable } from './Peers'
 import { dealsOf } from './Deals'
 import { useHref } from './route'
-import { EmptyState } from './ui/EmptyState'
 import { Notice } from './ui/Notice'
 import { api, postJson, type ModelDoc, type ModelSummary, type Opened, type Parsed, type PeerRow, type Projection } from './lib'
 
@@ -77,13 +76,12 @@ export default function BrowserPeers({ slug, parsed, doc, setDoc, projection }: 
   const has = !!(projection?.peers && doc.peers?.approved_at)
   return <section className="blk first" id="peers" aria-labelledby="peers-h">
     <h2 id="peers-h">Peer set{has && <span className="cnt">{doc.peers!.rows.length}</span>}</h2>
-    {!has && <EmptyState title="Choose 3–12 peers to get trading multiples">Tickers come from Yahoo Finance; companies in your library can be picked too.</EmptyState>}
     <div className="peer-src">
       {lender ? <p className="small muted">Banks and NBFCs are compared from uploaded statements: Yahoo's figures don't carry deposits, advances or bad loans.</p>
         : <div className="card" role="group" aria-labelledby="peers-t-h">
         <h3 className="h3" id="peers-t-h">By ticker, from Yahoo Finance</h3>
         <div className="field"><label htmlFor="peer-tickers" className="field-l">Search companies or tickers</label>
-          <span className="peer-row"><TickerSearch id="peer-tickers" value={tickers} placeholder="Type a company or ticker; add several" label="Peer companies or tickers"
+          <span className="peer-row"><TickerSearch id="peer-tickers" value={tickers} placeholder="Company or ticker; add several" label="Peer companies or tickers"
             query={v => v.split(/[,;]/).at(-1) ?? ''} onChange={setTickers} onEnter={byTicker}
             onPick={h => setTickers(t => [...t.split(/[,;]/).slice(0, -1).map(x => x.trim()).filter(Boolean), h.symbol].join(', ') + ', ')} />
           <button type="button" className="primary" disabled={busy || !tickers.trim()} onClick={byTicker}>{busy ? 'Fetching…' : 'Add peers'}</button></span>
