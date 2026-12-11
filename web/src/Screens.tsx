@@ -87,7 +87,9 @@ export default function Screens({ models, error }: { models: ModelSummary[] | nu
   const saveIt = async (asNew: boolean) => {
     let n = draft.name.trim()
     if (!n) { setMsg(<span className="bad">Name the screen first.</span>); document.getElementById('scr-name')?.focus(); return }
-    if (asNew || !mine) for (let k = 2; list.some(x => x.name === n); k++) n = `${draft.name.trim()} (${k})` // a new screen never shares its name with a saved one
+    // no two saved screens share a name: a copy of "Mine (2)" becomes "Mine (3)", not "Mine (2) (2)"
+    const base = n.replace(/ \(\d+\)$/, '')
+    for (let k = 2; list.some(x => x.name === n && (asNew || x.id !== mine?.id)); k++) n = `${base} (${k})`
     const s = { ...draft, name: n, id: !asNew && mine ? draft.id : newId(n) }
     if (await put(mine && !asNew ? list.map(x => x.id === s.id ? s : x) : [...list, s], `Saved “${n}”.`)) setDraft(s)
   }

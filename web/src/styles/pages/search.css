@@ -30,5 +30,5 @@
 @media (max-width: 520px) {
   .srch-page .ask-form { padding: var(--sp-3) var(--sp-4) var(--sp-4); }
   .srch-filter { grid-template-columns: 1fr 1fr; }
-  .srch-filter .sel { min-height: 40px; }
+  .srch-filter .sel, .srch-page .ask-sugg .chip { min-height: 40px; }
 }

@@ -79,4 +79,5 @@
   .scr-hint { grid-column: 1 / -1; }
   .scr-save { margin-left: 0; }
   .scr-group { padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+  .sc-basis label { min-height: 40px; }
 }
