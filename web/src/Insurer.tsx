@@ -174,7 +174,6 @@ export function InsurerValuationPage({ parsed, doc, setDoc, projection }: Props)
     : price == null ? <>{our.replace(/^./, c => c.toUpperCase())} {V}/share. No CMP: enter one under valuation inputs.</>
     : <><T k="cmp" /> {P} at {at} is {k === 'dear' ? 'above all three fair values' : k === 'cheap' ? 'below all three fair values' : k === 'fix' ? 'not comparable to a full range' : 'within the bear–bull range'}:{' '}
       {gap(price, shown)} to {our} of {V}.</>
-  const cells = sa ? sa.grid.flat().filter((x): x is number => x != null) : []
   const last = fy(histYears[histYears.length - 1])
   const steps = v?.steps as { ke: number[]; roe?: number[]; margin?: number[] } | undefined
   const margin = proj?.scenarios[active].at(-1)?.vnb_margin ?? null
@@ -236,13 +235,16 @@ export function InsurerValuationPage({ parsed, doc, setDoc, projection }: Props)
 
         <section className="blk" id="sure" aria-labelledby="sure-h">
           <h2 id="sure-h">Sensitivity</h2>
-          {price != null && <p className="small"><b>{cells.filter(x => x >= price).length} of {cells.length}</b> cells are at or above CMP.</p>}
+          {/* the grid's caption counts its own cells at or above CMP */}
+          {price == null && <p className="small">No CMP to compare the grid with.</p>}
           <div className="sens-grids">
             {life ? <Grid id="sens-ke" title="Ke × VNB margin" rowsName="Ke" colsName="VNB margin" grid={sa.grid}
               rows={steps!.ke.map(d => pc(v.ke + d))} cols={(steps!.margin ?? []).map(d => pc((margin ?? 0) + d))} price={price} />
               : <Grid id="sens-ke" title="Ke × steady-state RoE" rowsName="Ke" colsName="RoE" grid={sa.grid}
                 rows={steps!.ke.map(d => pc(v.ke + d))} cols={(steps!.roe ?? []).map(d => pc((sa.roe_t ?? 0) + d))} price={price} />}
           </div>
+          {price != null && <p className="small muted grid-key"><span className="gk hit">▲ Rs</span> ≥ CMP ·{' '}
+            <span className="gk">Rs</span> &lt; CMP · shade deepens with distance from CMP · boxed: current inputs</p>}
           {life && <p className="small muted">Columns move the VNB margin in every forecast year; the label shows the last year’s.</p>}
         </section>
 

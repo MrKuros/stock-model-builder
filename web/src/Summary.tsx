@@ -125,7 +125,7 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
           {noValue || price == null ? <p className="serif">{noValue ? 'No positive fair value' : `No ${word('cmp')}`}, so nothing to solve for.</p>
             : implied == null ? <p className="serif">No flat revenue growth between −30% and +80% reconciles base-case FV to CMP.</p>
             : <>
-              <p className="serif">What CMP implies for revenue <T k="cagr" /> over {doc.n} years, against the record
+              <p className="serif">What {isSimple() ? 'the price' : 'CMP'} implies for revenue <T k="cagr" /> over {doc.n} years, against the record
                 {best5 && <> (best 5 years: {fy(best5.from)}–{best5.to.slice(-2)})</>}.</p>
               <Bars rows={[['Implied', implied, 'mkt'], ...(best5 ? [['Best 5-yr', best5.value, 'ink'] as const] : []), ...(l3 != null ? [['Last 3-yr', l3, 'ink'] as const] : [])]} />
             </>}
@@ -188,8 +188,8 @@ export default function Summary({ parsed, doc, setDoc, projection, check, checkM
       {route.slug && <More id="all-pages" title={`All pages for ${properName(company.name).replace(/\s+(ltd\.?|limited)$/i, '').trim()}: what each one does`}>
         <PageIndex slug={route.slug} version={route.version} lender={lender} current="summary" /></More>}
 
-      <Next lead={doc.reviewed_at ? <>Reviewed {when(doc.reviewed_at).replace(/ \d{4}$/, '')}.</> : <>The DCF behind these numbers: inputs beside the results.</>}>
-        {doc.reviewed_at ? <button type="button" className="btn" onClick={onReview}>Mark as draft</button> : <a className="btn" href={href('valuation')}>DCF valuation</a>}
+      <Next lead={doc.reviewed_at ? <>Reviewed {when(doc.reviewed_at).replace(/ \d{4}$/, '')}.</> : <>The {lender || ins ? 'valuation' : 'DCF'} behind these numbers: inputs beside the results.</>}>
+        {doc.reviewed_at ? <button type="button" className="btn" onClick={onReview}>Mark as draft</button> : <a className="btn" href={href('valuation')}>{lender || ins ? 'Valuation' : 'DCF valuation'}</a>}
       </Next>
     </>
   )
@@ -313,7 +313,7 @@ function KeyFinancials({ parsed, projection }: { parsed: Parsed; projection: Pro
   ]
   return (
     <section className="keyfin" aria-labelledby="kf-h">
-      <h2 id="kf-h">Key financials <span className="cnt">Rs cr · base case · multiples at CMP</span></h2>
+      <h2 id="kf-h">Key financials <span className="cnt">Rs cr · {word('base').toLowerCase()} case · multiples at {isSimple() ? 'the price' : 'CMP'}</span></h2>
       <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="kf-h">
         <table className="kf-table">
           <thead><tr><th scope="col"><span className="sr">Metric</span></th>{cols.map(c => <th scope="col" key={c.y} className={c.e ? 'proj' : undefined}>{c.y}</th>)}</tr></thead>

@@ -219,7 +219,7 @@ export function LenderNA({ page, what }: { page: Page; what: string }) {
   return <>
     <PageHead page={page} answer={<>{what} doesn’t apply to a bank or NBFC: it values the business on EV and EBITDA.</>} />
     <EmptyState title="Not used for lenders"
-      action={<a className="primary" href={href('valuation')}>DCF valuation (book value and residual income)</a>}
+      action={<a className="primary" href={href('valuation')}>Valuation (book value and residual income)</a>}
       secondary={<a className="btn" href={href('reverse-dcf')}>Implied RoE</a>}>
       A lender is valued on book value and residual income, and its risks are read from asset quality and capital on Risks & forensics.
     </EmptyState>

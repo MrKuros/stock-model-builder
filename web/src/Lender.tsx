@@ -81,7 +81,6 @@ export function LenderValuationPage({ parsed, doc, setDoc, projection }: Props) 
       {gap(price, shown)} to {our} of {V} ({xx(sa?.pb_value)} book).</>
   const peerMed = doc.peers?.approved_at ? proj?.peers?.median ?? null : null
   const last = fy(histYears[histYears.length - 1])
-  const cells = sa ? sa.grid.flat().filter((x): x is number => x != null) : []
   return (
     <>
       <PageHead page="valuation" title="Valuation"
@@ -137,12 +136,14 @@ export function LenderValuationPage({ parsed, doc, setDoc, projection }: Props) 
 
         <section className="blk" id="sure" aria-labelledby="sure-h">
           <h2 id="sure-h">Sensitivity</h2>
-          {price != null && <p className="small"><b>{cells.filter(x => x >= price).length} of {cells.length}</b> cells are at or above CMP
-            (Ke × steady-state RoE, around {our}).</p>}
+          {/* the grid's caption counts its own cells at or above CMP */}
+          <p className="small">{our.replace(/^./, c => c.toUpperCase())} as Ke and steady-state RoE move around today’s.{price == null && ' No CMP to compare the grid with.'}</p>
           <div className="sens-grids">
             <Grid id="sens-ke" title="Ke × steady-state RoE" rowsName="Ke" colsName="RoE" grid={sa!.grid}
               rows={v.steps.ke.map(d => pc(v.ke + d))} cols={v.steps.roe.map(d => pc((sa!.roe_t ?? 0) + d))} price={price} />
           </div>
+          {price != null && <p className="small muted grid-key"><span className="gk hit">▲ Rs</span> ≥ CMP ·{' '}
+            <span className="gk">Rs</span> &lt; CMP · shade deepens with distance from CMP · boxed: current inputs</p>}
         </section>
 
         <section className="blk" id="yardsticks" aria-labelledby="yard-h">
@@ -398,7 +399,7 @@ export function LenderKeyFinancials({ parsed, projection }: { parsed: Parsed; pr
             {cols.map(c => <td key={c.y} className={c.e ? 'proj' : undefined}>{f(c)}</td>)}</tr>)}</tbody>
         </table>
       </div>
-      {cap != null && <p className="small muted">CMP Rs {rs(v.price!)} · <T k="mcap" /> Rs {money(cap)} cr · <T k="pabv" /> {xx(v.pabv)}</p>}
+      {cap != null && <p className="small muted kf-foot">CMP Rs {rs(v.price!)} · <T k="mcap" /> Rs {money(cap)} cr · <T k="pabv" /> {xx(v.pabv)}</p>}
     </section>
   )
 }
