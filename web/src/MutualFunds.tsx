@@ -213,7 +213,7 @@ function Compare({ codes, got, onRemove, onOpen }: { codes: string[]; got: Recor
       <table className="deal-table">
         <thead><tr><th scope="col">Scheme</th>{codes.map((c, i) => <th scope="col" key={c}>
           <span className="mf-cmp-h"><span><button type="button" className="link" onClick={() => onOpen(c)}>{full(cols[i]) ? (cols[i] as Returns).name : c}</button>
-            {full(cols[i]) && <span className="small muted"> · {kind(cols[i] as Returns)}</span>}</span>
+            {full(cols[i]) && <span className="small muted mf-cmp-kind">{kind(cols[i] as Returns)}</span>}</span>
           <button type="button" className="mf-x" onClick={() => onRemove(c)} aria-label={`Remove ${full(cols[i]) ? (cols[i] as Returns).name : c} from the comparison`}>
             <span aria-hidden="true">×</span></button></span></th>)}</tr></thead>
         <tbody>

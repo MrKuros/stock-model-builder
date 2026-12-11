@@ -65,6 +65,11 @@
 @media (pointer: coarse) { .mf-x { width: 40px; height: 40px; } }
 /* the comparison: one column a scheme, read top to bottom, so every cell starts at the left */
 .mf-compare .deal-table :is(td, thead th) { text-align: left; }
+/* long scheme names wrap, so up to four columns and each one's x fit without scrolling sideways on a desktop */
+.mf-compare .deal-table :is(td, thead th) { white-space: normal; min-width: 10em; }
+.mf-compare .deal-table :is(td, th) { vertical-align: top; }
+.mf-compare .mf-cmp-h { display: flex; align-items: flex-start; justify-content: space-between; }
+.mf-cmp-kind { display: block; font-weight: 400; }
 .funds-page .pane .dt-cap { margin-top: 0; }
 /* "Your companies in these portfolios": names and schemes read left and wrap, numbers stay right; the per-scheme rows sit inset */
 #fh-h ~ .table-wrap :is(th, td):not(.num) { text-align: left; white-space: normal; }
