@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { api, clock, noNegZero } from './lib'
 import { Notice } from './ui/Notice'
 import { PageHead } from './ui/PageHead'
@@ -30,7 +31,7 @@ function monthly(pts: EcoPoint[]) {
 }
 
 /** GET /api/economy once a session (backend/economy.py); errors come back as `error` and are asked again next time. */
-export const useEconomy = () => useCached<EconomyData>('economy', () => api<Omit<EconomyData, 'error'>>('/api/economy').then(d => ({ ...d, error: null })))
+export const useEconomy = (tries = 0) => useCached<EconomyData>(tries ? `economy ${tries}` : 'economy', () => api<Omit<EconomyData, 'error'>>('/api/economy').then(d => ({ ...d, error: null })))
 /** One series of the answer, if it came. */
 export const ecoSeries = (d: EconomyData | null, key: EcoSeries['key']) => d?.series?.find(s => s.key === key) ?? null
 
@@ -45,7 +46,8 @@ function Source({ s }: { s: EcoSeries }) {
 /** Economy: India's main economic numbers from MoSPI and RBI, the latest and about ten years back, each with a plain
  * meaning, a small chart and its source. Two of them feed the DCF's inputs on Valuation. */
 export default function Economy() {
-  const data = useEconomy()
+  const [tries, setTries] = useState(0) // Try again asks afresh: a new cache key
+  const data = useEconomy(tries)
   const series = data?.series ?? []
   const cpi = ecoSeries(data, 'cpi'), gsec = ecoSeries(data, 'gsec10'), repo = ecoSeries(data, 'repo')
   return (
@@ -54,10 +56,11 @@ export default function Economy() {
         loading={!data} answer={cpi && gsec && <>CPI inflation {pct(cpi.latest.value)} ({cpi.latest.period}); the 10-year bond yield, a DCF’s risk-free rate,
           {' '}{pct(gsec.latest.value)} ({gsec.latest.period}){repo && <>; repo rate {pct(repo.latest.value)}</>}.</>} />
 
-      {data?.error && <Notice kind="error" title="The economy figures couldn’t be read.">{data.error} Reload the page to try again.</Notice>}
+      {data?.error && <Notice kind="error" title="The economy figures couldn’t be read." action={<button type="button" className="btn" onClick={() => setTries(t => t + 1)}>Try again</button>}>
+        {data.error} The figures are also on <a href="https://esankhyiki.mospi.gov.in/" target="_blank" rel="noopener noreferrer">MoSPI’s eSankhyiki</a> and <a href="https://www.rbi.org.in/" target="_blank" rel="noopener noreferrer">RBI’s site</a>.</Notice>}
       {data && !data.error && data.problems.length > 0 && <Notice kind="warn" title="Some figures are missing.">{data.problems.join(' ')}</Notice>}
 
-      <section aria-labelledby="eco-h">
+      {!data?.error && <section aria-labelledby="eco-h">
         <h2 id="eco-h" className="sr">Latest figures</h2>
         {!data && <div className="skel-block" aria-hidden="true" />}
         {series.length > 0 && <ul className="eco-list">{series.map(s => { const pts = s.frequency === 'quarterly' ? s.points : monthly(s.points); return <li key={s.key} className="eco-card" id={`eco-${s.key}`}>
@@ -68,9 +71,9 @@ export default function Economy() {
             lines={[{ key: s.key, cls: 'px', values: pts.map(p => p.value), main: true }]} />}
           <Source s={s} />
         </li> })}</ul>}
-        {data && <p className="small muted">Read {clock(data.fetched)}. Figures are fetched from MoSPI and RBI when this page opens and kept a few
+        {data && !data.error && <p className="small muted eco-read">Read {clock(data.fetched)}. Figures are fetched from MoSPI and RBI when this page opens and kept a few
           hours; the charts show {series.some(s => s.frequency === 'quarterly') ? 'months, and quarters for GDP' : 'months'}.</p>}
-      </section>
+      </section>}
 
       <details className="fold eco-terms" id="eco-use">
         <summary>How they feed a valuation</summary>
