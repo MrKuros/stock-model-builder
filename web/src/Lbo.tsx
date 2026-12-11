@@ -111,7 +111,8 @@ export function LboPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; d
                 <td><input type="checkbox" aria-label={`${t.name} pays interest in kind`} checked={t.pik} onChange={e => editTr(i, 'pik', e.target.checked)} /></td>
                 <td>{money(r?.tranches[i]?.amount)}</td>
                 <td><button type="button" className="btn tr-rm" onClick={() => setTr(tranches.filter((_, j) => j !== i))} aria-label={`Remove ${t.name}`} title="Remove this tranche">×</button></td>
-              </tr>)}</tbody>
+              </tr>)}
+              {!tranches.length && <tr><td colSpan={8} className="small muted">No debt: the sponsor pays the whole price in equity. Add a tranche to borrow.</td></tr>}</tbody>
             </table>
           </TableWrap>
           <p className="wb-foot"><button type="button" className="btn" disabled={tranches.length >= 6}
@@ -191,12 +192,13 @@ export function LboPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; d
                   <tbody>{r.grid_multiples.irr.map((row, i) => <tr key={i}><th scope="row">{x(r.grid_multiples.entry[i])}</th>
                     {row.map((v, j) => <td key={j} className={i === 2 && j === 2 ? 'now' : undefined}>{pc(v)}</td>)}</tr>)}</tbody></table>
               </TableWrap></div>
-              <div><TableWrap title="Debt at entry ↓ × exit year →" units="IRR">
+              {new Set(r.grid_leverage.debt).size < 2 ? <p className="small muted">IRR by debt at entry needs some debt: add a tranche above.</p>
+              : <div><TableWrap title="Debt at entry ↓ × exit year →" units="IRR">
                 <table className="deal-table">
                   <thead><tr><td />{r.grid_leverage.years.map(y => <th scope="col" key={y}>{fy(projection?.years[y - 1] ?? `Y${y}`)}</th>)}</tr></thead>
                   <tbody>{r.grid_leverage.irr.map((row, i) => <tr key={i}><th scope="row">{x(r.grid_leverage.debt[i])}</th>
                     {row.map((v, j) => <td key={j} className={i === 2 && r.grid_leverage.years[j] === r.returns.years ? 'now' : undefined}>{pc(v)}</td>)}</tr>)}</tbody></table>
-              </TableWrap></div>
+              </TableWrap></div>}
             </div>
           </section>
           <More title="Method and simplifications">
