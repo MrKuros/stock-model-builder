@@ -14,6 +14,7 @@ import { useWidth } from './Ruler'
 import { api, fmt, money, postJson, px, rs, type Band, type Bands, type Delivery, type Eod, type ModelDoc, type Multiple, type Parsed, type PriceSeries, type Projection, type Technicals } from './lib'
 import { FoCompany } from './Derivatives'
 import { IndexCompare, IndexMembers } from './Indices'
+import { word } from './view'
 
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
 const pc = (v: number | null | undefined) => fmt(v, 'pct')
@@ -114,8 +115,8 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
         </EmptyState> : ok && <>
           <section className="blk" aria-labelledby="rk-p-h">
             <h2 id="rk-p-h">Share price against fair value</h2>
-            <PriceChart prices={d.prices} marks={v ? [{ name: 'Bear', at: v.scenarios.bear.per_share }, { name: 'Base', at: v.scenarios.base.per_share, base: true },
-              { name: 'Bull', at: v.scenarios.bull.per_share }] : []} averages />
+            <PriceChart prices={d.prices} marks={v ? [{ name: word('bear'), at: v.scenarios.bear.per_share }, { name: word('base'), at: v.scenarios.base.per_share, base: true },
+              { name: word('bull'), at: v.scenarios.bull.per_share }] : []} averages />
           </section>
           <PriceSections b={b} dl={dl} nseSym={nseSym} />
           {projection?.technicals && <TechSection t={projection.technicals} />}

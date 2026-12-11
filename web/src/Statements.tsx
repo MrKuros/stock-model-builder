@@ -10,7 +10,7 @@ const TOTALS = new Set(['ebitda', 'pat', 'total_liab', 'total_assets', 'net_cf',
 /** The quarterly tab's inputs: the export's quarters, TTM (and a year earlier), the last reported year (and the one before). */
 export interface QuarterProps { quarters: Quarters; ttm: Ttm | null; ttmPrev: Ttm | null; year: string; last: Row; prev: Row | null }
 const OPTIONAL = new Set(['cogs', 'lease', 'payables', 'crar']) // shown only when some year has them
-import { NAMES } from './lib'
+import { word } from './view'
 
 /** Statements: one address per statement (/statements/profit-and-loss ...), history in ink and the active case's
  * forecast in blue. A row named in a link (#revenue) is focused and highlighted on arrival. */
@@ -72,7 +72,7 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
           : tab === 'RATIOS' ? <>Margins, growth, returns, working-capital days, cash conversion and leverage, every year. Reported in black; forecast in blue, marked E.</>
           : <>Every line, every year. Reported in black; forecast in blue, marked E. Rs cr.</>}
         answer={tab === 'QUARTERS' ? (quarterly ? <>Quarters to {qfy(quarterly.quarters.dates[quarterly.quarters.dates.length - 1])}.</> : <>No quarterly data in this file.</>)
-          : <>Reported {fy(nPl ? pl[0].year : histYears[0])}–{histYears[nHist - 1].slice(-2)}{nPl ? <> ({fy(pl[0].year)}–{pl[nPl - 1].year.slice(-2)} P&amp;L only)</> : null}{proj ? <>; {NAMES[active]}-case forecast to {fy(projection!.years[n - 1])}</> : null}.</>} />
+          : <>Reported {fy(nPl ? pl[0].year : histYears[0])}–{histYears[nHist - 1].slice(-2)}{nPl ? <> ({fy(pl[0].year)}–{pl[nPl - 1].year.slice(-2)} P&amp;L only)</> : null}{proj ? <>; {word(active)}-case forecast to {fy(projection!.years[n - 1])}</> : null}.</>} />
       <div className="stmt-bar">
         <nav className="stmt-tabs" aria-label="Statements">
           {tabs.map(([id, name]) => <a key={id} href={href('statements', '', id)} aria-current={id === cur[0] ? 'true' : undefined}>{name}</a>)}
@@ -100,7 +100,7 @@ export default function StatementsPage({ parsed, doc, projection, sub, excel, sl
           Forecast base is Rs {money((hist[nHist - 1].revenue ?? 0) - moved.revenue_out)} cr, not the reported Rs {money(hist[nHist - 1].revenue ?? 0)} cr:
           Rs {money(moved.revenue_out)} cr of {histYears[nHist - 1]} revenue ({moved.reason || 'divested business'}) deconsolidated, so the step down
           into {projection!.years[0]} is deliberate. <a href={href('forecast', 'growth')}>Edit in Forecast</a></p>}
-        {lender && !ins && tab !== 'RATIOS' && hist.some(h => h.provisions == null) && <p className="muted small">
+        {lender && !ins && tab !== 'RATIOS' && tab !== 'QUARTERS' && hist.some(h => h.provisions == null) && <p className="muted small">
           {fy(histYears[hist.findIndex(h => h.provisions == null)])}–{fy(histYears[nHist - 1 - [...hist].reverse().findIndex(h => h.provisions == null)])}{' '}
           come from the export: provisions sit inside operating expenses (PPOP blank) and advances include other assets. From the first filed
           year these are split as filed.</p>}

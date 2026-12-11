@@ -3,9 +3,10 @@ import { Checks } from './Sources'
 import { inputName } from './Model'
 import type { AiStatus as Ai } from './Sources'
 import {
-  BOUNDS, NAMES, api, dec2, DOC_KINDS, docLabel, fmt, postJson, SCENARIOS, type Drafted, type Kind, type ModelDoc, type Parsed, type Path,
+  BOUNDS, api, dec2, DOC_KINDS, docLabel, fmt, postJson, SCENARIOS, type Drafted, type Kind, type ModelDoc, type Parsed, type Path,
   type Proposal, type Scenario,
 } from './lib'
+import { word } from './view'
 
 const ORDER: Scenario[] = ['bear', 'base', 'bull']
 type SetDoc = (f: (d: ModelDoc) => ModelDoc) => void
@@ -148,7 +149,7 @@ export default function DraftPanel({ parsed, doc, d, ai, href }: { parsed: Parse
         <div className="table-wrap draft-wrap" tabIndex={0} role="region" aria-label="Suggested inputs against yours">
           <table className="draft-t" role="table">
             <caption className="sr">Each driver: the suggested bear, base and bull values against yours, the source, the rule checks and your decision</caption>
-            <thead role="rowgroup"><tr role="row">{['Driver', ...ORDER.map(s => NAMES[s]), 'Source', 'Rule check', 'Decision'].map(h =>
+            <thead role="rowgroup"><tr role="row">{['Driver', ...ORDER.map(s => word(s)), 'Source', 'Rule check', 'Decision'].map(h =>
               <th key={h} scope="col" role="columnheader">{h}</th>)}</tr></thead>
             <tbody role="rowgroup">{rows.map(p => <Row key={p.id} p={p} doc={doc} kind={kinds[p.field] ?? 'pct'} name={names[p.field] ?? p.field} d={d} />)}</tbody>
           </table>
@@ -190,7 +191,7 @@ function Row({ p, doc, kind, name, d }: { p: Proposal; doc: ModelDoc; kind: Kind
   return (
     <tr role="row" className={`${bad ? 'is-bad' : ''}${p.status !== 'proposed' || noop ? ' is-done' : ''}`}>
       <th scope="row" role="rowheader">{name}</th>
-      {ORDER.map(s => <td key={s} role="cell" className="dv" data-label={NAMES[s]}>{edit
+      {ORDER.map(s => <td key={s} role="cell" className="dv" data-label={word(s)}>{edit
         ? <label><span className="sr">{name}, {s} start{kind === 'pct' ? ', percent' : kind === 'days' ? ', days' : ', Rs crore'}</span>
           <input className="num" inputMode="decimal" value={edit[s]} disabled={!!d.busy} onChange={e => setEdit({ ...edit, [s]: e.target.value })}
             aria-invalid={parseIn(edit[s], kind) == null} onKeyDown={e => { if (e.key === "Enter") save(); if (e.key === "Escape") { setEdit(null); setErr("") } }} /></label>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Chart from './Chart'
 import { growth } from './Statements'
 import { fy, qfy } from './lib'
+import { word } from './view'
 import DraftPanel, { failing, latest, path, useDraft } from './Draft'
 import { Checks, useAi } from './Sources'
 import { Confirm, Next, PageHead, Src, Stepper } from './Shell'
@@ -11,7 +12,7 @@ import { InsurerReadout, insurerOf } from './Insurer'
 import { useHref } from './route'
 import { T } from './Term'
 import {
-  NAMES, docLabel, SHIFT, copyBase, defaultPaths, fmt, flat, groupKeys, money, rs, seed, type Impact,
+  docLabel, SHIFT, copyBase, defaultPaths, fmt, flat, groupKeys, money, rs, seed, type Impact,
   type Kind, type ModelDoc, type MovedOut, type Parsed, type Path, type Paths, type Projection, type Proposal, type Row, type Scenario, type Sources, type Ttm,
 } from './lib'
 
@@ -263,11 +264,11 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
           Each edit re-runs the statements and DCF.</>}
         status={[ownCount ? { kind: 'edited', text: `${ownCount} edited` } : { kind: 'default', text: 'All at defaults' }]}
         answer={v && (v.scenarios[active].per_share ?? 0) > 0
-          ? <>{NAMES[active]}-case fair value <span className="num ours">Rs {rs(v.scenarios[active].per_share!)}</span>/share.{shortHistory(parsed.years.length)}</>
+          ? <>{word(active)}-case fair value <span className="num ours">Rs {rs(v.scenarios[active].per_share!)}</span>/share.{shortHistory(parsed.years.length)}</>
           : <>No fair value with these drivers{v?.scenarios[active].error ? `: ${v.scenarios[active].error.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}` : '.'}</>} />
 
       <div className="f-tool">
-        <p>Editing the <b>{NAMES[active]}</b> scenario <span className="small muted">(switch in the top bar)</span>
+        <p>Editing the <b>{word(active)}</b> scenario <span className="small muted">(switch in the top bar)</span>
           <span className="status-line small" aria-live="polite">
             {proj && offIdx < 0 && <span className="ok">Balance sheet balances in all forecast years</span>}
             {offIdx >= 0 && roundingOnly && <span className="ok">Balance sheet balances ({projYears[0]} cash off by Rs {money(off)} cr: rounding in reported figures)</span>}
@@ -308,15 +309,15 @@ export default function ModelView({ parsed, doc, setDoc, projection, anchor, upg
         <ul className="drows">{rest.map(k => row(k))}</ul>
       </details>
       <details className="fold f-more">
-        <summary><span><b>Copy or reset scenarios</b> · bear/bull = base {ins === 'life' ? '∓/±3 pp APE growth, ∓/±2 pp VNB margin'
+        <summary><span><b>Copy or reset scenarios</b> · {word('bear').toLowerCase()}/{word('bull').toLowerCase()} = {word('base').toLowerCase()} {ins === 'life' ? '∓/±3 pp APE growth, ∓/±2 pp VNB margin'
           : ins ? '∓/±3 pp GWP growth, ±/∓2 pp loss ratio' : lender ? '∓/±3 pp loan growth, ∓/±15 bps NIM, ±/∓25 bps credit cost'
           : '∓/±3 pp revenue growth, ∓/±1.5 pp EBITDA margin'}</span></summary>
         <div className="next-act">
-          <button type="button" className="btn" onClick={() => copyBase(setDoc, scenarios)}>Re-seed bear and bull from base</button>
-          <button type="button" className="btn" onClick={() => setResetAsk(true)}>Reset {NAMES[active].toLowerCase()} to rule defaults</button>
+          <button type="button" className="btn" onClick={() => copyBase(setDoc, scenarios)}>Re-seed {word('bear').toLowerCase()} and {word('bull').toLowerCase()} from {word('base').toLowerCase()}</button>
+          <button type="button" className="btn" onClick={() => setResetAsk(true)}>Reset {word(active).toLowerCase()} to rule defaults</button>
         </div>
       </details>
-      <Confirm open={resetAsk} title={`Reset the ${NAMES[active].toLowerCase()} case to rule defaults?`}
+      <Confirm open={resetAsk} title={`Reset the ${word(active).toLowerCase()} case to rule defaults?`}
         body={<>Every driver in this scenario reverts to its rule default{ownCount ? <>, including {ownCount} edited</> : null}. Undo is available straight after.</>}
         yes="Reset to defaults" onYes={resetActive} onClose={() => setResetAsk(false)} />
 
@@ -461,7 +462,7 @@ function RuleFold({ k, kind, rule, active, parsed, doc }: { k: string; kind: Kin
           const i = histYears.indexOf(y)
           return <span key={y}>{y} {k === 'growth' ? money(hist[i].revenue) : fmt(ratios[i][k], kind)}</span>
         })}
-        <span className="ours">= {fmt(rule.start, kind)}{active !== 'base' && SHIFT[k] ? ` (${NAMES[active].toLowerCase()}: base ${active === 'bull' ? '+' : '−'} ${+(SHIFT[k] * 100).toFixed(2)} pp)` : ''}{rule.end != null ? `, fading to ${fmt(rule.end, kind)} by the final year (high-growth fade)` : ''}</span>
+        <span className="ours">= {fmt(rule.start, kind)}{active !== 'base' && SHIFT[k] ? ` (${word(active).toLowerCase()}: ${word('base').toLowerCase()} ${active === 'bull' ? '+' : '−'} ${+(SHIFT[k] * 100).toFixed(2)} pp)` : ''}{rule.end != null ? `, fading to ${fmt(rule.end, kind)} by the final year (high-growth fade)` : ''}</span>
       </p>}
       <p className="small dim">{k === 'growth' ? 'Revenue, Rs cr' : 'As reported'}{doc.excluded_years.length ? `; excluded: ${doc.excluded_years.join(', ')}` : ''}.</p>
     </details>
@@ -490,7 +491,7 @@ function Pending({ k, doc, kind, active, busy, docOf, current, onUse, onKeep }: 
   const v = p.value as Record<Scenario, Path>, bad = failing(p)
   return (
     <div className="ai-sug">
-      <p><Src kind="ai">AI suggests</Src> <b className="num">{path(v[active], kind, doc.company.kind === 'lender')}</b> <span className="small muted">({NAMES[active]}) from {docOf(p)} p. {p.source.page}</span></p>
+      <p><Src kind="ai">AI suggests</Src> <b className="num">{path(v[active], kind, doc.company.kind === 'lender')}</b> <span className="small muted">({word(active)}) from {docOf(p)} p. {p.source.page}</span></p>
       {p.source.quote && <blockquote className="prop-quote serif">“{p.source.quote}”</blockquote>}
       <Checks checks={p.checks} />
       <div className="next-act">
@@ -530,13 +531,13 @@ function Produces({ parsed, projection, active, n, borrowed }: { parsed: Parsed;
   const projYears = proj ? projection!.years : []
   const m = METRICS.find(x => x[0] === metric)!
   const others = proj ? (['bear', 'base', 'bull'] as Scenario[]).filter(s => s !== active).map(s => ({
-    name: s, label: NAMES[s].toLowerCase(), values: [...hist.map(() => null), ...projection!.scenarios[s].map(m[2])],
+    name: s, label: word(s).toLowerCase(), values: [...hist.map(() => null), ...projection!.scenarios[s].map(m[2])],
   })) : []
   const rows = proj ? [...hist, ...proj] : hist
   return (
     <section className="f-tier" aria-labelledby="proj-h" id="projection">
       <h2 id="proj-h">Forecast output</h2>
-      <p className="why">{fy(histYears[0])}–{histYears[nHist - 1].slice(-2)} reported in black; {projYears.length ? `${fy(projYears[0])}–${projYears[n - 1].slice(-3)}` : 'the forecast'} in blue ({NAMES[active]} case).</p>
+      <p className="why">{fy(histYears[0])}–{histYears[nHist - 1].slice(-2)} reported in black; {projYears.length ? `${fy(projYears[0])}–${projYears[n - 1].slice(-3)}` : 'the forecast'} in blue ({word(active)} case).</p>
       {proj && <Readout hist={hist} proj={proj} histYear={histYears[nHist - 1]} projYear={projYears[n - 1]} n={n} moved={parsed.sources?.moved_out ?? null}
         ttm={parsed.ttm && Date.parse(parsed.ttm.end) > Date.parse(company.dates[nHist - 1]) ? parsed.ttm : null} />}
       {proj && <Compare all={projection!.scenarios} active={active} projYear={projYears[n - 1]} />}
@@ -587,7 +588,7 @@ function Compare({ all, active, projYear }: { all: Projection['scenarios']; acti
   const order: Scenario[] = ['bear', 'base', 'bull']
   const list = (k: string) => order.map((s, i) => {
     const v = money(all[s][all[s].length - 1][k])
-    return <span key={s}>{i > 0 && ' · '}{NAMES[s]} {s === active ? <b className="num ours">{v}</b> : <span className="num">{v}</span>}</span>
+    return <span key={s}>{i > 0 && ' · '}{word(s)} {s === active ? <b className="num ours">{v}</b> : <span className="num">{v}</span>}</span>
   })
   return <p className="compare">{projYear} revenue (Rs cr): {list('revenue')}. PAT: {list('pat')}.</p>
 }
