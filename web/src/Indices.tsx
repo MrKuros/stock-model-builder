@@ -28,6 +28,8 @@ interface History {
 const NAME: Record<Key, string> = { pe: 'P/E', pb: 'P/B', dy: 'Dividend yield' }
 /** P/E and P/B as 20.9x, a yield as 1.3%. */
 export const val = (k: Key, v: number | null | undefined) => (k === 'dy' ? fmt(v, 'pct') : fmt(v, 'x'))
+/** NSE's page of daily reports (bhavcopy, 52-week highs and lows, indices): where to look when a file can't be read here. */
+export const NSE_REPORTS = 'https://www.nseindia.in/all-reports'
 export const indexHref = (name: string) => `/indices/${encodeURIComponent(name)}`
 const GROUP_NOTE: Record<string, string> = {
   broad: 'The market by size: the largest companies (Nifty 50), the next ones, mid caps and small caps.',
@@ -49,7 +51,8 @@ export default function Indices({ sub, models }: { sub: string; models: ModelSum
 }
 
 function IndexList() {
-  const d = useCached<IndicesToday>('indices today', today)
+  const [tries, setTries] = useState(0) // Try again asks afresh: a new cache key
+  const d = useCached<IndicesToday>(`indices today${tries ? ` ${tries}` : ''}`, today)
   const n50 = d?.indices?.find(r => r.name === 'Nifty 50')
   const ok = d && !d.error ? d : null
   return <>
@@ -57,7 +60,8 @@ function IndexList() {
       purpose={<>Every Nifty index on the last trading day with its <T k="pe" />, <T k="pb" /> and dividend yield. Open one to see its history.</>}
       loading={!d} answer={d?.error ? null : n50 && ok && <>Nifty 50 at {rs(n50.close ?? 0)} ({signed(n50.change_pct, 'pct')}) on {when(ok.date)}: P/E {val('pe', n50.pe)},
         P/B {val('pb', n50.pb)}, dividend yield {val('dy', n50.dy)}.</>} />
-    {d?.error && <Notice kind="error" alert>Couldn’t read NSE’s indices file: {d.error}</Notice>}
+    {d?.error && <Notice kind="error" title="NSE’s indices file couldn’t be read." action={<button type="button" className="btn" onClick={() => setTries(t => t + 1)}>Try again</button>}>
+      {d.error} The file is also on <a href={NSE_REPORTS} target="_blank" rel="noreferrer">NSE’s daily reports page</a>.</Notice>}
     {ok && <>
       <nav className="chips ix-jump" aria-label="Index groups">
         {ok.groups.map(g => <a key={g.key} className="chip-b" href={`#ix-${g.key}`}>{g.label} <span className="cnt">{ok.indices.filter(r => r.group === g.key).length}</span></a>)}
@@ -89,7 +93,7 @@ function Group({ id, label, rows }: { id: string; label: string; rows: IndexRow[
   return <section className="blk" aria-labelledby={`ix-${id}`}>
     <h2 id={`ix-${id}`}>{label}</h2>
     <p className="small muted">{GROUP_NOTE[id]}</p>
-    <TableWrap label={`${label} indices`} units="close and change; valuation on the close">
+    <TableWrap label={`${label} indices`} units="Close and change; valuation on the close">
       <table className="deal-table ix-table">
         <thead><tr><th scope="col" className="txt">Index</th><th scope="col">Close</th><th scope="col">Change</th>
           {!other && <><th scope="col"><T k="pe" /></th><th scope="col"><T k="pb" /></th><th scope="col">Div. yield</th></>}</tr></thead>
@@ -114,6 +118,7 @@ function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | 
   const [err, setErr] = useState<string | null>(null)
   const [pick, setPick] = useState<Key>('pe')
   const [busy, setBusy] = useState(true)
+  const [tries, setTries] = useState(0) // Try again reads afresh
   useEffect(() => {
     const k = `${name}|${years}`
     let live = true
@@ -135,7 +140,7 @@ function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | 
       if (live) setBusy(false)
     })()
     return () => { live = false }
-  }, [name, years])
+  }, [name, years, tries])
   const st = h?.stats
   const pe = st?.pe
   return <>
@@ -144,16 +149,17 @@ function IndexDetail({ name, models }: { name: string; models: ModelSummary[] | 
       purpose={<>Where today’s <T k="pe" />, <T k="pb" /> and dividend yield sit against this index’s own history, at each month end.</>}
       loading={!h && !err} answer={pe && pe.current != null && <>{h!.close.at(-1) != null && <>Closed at {rs(h!.close.at(-1)!)}; </>}P/E {val('pe', pe.current)} on {when(h!.date)}
         {pe.percentile != null ? <>, the {nth(pe.percentile)} percentile of its month ends over {h!.years} {h!.years === 1 ? 'year' : 'years'} (median {val('pe', pe.median)}).</> : '.'}</>} />
-    {err && <Notice kind="error" alert>{err}</Notice>}
+    {err && <Notice kind="error" action={<button type="button" className="btn" onClick={() => setTries(t => t + 1)}>Try again</button>}>
+      {err} The daily files are also on <a href={NSE_REPORTS} target="_blank" rel="noreferrer">NSE’s daily reports page</a>.</Notice>}
     {h?.error && <Notice kind="warn">NSE stopped answering after {h.read} of {h.months + 1} files: {h.error} What was read is shown.</Notice>}
-    <div className="chips" role="group" aria-label="History window">
+    {!(err && !h) && <div className="chips ix-win" role="group" aria-labelledby="ix-win-l"><span className="ix-win-l" id="ix-win-l">History</span>
       {YEARS.map(y => <button key={y} type="button" className="chip-b" aria-pressed={y === years} onClick={() => setYears(y)}>{y}Y</button>)}
-    </div>
+    </div>}
     {busy && !err && <p className="small muted" role="status">Reading NSE’s month-end files, one a second{h ? `: ${h.read} of about ${h.months + 1}` : ''}…</p>}
     {h && st && <>
       <section className="blk" aria-labelledby="ix-st-h">
         <h2 id="ix-st-h">Today against its own history</h2>
-        <TableWrap label="Valuation against its history" units={`month ends, ${when(h.dates[0])} to ${when(h.date)}`}>
+        <TableWrap label="Valuation against its history" units={`Month ends, ${when(h.dates[0])} to ${when(h.date)}`}>
           <table className="deal-table">
             <thead><tr><th scope="col" className="txt">Measure</th><th scope="col">Today</th><th scope="col">Percentile</th><th scope="col">Median</th>
               <th scope="col">Average ± 1 SD</th><th scope="col">5th–95th percentile</th><th scope="col">Low – high</th></tr></thead>
@@ -276,13 +282,16 @@ const SHOW = 100 // rows shown before "Show all"
 /** One index's companies from NSE's list, yours marked, with Open model or Model this; Keep as a list saves the ones
  * you model as a list named after the index, for Coverage, Screens and Search. */
 function Constituents({ name, models }: { name: string; models: ModelSummary[] | null }) {
-  const d = useCached<ConstituentList>(`constituents ${name}`, () => api<ConstituentList>('/api/indices/constituents', postJson({ name })))
+  const [tries, setTries] = useState(0) // Try again asks afresh: a new cache key
+  const d = useCached<ConstituentList>(`constituents ${name}${tries ? ` ${tries}` : ''}`, () => api<ConstituentList>('/api/indices/constituents', postJson({ name })))
   const book = useTags()
   const [all, setAll] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const lib = new Map((models ?? []).map(m => [nseSymbol(m) ?? '', slugOf(m.id)] as const))
   if (!d) return <p className="small muted" role="status">Reading NSE’s list of the companies in this index…</p>
-  if (d.error || !d.rows) return <p className="small muted">Companies in this index: {d.error}</p>
+  if (d.error || !d.rows) return <section className="blk" aria-labelledby="ix-co-h"><h2 id="ix-co-h">Companies in this index</h2>
+    <p className="mk-empty">{d.error ?? 'NSE’s list of this index’s companies couldn’t be read.'}{' '}
+      <button type="button" className="link" onClick={() => setTries(t => t + 1)}>Try again</button></p></section>
   const yours = d.rows.filter(r => lib.has(r.symbol)), rest = d.rows.filter(r => !lib.has(r.symbol))
   const rows = [...yours, ...rest], shown = all ? rows : rows.slice(0, SHOW)
   const slugs = yours.map(r => lib.get(r.symbol)!)
@@ -300,7 +309,7 @@ function Constituents({ name, models }: { name: string; models: ModelSummary[] |
       {book && !book.damaged && <p className="small" id="ix-keep-why">Keep as a list saves the ones you model as the list “{d.name}”, to filter Coverage, Screens and Search by it.
         It doesn’t change when NSE does: press it again after NSE changes the index.</p>}</details>}
     {msg && <p className="small" role="status">{msg}</p>}
-    <TableWrap label={`Companies in ${d.name}`} units="as NSE lists them">
+    <TableWrap label={`Companies in ${d.name}`} units="As NSE lists them">
       <table className="deal-table ix-table ix-co">
         <thead><tr><th scope="col" className="txt">Company</th><th scope="col" className="txt">Your library</th><th scope="col" className="txt">Symbol</th>
           <th scope="col" className="txt">NSE sector</th></tr></thead>
@@ -311,7 +320,7 @@ function Constituents({ name, models }: { name: string; models: ModelSummary[] |
           <td className="txt">{r.symbol}</td><td className="txt">{r.industry}</td></tr> })}</tbody>
       </table>
     </TableWrap>
-    {rows.length > SHOW && <p><button type="button" className="link" onClick={() => setAll(!all)}>{all ? `Show the first ${SHOW}` : `Show all ${rows.length}`}</button></p>}
+    {rows.length > SHOW && <p className="mk-more"><button type="button" className="btn" aria-expanded={all} onClick={() => setAll(!all)}>{all ? `Show the first ${SHOW}` : `Show all ${rows.length}`}</button></p>}
     <p className="small-note">From NSE’s <a href={d.source} target="_blank" rel="noreferrer">published list of the companies in {d.name}</a>, read when you open this page and kept a day.</p>
   </section>
 }

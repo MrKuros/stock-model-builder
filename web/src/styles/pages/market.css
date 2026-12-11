@@ -1,13 +1,77 @@
 /* Market today (Market.tsx): the day's lists, sharing the Indices page's jump chips and explanations. */
-.mkt-day .ix-jump { margin: 14px 0; }
-.mkt-day .ix-jump .cnt { margin-left: 6px; }
+.mkt-day .ix-jump { margin: var(--sp-4) 0 0; }
 .mkt-day .blk { scroll-margin-top: 12px; }
 /* Sectors: a heatmap of tiles, the move always printed; the tint stays light enough (35% at most) for body ink on it */
-.sec-heat { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-.sec-heat li { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r); background: var(--panel); color: var(--ink); }
-.sec-heat .sec-name { font-size: var(--t-small); line-height: 1.25; min-height: 2.5em; }
+.sec-heat { list-style: none; margin: var(--sp-3) 0 var(--sp-4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-2); }
+.sec-heat li { display: grid; gap: 2px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r); background: var(--panel); color: var(--ink); }
+.sec-heat .sec-name { font-size: var(--t-small); line-height: 1.25; min-height: 2.5em; overflow-wrap: anywhere; hyphens: auto; }
 .sec-heat b { font-size: var(--fs-18); }
 .sec-table tbody td.txt { white-space: nowrap; }
-/* Insiders & deals (Insiders.tsx): names, holders and dates read left to right */
+/* Insiders & deals (Insiders.tsx): names, holders and dates read left to right; long headings wrap so the table stays narrow */
 .ins-table td.txt { text-align: left; }
 .ins-table tbody th { min-width: 15em; }
+.ins-table thead th { white-space: normal; min-width: 6.5em; }
+.ins-list { margin: 0; padding-left: 18px; display: grid; gap: var(--sp-2); max-width: 90ch; }
+
+/* The market pages (Market today, Insiders & deals, Indices, IPOs, Mutual funds, Economy): one rhythm.
+   A note, the table's units, the table, then what follows it, each with room to breathe; text columns read left. */
+:is(.mkt-day, .indices, .funds-page, .eco-page, .ipo-page) .blk > h2 + p { margin-top: 0; }
+:is(.mkt-day, .indices, .funds-page) .dt-cap { margin-top: var(--sp-3); }
+:is(.mkt-day, .indices, .funds-page) .table-wrap { border: 1px solid var(--rule); border-radius: var(--r); }
+:is(.mkt-day, .indices, .funds-page) .table-wrap + :is(p, ul, h3, details, .notice) { margin-top: var(--sp-3); }
+:is(.mkt-day, .indices, .funds-page) .deal-table td.txt { text-align: left; }
+:is(.mkt-day, .indices) .blk > details.fold { margin: var(--sp-4) 0 0; }
+:is(.mkt-day, .indices) > details.fold:last-child { margin-top: var(--sp-6); }
+:is(.eco-page, .ipo-page, .funds-page) > details.fold:last-child { margin: var(--sp-3) 0 0; }
+.mkt-day .small-note, .indices .small-note { max-width: 110ch; }
+/* "Show all 20" under a list: a quiet button, clear of the table */
+.mk-more { margin: var(--sp-3) 0 0; }
+/* an empty list says so in a calm box, not a lone "None." */
+.mk-empty { margin: var(--sp-3) 0 0; padding: var(--sp-3) var(--sp-4); border: 1px dashed var(--rule-2); border-radius: var(--r); color: var(--ink-2);
+  font-size: var(--fs-14); max-width: 90ch; }
+.blk > h2 + p + .mk-empty, .blk > h2 + .mk-empty { margin-top: var(--sp-2); }
+
+/* Jump chips (Market today, Insiders & deals, Indices): one height, the count in a small pill; on a phone one scrolling row */
+.ix-jump { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ix-jump .chip-b { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 6px 12px; text-decoration: none; font: 600 12.5px/1 var(--ui); }
+.ix-jump .chip-b .cnt { margin: 0; padding: 3px 7px; border-radius: 999px; background: var(--inset); color: var(--ink-2); font: 600 11px/1 var(--ui);
+  font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .ix-jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .ix-jump::-webkit-scrollbar { display: none; }
+  .ix-jump .chip-b { flex: none; min-height: 40px; }
+  .sec-heat { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+  .sec-heat li { padding: var(--sp-2); }
+  .sec-heat b { font-size: var(--fs-16); }
+}
+
+/* Mutual funds (Funds.tsx, MutualFunds.tsx; base rules in portfolio.css): one column width, rows that line up */
+.funds-page { display: grid; gap: var(--sp-5); }
+.funds-page > :is(section, details) { max-width: 980px; margin: 0; }
+.funds-page .funds-up { max-width: 980px; }
+.funds-page .mf-off { display: grid; gap: var(--sp-3); }
+.funds-page .mf-off .notice { margin: 0; max-width: none; }
+.funds-kept li { align-items: center; padding: var(--sp-2) 0; }
+.funds-kept li > span { flex: 1 1 320px; min-width: 0; }
+.funds-kept .btn { flex: none; }
+.funds-page .pf-how { margin-top: 0; }
+.funds-page .pf-how > summary { min-height: 32px; padding-top: 6px; }
+.mf-cmp-h { display: inline-flex; align-items: center; gap: 6px; }
+.mf-x { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--rule-2); border-radius: 999px; background: var(--panel);
+  color: var(--ink-2); font: 600 16px/1 var(--ui); flex: none; }
+.mf-x:hover { border-color: var(--ink-3); color: var(--ink); }
+.mf-hits li { padding: var(--sp-2) 0; }
+.mf-card .chips { margin: 0 0 var(--sp-2); }
+@media (pointer: coarse) { .mf-x { width: 40px; height: 40px; } }
+/* the comparison: one column a scheme, read top to bottom, so every cell starts at the left */
+.mf-compare .deal-table :is(td, thead th) { text-align: left; }
+.funds-page .pane .dt-cap { margin-top: 0; }
+/* "Your companies in these portfolios": names and schemes read left and wrap, numbers stay right; the per-scheme rows sit inset */
+#fh-h ~ .table-wrap :is(th, td):not(.num) { text-align: left; white-space: normal; }
+#fh-h ~ .table-wrap td.small { min-width: 18em; }
+#fh-h ~ .table-wrap .funds-detail > td { padding: var(--sp-2) var(--sp-3) var(--sp-3) var(--sp-5); }
+#fh-h ~ .table-wrap .funds-detail table { border: 1px solid var(--rule); border-radius: var(--r); background: var(--panel); }
+.mf > [aria-live]:empty { margin-top: -12px; } /* the empty status line takes no room until it has something to say */
+.funds-page > section:not(.pane) > h2 { font: 700 18px/1.25 var(--ui); margin-bottom: var(--sp-2); }
+/* the day's lists: symbols are short, so the first column takes only what it needs (more columns fit on a phone) */
+.mkt-day .ix-table:not(.sec-table) tbody th { min-width: 0; }

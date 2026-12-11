@@ -7,6 +7,7 @@ import { Notice } from './ui/Notice'
 import { TableWrap } from './ui/Table'
 import { FoLibrary } from './Derivatives'
 import { nseSymbol } from './library'
+import { NSE_REPORTS } from './Indices'
 
 /** One share in a list (backend/market.py lists): change_pct and delivery fractions, turnover Rs crore. */
 interface Row {
@@ -52,7 +53,8 @@ export default function Market({ models }: { models: ModelSummary[] | null }) {
     if (placed.once) document.getElementById('page-h')?.focus({ preventScroll: true })
     placed.once = true
   }, [])
-  const d = useCached<Today>('market today', () => api<Today>('/api/market/today', postJson({})))
+  const [tries, setTries] = useState(0) // Try again asks afresh: a new cache key
+  const d = useCached<Today>(`market today${tries ? ` ${tries}` : ''}`, () => api<Today>('/api/market/today', postJson({})))
   const ok = d && !d.error ? d : null
   const lib = new Map((models ?? []).map(m => [nseSymbol(m), slugOf(m.id)] as const))
   const b = ok?.breadth
@@ -69,7 +71,8 @@ export default function Market({ models }: { models: ModelSummary[] | null }) {
       purpose={<>NSE’s main board on the last trading day, from NSE’s published files. Shares you model link to their model.</>}
       loading={!d} answer={b && ok && <>On {when(ok.date)}, {b.advances.toLocaleString('en-IN')} shares rose, {b.declines.toLocaleString('en-IN')} fell
         and {b.unchanged.toLocaleString('en-IN')} closed unchanged.</>} />
-    {d?.error && <Notice kind="error" alert>Couldn’t read NSE’s daily file: {d.error}</Notice>}
+    {d?.error && <Notice kind="error" title="NSE’s daily file couldn’t be read." action={<button type="button" className="btn" onClick={() => setTries(t => t + 1)}>Try again</button>}>
+      {d.error} The same lists are on <a href={NSE_REPORTS} target="_blank" rel="noreferrer">NSE’s daily reports page</a>.</Notice>}
     {ok?.note && <Notice kind="warn">{ok.note}</Notice>}
     {ok && <>
       <nav className="ix-jump" aria-label="Lists">
@@ -161,7 +164,7 @@ function List({ id, label, note, rows, count, lib, near }: { id: string; label: 
   return <section className="blk" aria-labelledby={`mk-${id}`}>
     <h2 id={`mk-${id}`}>{label}{count != null && <span className="small muted"> · {count.toLocaleString('en-IN')} shares{count > rows.length ? `, the top ${rows.length} listed` : ''}</span>}</h2>
     <p className="small muted">{note}</p>
-    {!rows.length ? <p className="small muted">None today.</p> : <TableWrap label={label} units="Rs; turnover Rs crore">
+    {!rows.length ? <p className="mk-empty">None today.</p> : <TableWrap label={label} units="Rs; turnover Rs crore">
       <table className="deal-table ix-table">
         <thead><tr><th scope="col" className="txt">Symbol</th><th scope="col">Close</th><th scope="col">Change</th><th scope="col">Turnover</th>
           <th scope="col">Delivery %</th>{near && <th scope="col">52-week {near}</th>}<th scope="col" className="txt">Your library</th></tr></thead>
@@ -181,6 +184,6 @@ function List({ id, label, note, rows, count, lib, near }: { id: string; label: 
         })}</tbody>
       </table>
     </TableWrap>}
-    {rows.length > FIRST && <p><button type="button" className="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? `Show the first ${FIRST}` : `Show all ${rows.length}`}</button></p>}
+    {rows.length > FIRST && <p className="mk-more"><button type="button" className="btn" aria-expanded={all} onClick={() => setAll(!all)}>{all ? `Show the first ${FIRST}` : `Show all ${rows.length}`}</button></p>}
   </section>
 }
