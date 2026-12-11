@@ -207,7 +207,7 @@ ul.passed li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseli
 /* a note right under a table keeps a small gap */
 :where([data-page=quality], [data-page=qoe], [data-page=market], [data-page=risks], [data-page=ownership], [data-page=board], [data-page=segments], [data-page=financials]) .table-wrap + p { margin-top: var(--sp-2); }
 /* Segments: the symbol and archive-link rows line their boxes up */
-[data-page=segments] > .feed-row > .label:first-child { min-width: 12.5em; }
+[data-page=segments] > .feed-row > .label:first-child { flex: 0 0 13rem; }
 @media (max-width: 640px) { [data-page=segments] > .feed-row > .label:first-child { min-width: 0; flex-basis: 100%; } }
 /* QoE: the item and source boxes fill their columns; the amount box is the same width in every row */
 [data-page=qoe] .deal-edit td .cell-in.wide { width: 100%; min-width: 12ch; box-sizing: border-box; }
@@ -216,3 +216,5 @@ ul.passed li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseli
 [data-page=qoe] .deal-edit td:last-child { width: 40px; text-align: center; }
 @media (pointer: coarse), (max-width: 640px) { .qoe-x { width: 40px; height: 40px; } }
 [data-page=market] .table-wrap + .chips { margin-top: var(--sp-3); }
+/* QoE on a phone: a wide adjustments table scrolls in its own box instead of widening the page */
+[data-page=qoe] :is(.wb-in, .wb-g > div) { min-width: 0; }
