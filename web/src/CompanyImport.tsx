@@ -349,7 +349,7 @@ export default function CompanyImport({ onAdd, models, first, ipo, symbol, lead 
   const cards = first && !files.length
   const errorNote = error && <Notice kind="error" alert>{error}</Notice>
   return <div className="company-import">
-    {!first && <PageHead label="Library" title="Add company" purpose={lead ? 'Find a listed company by name or NSE symbol, or upload its annual statements or an Excel export.'
+    {!first && <PageHead label="Library" title="Add company" purpose={lead ? 'Find a listed company by name or NSE symbol, a US one by ticker, or upload its annual statements or an Excel export.'
       : 'Upload a company’s annual statements or a financials Excel export: you check the figures we read, then it opens.'} />}
     {lead}
     <div className={cards ? 'first-cards' : 'import-start'}>

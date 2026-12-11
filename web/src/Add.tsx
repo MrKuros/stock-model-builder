@@ -414,7 +414,7 @@ function LocalAdd({ models, build, onAdd, onWatch, watchMsg, first }: AddProps) 
 
   return (
     <>
-      {!first && <PageHead label="Library" title="Add company" purpose="Find a listed company by name or NSE symbol, or upload a financials Excel export." />}
+      {!first && <PageHead label="Library" title="Add company" purpose="Find a listed company by name or NSE symbol, a US one by ticker, or upload a financials Excel export." />}
       <div className={first ? 'first-cards three' : 'add-grid'}>
         <section className="pane" aria-labelledby="find-h">
           <h2 id="find-h">{first ? 'Build from an NSE symbol' : 'Find it on NSE'}</h2>

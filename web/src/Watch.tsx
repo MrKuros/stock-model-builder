@@ -76,7 +76,7 @@ export function Prices({ models, watch, onDone }: { models: ModelSummary[]; watc
           {' '}Rows without a new price show the last one kept, or the CMP saved in the model.</span>
         : <span className="small warn" role="status">Couldn’t reach NSE{missed.length ? ` for ${missed.join(', ')}` : ''}.
         Showing last cached prices{oldest ? `, from ${clock(oldest)}` : ''}. Try again in a minute.</span>)}
-      {DEMO && <span className="small muted">Updates this list only; an open model keeps its saved CMP until you fetch prices on its Price & market risk page.</span>}
+      {DEMO && models.length > 0 && <span className="small muted">Updates this list only; an open model keeps its saved CMP until you fetch prices on its Price & market risk page.</span>}
     </div>
   )
 }

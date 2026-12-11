@@ -152,7 +152,7 @@ function AlertForm({ target, targets, many, onDone }: { target?: Target; targets
   const level = Number(text.replace(/,/g, ''))
   // the numbers each kind can take: a price above zero, RSI 0 to 100, days ahead, a day's move, an upside
   const range = !unit ? null : text.trim() === '' || !Number.isFinite(level) ? 'Enter a number.'
-    : unit === 'Rs' && !(level > 0 && level < 1e7) ? 'Enter a price above zero (in rupees a share).'
+    : unit === 'Rs' && !(level > 0 && level < 1e7) ? 'Enter a price above zero and under Rs 1 crore a share.'
     : unit === 'RSI' && !(level >= 0 && level <= 100) ? 'RSI runs from 0 to 100.'
     : unit === 'days' && !(level >= 0 && level <= 365) ? 'Enter 0 to 365 days.'
     : kind === 'day_move' && !(level > 0 && level <= 100) ? 'Enter a move from 0 to 100%.'
