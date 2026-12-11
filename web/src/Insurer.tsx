@@ -7,6 +7,7 @@ import { PriceAxis } from './ui/PriceAxis'
 import { Notice } from './ui/Notice'
 import { useHref } from './route'
 import { T } from './Term'
+import { isSimple, word } from './view'
 import { lenderOf } from './Lender'
 import {
   NAMES, copyBase, dec2, drifted, fmt, fy, gap, money, properName, rs, verdict, type LifeScenario, type ModelDoc, type Parsed,
@@ -387,7 +388,7 @@ export function InsurerKeyFinancials({ parsed, projection }: { parsed: Parsed; p
   ]
   return (
     <section className="keyfin" aria-labelledby="kf-h">
-      <h2 id="kf-h">Key financials <span className="cnt">Rs cr · base case · multiples at CMP</span></h2>
+      <h2 id="kf-h">Key financials <span className="cnt">Rs cr · {word('base').toLowerCase()} case · multiples at {isSimple() ? 'the price' : 'CMP'}</span></h2>
       <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="kf-h">
         <table className="kf-table">
           <thead><tr><th scope="col"><span className="sr">Metric</span></th>{cols.map(c => <th scope="col" key={c.y} className={c.e ? 'proj' : undefined}>{c.y}</th>)}</tr></thead>

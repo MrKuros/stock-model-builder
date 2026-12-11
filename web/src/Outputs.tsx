@@ -67,7 +67,7 @@ export function MonteCarloPage({ parsed, doc, projection }: { parsed: Parsed; do
       purpose={<>Thousands of draws around {parsed.company.name}’s base case instead of three scenarios: the spread of fair value and of the <T k="lbo" />’s <T k="irr" />.</>}
       loading={!out && busy}
       answer={error && !out ? <>{error}</> : !out ? <>Set the spreads to run it.</> : v ? <>Fair value: {out.dcf.failed > 0
-        ? <>of the {out.dcf.inputs.paths - out.dcf.failed} draws (out of {out.dcf.inputs.paths}) that gave a value, half fall</> : <>half the draws fall</>} between Rs {rs(v.p25)} and Rs {rs(v.p75)} (median Rs {rs(v.p50)})
+        ? <>{(out.dcf.inputs.paths - out.dcf.failed).toLocaleString('en-IN')} of {out.dcf.inputs.paths.toLocaleString('en-IN')} draws gave a value; half of those fall</> : <>half the draws fall</>} between Rs {rs(v.p25)} and Rs {rs(v.p75)} (median Rs {rs(v.p50)})
         {price != null && v.above != null && <>; {pc(v.above)} of them are above CMP</>}.</> : <>No draw gave a value.</>}
       status={[edited ? { kind: 'edited', text: `${edited} spread${edited === 1 ? '' : 's'} changed` } : { kind: 'default', text: 'Default spreads' }]} />
     <div className="wb in-cells">

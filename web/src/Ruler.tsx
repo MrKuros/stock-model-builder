@@ -68,15 +68,14 @@ export default function Ruler({ price, bear, base, bull, scale, ours, implied, b
     gt.push([g, v])
   }
   const hasGrowth = gt.length >= 2
-  function clampLabel0(cx: number, chars: number) { return Math.max(P - 8 + chars * 3.3, Math.min(w - P + 8 - chars * 3.3, cx)) }
+  const clampLabel = (cx: number, chars: number) => Math.max(P - 8 + chars * 3.3, Math.min(w - P + 8 - chars * 3.3, cx))
   // the "Implied" and "Base" words under the growth line: when they would print over each other, Implied drops a line
-  const ix = price == null ? 0 : x(price), iEnd = ix > w * 0.7, bx = clampLabel0(x(base), 9)
+  const ix = price == null ? 0 : x(price), iEnd = ix > w * 0.7, bx = clampLabel(x(base), 9)
   const [iL, iR] = iEnd ? [ix - 96, ix - 6] : [ix + 6, ix + 96]
   const drop = hasGrowth && price != null && iL < bx + 40 && iR > bx - 40
   const AX = 110, GX = 166, H = hasGrowth ? (drop ? 230 : 214) : 142
   const above = price != null && bull != null && price > bull, belowBear = price != null && bear != null && price < bear
   const pc = (v: number) => fmt(v, 'pct')
-  const clampLabel = clampLabel0
   // bear and bull close together: their words would print over each other, so each sits outside its end
   const tight = bear != null && bull != null && x(bull) - x(bear) < 110
   const pinX = tight ? { bear: Math.max(P - 8 + 8 * 6.6, x(bear!) - 4), bull: Math.min(w - P + 8 - 8 * 6.6, x(bull!) + 4) }
