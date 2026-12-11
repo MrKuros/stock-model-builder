@@ -82,7 +82,7 @@ export default function MutualFunds({ kept }: { kept: Kept[] }) {
   const pick = (s: Scheme) => { setOpen(s.code); window.setTimeout(() => document.getElementById(`${id}-card`)?.focus(), 0) }
   const toggle = (code: string) => setCompare(c => (c.includes(code) ? c.filter(x => x !== code) : c.length >= 4 ? c : [...c, code]))
 
-  if (HOSTED) return <section className="pane mf" aria-labelledby={`${id}-h`}>
+  if (HOSTED) return <section className="mf mf-off" aria-labelledby={`${id}-h`}>
     <h2 id={`${id}-h`}>Scheme NAVs and returns</h2>
     <Notice kind="info">AMFI publishes every scheme’s NAV for investors, and its terms allow that data for personal use only. So this
       online app doesn’t read it. Run the app on your computer to search schemes, see returns and compare them, or look a scheme up
@@ -99,7 +99,7 @@ export default function MutualFunds({ kept }: { kept: Kept[] }) {
           placeholder="e.g. parag parikh flexi, or INF879O01027" aria-describedby={`${id}-hint`} onChange={e => setQ(e.target.value)} /></span>
         <span className="field-hint" id={`${id}-hint`}>Every scheme in AMFI’s NAV file for today (about 14,000). Type three letters or more.</span>
       </label>
-      <div aria-live="polite" className="small muted">{busy ? 'Reading AMFI’s NAV file…' : hits ? `${hits.results.length === 25 ? 'The first 25' : hits.results.length} match${hits.results.length === 1 ? '' : 'es'}${hits.as_of ? `, NAVs of ${when(hits.as_of)}` : ''}.` : ''}</div>
+      <div aria-live="polite" className="small muted">{busy ? 'Reading AMFI’s NAV file…' : hits && !hits.results.length ? `No scheme matches “${q.trim()}”. Try fewer words, the scheme code or the ISIN.` : hits ? `${hits.results.length === 25 ? 'The first 25' : hits.results.length} match${hits.results.length === 1 ? '' : 'es'}${hits.as_of ? `, NAVs of ${when(hits.as_of)}` : ''}.` : ''}</div>
       {error && <Notice kind="error" alert>{error}</Notice>}
       {hits && hits.results.length > 0 && <ul className="mf-hits">{hits.results.map(s => <li key={s.code}>
         <button type="button" className="link" aria-current={open === s.code || undefined} onClick={() => pick(s)}>{s.name}</button>
@@ -157,7 +157,7 @@ function SchemeCard({ s, kept, headingId, inCompare, onCompare, full: isFull }: 
     {s.option === 'IDCW' && <Notice kind="warn">This is the IDCW option: its NAV drops by each payout, so these returns leave out the money paid out.
       Open the Growth option of the same scheme for the fund’s full return.</Notice>}
 
-    <TableWrap label="Returns" units={`to ${when(s.date)} · from 1 year, a yearly rate (CAGR)`}>
+    <TableWrap label="Returns" units={`To ${when(s.date)} · from 1 year, a yearly rate (CAGR)`}>
       <table className="deal-table">
         <thead><tr><th scope="col">Period</th><th scope="col" className="num">Scheme</th><th scope="col" className="num">{s.benchmark ?? 'Benchmark'}</th>
           <th scope="col" className="num">Category median</th><th scope="col" className="num">Rank in category</th></tr></thead>
@@ -209,11 +209,13 @@ function Compare({ codes, got, onRemove, onOpen }: { codes: string[]; got: Recor
   const cell = (g: Got | undefined, f: (s: Returns) => string) => (!g ? 'Reading…' : full(g) ? f(g) : g.error)
   return <section className="pane mf-compare" aria-labelledby="mf-cmp-h">
     <h2 id="mf-cmp-h">Compare schemes <span className="small muted">({codes.length} of 4)</span></h2>
-    <TableWrap label="Schemes side by side" units="returns from 1 year are yearly rates (CAGR)">
+    <TableWrap label="Schemes side by side" units="Returns from 1 year are yearly rates (CAGR)">
       <table className="deal-table">
         <thead><tr><th scope="col">Scheme</th>{codes.map((c, i) => <th scope="col" key={c}>
-          <button type="button" className="link" onClick={() => onOpen(c)}>{full(cols[i]) ? (cols[i] as Returns).name : c}</button>
-          <br /><button type="button" className="link small" onClick={() => onRemove(c)}>Remove</button></th>)}</tr></thead>
+          <span className="mf-cmp-h"><span><button type="button" className="link" onClick={() => onOpen(c)}>{full(cols[i]) ? (cols[i] as Returns).name : c}</button>
+            {full(cols[i]) && <span className="small muted"> · {kind(cols[i] as Returns)}</span>}</span>
+          <button type="button" className="mf-x" onClick={() => onRemove(c)} aria-label={`Remove ${full(cols[i]) ? (cols[i] as Returns).name : c} from the comparison`}>
+            <span aria-hidden="true">×</span></button></span></th>)}</tr></thead>
         <tbody>
           <tr><th scope="row">Fund house</th>{cols.map((g, i) => <td key={i}>{cell(g, s => s.house ?? '–')}</td>)}</tr>
           <tr><th scope="row">Category</th>{cols.map((g, i) => <td key={i} className="small">{cell(g, s => s.category ?? '–')}</td>)}</tr>

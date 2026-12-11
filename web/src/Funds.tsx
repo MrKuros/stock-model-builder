@@ -71,7 +71,7 @@ export default function Funds({ models }: { models: ModelSummary[] | null }) {
         {kept.length > 0 && <ul className="funds-kept">{kept.map(k => <li key={`${k.fund_house}${k.month}`}>
           <span><b>{label(k)}</b> <span className="small muted">{k.schemes} schemes, {k.holdings.toLocaleString('en-IN')} holdings read · {k.holders.length} of your companies held · {k.file}</span>
             {k.note && <span className="small muted"> · {k.note}</span>}</span>
-          <button type="button" className="link small" onClick={() => remove(k)}>Remove</button></li>)}</ul>}
+          <button type="button" className="btn" onClick={() => remove(k)} aria-label={`Remove ${label(k)}`}>Remove</button></li>)}</ul>}
         <details className="pf-how small"><summary>Where to get the file, and what is kept</summary>
           <p className="small">SEBI requires each fund house to publish its portfolio every month, usually a spreadsheet with a sheet per scheme;{' '}
             <a href="https://www.amfiindia.com/" target="_blank" rel="noopener noreferrer">AMFI</a>’s portfolio disclosure page links every fund house’s files.
@@ -82,7 +82,7 @@ export default function Funds({ models }: { models: ModelSummary[] | null }) {
 
       {kept.length > 0 && <section aria-labelledby="fh-h">
         <h2 id="fh-h">Your companies in these portfolios</h2>
-        {companies.length === 0 ? <p className="small">None of the schemes in these files hold a company in your library.</p>
+        {companies.length === 0 ? <p className="mk-empty">None of the schemes in these files hold a company in your library.</p>
           : <TableWrap label="Schemes holding your companies" units="Rs crore · shares">
             <table>
               <thead><tr><th scope="col">Company</th><th scope="col" className="num">Schemes</th><th scope="col" className="num">Shares held</th><th scope="col" className="num">Market value</th><th scope="col">Largest holder</th></tr></thead>
