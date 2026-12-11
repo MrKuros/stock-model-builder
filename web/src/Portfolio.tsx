@@ -118,12 +118,13 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
         <div className="strip-head">
           <h2 id="hold-h">Holdings <span className="cnt">{p.holdings.length}</span></h2>
           {p.holdings.length > 0 && <div className="pf-tools">
-            <Prices models={[]} watch={p.holdings.map(r => ({ at: r.price_at }))} onDone={load} />
             <label className="sort">Sort <select className="sel" value={sort} onChange={e => setSort(e.target.value as Sort)}>
               {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <a className="btn" href="/api/portfolio.xlsx" download>{DL}Excel</a>
           </div>}
         </div>
+        {/* the price status on its own line, so a long note never pushes Sort or Excel onto a line alone */}
+        {p.holdings.length > 0 && <div className="pf-prices"><Prices models={[]} watch={p.holdings.map(r => ({ at: r.price_at }))} onDone={load} /></div>}
         {!p.holdings.length ? DEMO
           ? <EmptyState title="No holdings yet" action={companies && !companies.length ? <a className="primary" href="/add">Add a company first</a> : undefined}
             example={companies?.length ? <pre className="pf-ex">{`symbol,qty,cost\n${companies[0].symbol},100,1200`}</pre> : undefined}>
@@ -352,7 +353,7 @@ function HoldingForm({ edit, companies, onSave, onCancel, formRef, msg }: {
             {companies.map(c => <button key={c.symbol} type="button" className="pf-chip" aria-pressed={sym.trim().toUpperCase() === c.symbol} onClick={() => pick(c.symbol)}>
               {properName(c.name)} <span>{c.symbol}</span></button>)}</div>
         : <p className="small pf-hint">No companies in this browser yet. A holding is valued from a company you add here: <a href="/add">Add company</a> (or open the sample company there).</p>)}
-      {!edit && <p className="small muted pf-hint">{DEMO ? 'Holdings are valued only when they match one of your companies. ' : 'NSE symbol or BSE scrip code. '}A symbol you already hold adds to it at the weighted average cost.</p>}
+      {!edit && <p className="small muted pf-hint">{DEMO ? companies?.length ? 'Holdings are valued only when they match one of your companies. ' : '' : 'NSE symbol or BSE scrip code. '}A symbol you already hold adds to it at the weighted average cost.</p>}
       {msg && <p className="small pf-msg" role="status">{msg}</p>}
     </form>
   )

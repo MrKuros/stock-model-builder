@@ -16,7 +16,9 @@
 
 /* holdings table and its tools */
 .pf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); font-size: 13px; }
-.pf-tools .prices { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.pf-prices { margin: 0 0 var(--sp-3); font-size: 13px; }
+.pf-prices .prices { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.pf-prices .prices .warn { color: var(--ink); background: var(--market-soft); border-radius: var(--r-sm); padding: 2px 6px; }
 .pf-tools .sort { margin-left: 0; display: inline-flex; align-items: center; gap: 6px; }
 .pf-table th, .pf-table td { padding: 8px; }
 .pf-table thead th { white-space: normal; vertical-align: bottom; min-width: 64px; font-size: 12px; }
