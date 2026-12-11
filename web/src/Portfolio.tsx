@@ -105,7 +105,7 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
       {p.damaged && <p className="notice-bar inline bad" role="alert"><code>portfolio.json</code> in the models folder is damaged, so no holdings
         are shown and nothing will be saved over it. Move the file away (or fix it) and reload.</p>}
 
-      {p.holdings.length > 0 && <dl className="pf-kpis">
+      {t.value != null && <dl className="pf-kpis">
         <Kpi k={<T k="mv" />} v={t.value == null ? '–' : `Rs ${money(t.value)}`} sub={`Invested Rs ${money(t.invested)}`} />
         <Kpi k={<T k="upnl" />} v={sgn(t.pnl, 'rs')} sub={t.pnl == null ? 'Needs a CMP' : sgn(t.invested ? t.pnl / t.invested : null, 'pct')} />
         <Kpi k={<>To base <T k="fv" /></>} v={sgn(t.upside, 'pct')} sub={t.upside == null ? 'No holding has a model' : `${pc(t.fv_cover)} of value modelled`} tone="ours" />
@@ -124,7 +124,13 @@ export default function Portfolio({ models }: { models: ModelSummary[] | null })
             <a className="btn" href="/api/portfolio.xlsx" download>{DL}Excel</a>
           </div>}
         </div>
-        {!p.holdings.length ? <EmptyState title="No holdings yet"
+        {!p.holdings.length ? DEMO
+          ? <EmptyState title="No holdings yet" action={companies && !companies.length ? <a className="primary" href="/add">Add a company first</a> : undefined}
+            example={companies?.length ? <pre className="pf-ex">{`symbol,qty,cost\n${companies[0].symbol},100,1200`}</pre> : undefined}>
+            On this site a holding is valued only when it matches a company in this browser’s library, by its identifier.{' '}
+            {companies?.length ? `${companies.length === 1 ? 'Pick your company' : `Pick one of your ${companies.length} companies`} under Add a holding, then give the quantity and average cost.`
+              : 'Add a company (or open the sample company on Add company), then come back to add it here.'}</EmptyState>
+          : <EmptyState title="No holdings yet"
           example={<pre className="pf-ex">{'symbol,qty,cost\nTCS,100,3200\nHDFCBANK,250,1610.50'}</pre>}>
           Add a holding below (symbol, quantity and average cost), add dated transactions, or paste your holdings or a broker’s tradebook.
           Each one is valued at CMP against its company’s base-case fair value.</EmptyState>
@@ -276,7 +282,7 @@ function Row({ r, onEdit, onRemove }: { r: HoldingRow; onEdit: () => void; onRem
         {(slug || r.name || r.lender) && <span className="pf-sym">{r.symbol}{r.lender ? ' · lender' : ''}</span>}</th>
       <td className="mkt">{r.price != null ? rs(r.price) : '–'}</td>
       {!slug ? <td colSpan={2} className="pf-none">{r.name ? <>No model yet · <a href={`/add?symbol=${encodeURIComponent(r.symbol)}`}>Build model</a></>
-          : DEMO ? <>No company in this browser with identifier {r.symbol}. Edit it, or pick one under Add a holding.</> : <>No price yet for {r.symbol}: refresh prices. If none comes, check the symbol.</>}</td>
+          : DEMO ? <>No company in this browser has the identifier {r.symbol}: <a href={`/add?symbol=${encodeURIComponent(r.symbol)}`}>add the company</a>, or remove this line and pick one of yours.</> : <>No price yet for {r.symbol}: refresh prices. If none comes, check the symbol.</>}</td>
         : r.fv == null ? <td colSpan={2} className="pf-none">No FV: {r.why ?? 'see Valuation'} · <a href={pathOf(slug, 'valuation')}>Valuation</a></td>
         : <><td className="ours">{fmt(r.upside, 'pct')}<span className="pf-sub"><Verdict price={r.price} values={{ bear: r.bear, base: r.fv, bull: r.bull }} words={false} /></span></td><td className="ours">{rs(r.fv)}</td></>}
       <td>{money(r.pnl)}<span className="pf-sub">{r.pnl != null && r.invested ? fmt(r.pnl / r.invested, 'pct') : ''}</span></td>
@@ -337,7 +343,7 @@ function HoldingForm({ edit, companies, onSave, onCancel, formRef, msg }: {
           <input id="pf-qty" className="field-in" ref={qtyRef} value={qty} onChange={on('qty', setQty)} inputMode="decimal" autoComplete="off" {...err('qty')} /></span></div>
         <div className={`field${bad?.field === 'cost' ? ' is-invalid' : ''}`}><label className="field-l" htmlFor="pf-cost">Average cost</label><span className="field-box"><span className="field-u pre" aria-hidden="true">Rs</span>
           <input id="pf-cost" className="field-in" value={cost} onChange={on('cost', setCost)} inputMode="decimal" autoComplete="off" {...err('cost')} /></span></div>
-        <div className="pf-act"><button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : edit ? 'Save' : 'Add holding'}</button>
+        <div className="pf-act"><button type="submit" className={DEMO && companies && !companies.length ? 'btn' : 'primary'} disabled={busy}>{busy ? 'Saving…' : edit ? 'Save' : 'Add holding'}</button>
           {edit && <button type="button" className="btn" onClick={onCancel}>Cancel</button>}</div>
       </div>
       {bad && <p id="pf-bad" className="field-msg" role="alert">{bad.text}</p>}
