@@ -14,6 +14,7 @@ const STAGE: Record<Stage, [string, string]> = { // filter label, the stage in w
   drhp: ['Draft filed', 'Draft (DRHP) filed with SEBI'], rhp: ['RHP filed', 'Red herring prospectus filed'], prospectus: ['Prospectus', 'Final prospectus: price fixed'],
 }
 const day = (iso: string | null) => iso ? new Date(`${iso}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '–'
+const SEBI_LISTS = 'https://www.sebi.gov.in/sebiweb/home/HomeAction.do?doListing=yes&sid=3&ssid=15&smid=10' // SEBI's list of draft offer documents
 const SEBI = { target: '_blank', rel: 'noopener noreferrer' } as const // SEBI asks that its pages open in a new window, never in a frame
 
 /** Where "Model this IPO" goes: the Add company import, told which SEBI document to read. */
@@ -52,22 +53,25 @@ export default function Ipos() {
         loading={!data && !error} answer={data && all.length > 0 && <>{all.length} companies in SEBI’s lists: {count('prospectus')} with a final prospectus,
           {' '}{count('rhp')} with a red herring prospectus and {count('drhp')} with a draft.</>} />
 
-      {error && <Notice kind="error" title="SEBI’s lists couldn’t be read." action={<button type="button" className="btn" onClick={() => setTries(t => t + 1)}>Try again</button>}>{error}</Notice>}
+      {error && <Notice kind="error" title="SEBI’s lists couldn’t be read." action={<button type="button" className="btn" onClick={() => setTries(t => t + 1)}>Try again</button>}>
+        {error} The lists are also on <a href={SEBI_LISTS} {...SEBI}>SEBI’s site</a>.</Notice>}
       {data && data.problems.length > 0 && <Notice kind="warn" title="Part of the pipeline is missing.">{data.problems.join(' ')}</Notice>}
 
       <section aria-labelledby="ipo-list-h">
         <h2 id="ipo-list-h">The pipeline</h2>
         <p className="small muted">Newest first. Model this IPO {HOSTED ? 'asks you to download the PDF from SEBI, then add it' : 'reads the offer document from SEBI'}.</p>
-        <div className="ipo-filter">
-          <div className="seg" role="group" aria-label="Show companies at stage">
-            {(['', 'drhp', 'rhp', 'prospectus'] as const).map(s => <button key={s} type="button" aria-pressed={stage === s} onClick={() => setStage(s)}>
-              {s ? STAGE[s][0] : 'All'} <span className="muted">{data ? count(s) : ''}</span></button>)}
-          </div>
+        {!(error && !data) && <div className="ipo-filter">
+          <div className="field ipo-stages"><span className="field-l" id="ipo-stage-l">Stage</span>
+            <div className="seg" role="group" aria-labelledby="ipo-stage-l">
+              {(['', 'drhp', 'rhp', 'prospectus'] as const).map(s => <button key={s} type="button" aria-pressed={stage === s} onClick={() => setStage(s)}>
+                {s ? STAGE[s][0] : 'All'}{data && <span className="cnt">{count(s)}</span>}</button>)}
+            </div></div>
           <div className="field ipo-q"><label htmlFor="ipo-q" className="field-l">Find a company</label>
             <span className="field-box"><input id="ipo-q" className="field-in text" type="search" value={q} onChange={e => setQ(e.target.value)} autoComplete="off" /></span></div>
-        </div>
+        </div>}
         {!data && !error && <div className="skel-block" aria-hidden="true" />}
-        {data && !shown.length && <EmptyState title={all.length ? 'No company matches.' : 'SEBI’s lists had no offer documents just now.'}>
+        {data && !shown.length && <EmptyState title={all.length ? 'No company matches.' : 'SEBI’s lists had no offer documents just now.'}
+          action={all.length ? <button type="button" className="btn" onClick={() => { setQ(''); setStage('') }}>Show every company</button> : undefined}>
           {all.length ? 'Clear the search or pick another stage.' : 'Try again later, or open the lists on SEBI’s site below.'}</EmptyState>}
         {shown.length > 0 && <ul className="ipo-list">{shown.map(c => <li key={c.company + c.latest} className="ipo-card">
           <div className="ipo-head">
