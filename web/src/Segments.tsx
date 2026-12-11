@@ -125,6 +125,7 @@ export function SegmentsPage({ parsed }: { parsed: Parsed }) {
       <label htmlFor="seg-links" className="label">Or links on NSE’s archive</label>
       <input id="seg-links" className="cell-in wide" value={links} onChange={e => setLinks(e.target.value)} placeholder="https://nsearchives.nseindia.in/corporate/xbrl/…xml" spellCheck={false} />
       <button type="submit" className="btn" disabled={busy || !links.trim() || !(sym || typed.trim())}>Read links</button>
+      {links.trim() && !(sym || typed.trim()) && <span className="muted">Type the NSE symbol above first: the links are read for that company.</span>}
     </form>
   </>
 
@@ -193,10 +194,10 @@ export function SegmentsPage({ parsed }: { parsed: Parsed }) {
             <thead><tr><th scope="col">Segment</th>{periods.map(p => <th key={p.key} scope="col">{source(p)}</th>)}</tr></thead>
             <tbody>
               {now.map(s => row(s))}
-              {earlier.length > 0 && <><tr><th scope="rowgroup" colSpan={periods.length + 1} className="small">No longer reported, or renamed beyond matching</th></tr>
+              {earlier.length > 0 && <><tr className="sub-h"><th scope="rowgroup" colSpan={periods.length + 1}>No longer reported, or renamed beyond matching</th></tr>
                 {earlier.map(s => row(s))}</>}
               {reconciling.length > 0 && ['revenue', 'result', 'capital_employed'].includes(metric) && <>
-                <tr><th scope="rowgroup" colSpan={periods.length + 1} className="small">Unallocated and eliminations</th></tr>
+                <tr className="sub-h"><th scope="rowgroup" colSpan={periods.length + 1}>Unallocated and eliminations</th></tr>
                 {reconciling.map(s => row(s))}</>}
             </tbody>
           </table>

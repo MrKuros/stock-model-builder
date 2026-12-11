@@ -124,7 +124,7 @@ export function QoePage({ parsed, doc, setDoc, projection }: { parsed: Parsed; d
           <td><Field compact label={`${one} ${i + 1}, Rs crore`} unit="cr" value={a.amount} nullable signed onCommit={v => set(x => ({ ...x, [key]: x[key].map((y, j) => j === i ? { ...y, amount: v } : y) }))} /></td>
           <td><input className="cell-in wide" aria-label={`${one} ${i + 1} source`} value={a.source ?? ''} maxLength={300}
             onChange={e => set(x => ({ ...x, [key]: x[key].map((y, j) => j === i ? { ...y, source: e.target.value || null } : y) }))} /></td>
-          <td><button type="button" className="link small" onClick={() => set(x => ({ ...x, [key]: x[key].filter((_, j) => j !== i) }))} aria-label={`Remove ${one.toLowerCase()} ${i + 1}`}>Remove</button></td>
+          <td><button type="button" className="qoe-x" onClick={() => set(x => ({ ...x, [key]: x[key].filter((_, j) => j !== i) }))} aria-label={`Remove ${one.toLowerCase()} ${i + 1}`} title="Remove">×</button></td>
         </tr>)}</tbody>
       </table>
     </TableWrap></div>}
@@ -138,7 +138,7 @@ export function QoePage({ parsed, doc, setDoc, projection }: { parsed: Parsed; d
       loading={!out}
       answer={out && <>Normalised EBITDA Rs {money(out.normalised_ebitda)} cr against Rs {money(out.reported_ebitda)} cr reported
         {lastConv?.cfo_ebitda != null ? <>; {pc(lastConv.cfo_ebitda)} of EBITDA became operating cash</> : ''}.</>}
-      status={[q.adjustments.length + q.debt_like.length ? { kind: 'edited', text: `${q.adjustments.length + q.debt_like.length} items` } : { kind: 'default', text: 'No adjustments' }]} />
+      status={[q.adjustments.length + q.debt_like.length ? { kind: 'edited', text: `${q.adjustments.length + q.debt_like.length} item${q.adjustments.length + q.debt_like.length === 1 ? '' : 's'}` } : { kind: 'default', text: 'No adjustments' }]} />
     <div className="wb in-cells wide-in">
       <section className="card wb-in" aria-label="Adjustments and debt-like items">
         {list('adjustments', 'qoe-adj-h', 'Adjustments to EBITDA', 'Adjustment', 'Add back one-off costs (+); take off one-off gains, or costs a buyer will bear (−). Cite the note; Risks & forensics flags one-off years.', 'Add an adjustment')}
@@ -171,8 +171,9 @@ export function QoePage({ parsed, doc, setDoc, projection }: { parsed: Parsed; d
             </TableWrap>
           </section>
           {out.peg != null && <p className="small"><T k="nwc_peg">Working-capital peg</T>: <b>Rs {money(out.peg)} cr</b> ({pc(out.peg_pct)} of revenue, the last three years’ average).
-            Working capital now is Rs {money(out.nwc_now)} cr, {out.nwc_vs_peg! >= 0 ? 'above' : 'below'} the peg by Rs {money(Math.abs(out.nwc_vs_peg!))} cr:
-            a buyer pays {out.nwc_vs_peg! >= 0 ? 'more' : 'less'} by that much if it’s still so at close.</p>}
+            Working capital now is Rs {money(out.nwc_now)} cr, {Math.abs(out.nwc_vs_peg!) < 0.5 ? 'at the peg: no price change for it at close.'
+              : <>{out.nwc_vs_peg! > 0 ? 'above' : 'below'} the peg by Rs {money(Math.abs(out.nwc_vs_peg!))} cr:
+            a buyer pays {out.nwc_vs_peg! > 0 ? 'more' : 'less'} by that much if it’s still so at close.</>}</p>}
         </>}
       </div>
     </div>

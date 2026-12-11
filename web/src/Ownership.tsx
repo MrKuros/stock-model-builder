@@ -141,14 +141,14 @@ export function OwnershipPage({ parsed, slug }: { parsed: Parsed; slug: string }
         {more && <p className="small muted">Quarters not read yet show “–” until <b>Load all quarters</b>.</p>}
       </section>
 
-      <section className="blk" aria-labelledby="own-hold-h">
+      <section className="blk own-hold" aria-labelledby="own-hold-h">
         <h2 id="own-hold-h">Holders above 1%</h2>
         {!data.holders ? <p className="small">The latest filing wasn’t read, so its named holders aren’t known.</p> : <>
           <TableWrap title={`At ${q(data.holders.date)}`} units={data.holders.previous ? `% of shares · change against ${q(data.holders.previous)}` : '% of shares · the filing before wasn’t read'}>
             <table className="deal-table">
               <thead><tr><th scope="col" className="txt">Holder</th><th scope="col" className="txt">Category</th><th scope="col">{q(data.holders.date)}</th>
                 {data.holders.previous && <><th scope="col">{q(data.holders.previous)}</th><th scope="col">Change</th></>}</tr></thead>
-              <tbody>{data.holders.rows.map(h => <tr key={h.name + h.category}>
+              <tbody>{data.holders.rows.map((h, i) => <tr key={i}>
                 <th scope="row">{h.name}</th><td className="txt" style={{ textAlign: 'left' }}>{h.category}</td>
                 <td className="num">{h.pct == null ? 'below 1%' : p2(h.pct)}</td>
                 {data.holders!.previous && <><td className="num">{p2(h.previous)}</td><td className="num">{h.pct == null ? 'no longer named' : pp(h.change)}</td></>}
@@ -211,7 +211,7 @@ function HoldingChart({ rows }: { rows: HoldingQuarter[] }) {
   const x = (i: number) => L + (n < 2 ? (w - L - R) / 2 : (i / (n - 1)) * (w - L - R))
   const y = (v: number) => T + (1 - v / (hi || 1)) * (H - T - B)
   const path = (vs: (number | null)[]) => vs.map((v, i) => (v == null ? '' : `${i && vs[i - 1] != null ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join('')
-  const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((w - L - R) / 64))))
+  const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((w - L - R) / 90))))
   const at = hover ?? n - 1
   return <div className="pchart">
     <div className="pchart-top"><p className="key2 small" aria-hidden="true">{LINES.map(l => <span key={l.name}><i style={{ borderColor: l.color }} />{l.name}</span>)}</p></div>

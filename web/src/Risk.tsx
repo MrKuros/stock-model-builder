@@ -54,7 +54,8 @@ export function RiskPage({ parsed, doc, setDoc, projection }: { parsed: Parsed; 
     try {
       const { error: why, ...s } = await api<PriceSeries & { error?: string | null }>('/api/risk/parse', postJson({ csv }))
       if (why) throw new Error(why)
-      if (s.close.length < 21) throw new Error(`Only ${s.close.length} usable rows: at least 21 daily closes are needed (date, close[, index]).`)
+      if (s.close.length < 21) throw new Error(s.close.length ? `Only ${s.close.length} usable row${s.close.length === 1 ? '' : 's'}: at least 21 daily closes are needed (date, close[, index]).`
+        : 'No rows could be read. Each line needs a date and a closing price, for example 2025-03-28, 1520.5.')
       setDoc(x => ({ ...x, deals: { ...dealsOf(x), prices: s } }))
       setText('')
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }

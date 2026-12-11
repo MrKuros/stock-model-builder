@@ -229,7 +229,7 @@ export function RatingCheck({ symbol, name }: { symbol: string; name: string }) 
           </div>
         </li>)}</ol>
         : <p className="small"><Sev level="ok" /> {data.current.length
-          ? `Clear: ${data.current.length} rating${data.current.length === 1 ? '' : 's'} from ${new Set(data.current.map(r => r.agency)).size} agenc${new Set(data.current.map(r => r.agency)).size === 1 ? 'y' : 'ies'}, none downgraded, on a negative outlook or watch, or below investment grade.`
+          ? `${data.current.length} rating${data.current.length === 1 ? '' : 's'} from ${new Set(data.current.map(r => r.agency)).size} agenc${new Set(data.current.map(r => r.agency)).size === 1 ? 'y' : 'ies'}, none downgraded, on a negative outlook or watch, or below investment grade.`
           : data.site_api ? 'No credit rating read from the last two years of filings.' : 'Not checked here: this shared site sees only rating filings made today.'}</p>)}
     {symbol && <p className="small"><a href={href('events', 'ratings')}>All credit ratings</a></p>}
   </section>

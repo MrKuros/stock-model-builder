@@ -51,7 +51,7 @@ export function QualityPage({ parsed, projection }: { parsed: Parsed; projection
       {z && <section className="blk" aria-labelledby="q-z-h">
         <h2 id="q-z-h"><T k="altman_z">Altman Z-score</T></h2>
         <p className="why">{z.model}: <b>{z.z.toFixed(2)}</b>, {ZONE[z.zone].toLowerCase()} (safe above {z.safe}, distress below {z.distress}). A distress screen, not a forecast.</p>
-        {q.altman_hist.some(Boolean) && <TableWrap label="Z'' by year">
+        {q.altman_hist.some(Boolean) && <TableWrap label="Z'' by year" units={z.model.startsWith("Z''") ? undefined : "By year: the book-value Z'' (safe above 5.85, distress below 4.35), since past market caps aren’t kept"}>
           <table className="deal-table">
             <thead><tr><th scope="col">Reported</th>{q.altman_hist.map((_, i) => <th scope="col" key={i}>{fy(q.credit[i].year)}</th>)}</tr></thead>
             <tbody><tr><th scope="row">Z''</th>{q.altman_hist.map((a, i) => <td key={i}>{a ? a.z.toFixed(2) : '–'}</td>)}</tr></tbody>

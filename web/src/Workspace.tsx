@@ -535,7 +535,7 @@ export default function Workspace({ route, models, parsed, doc, setDoc: setDocRa
           {notice && <div className="notice-bar" role="status">{notice} <button type="button" className="link" onClick={onNotice}>OK</button></div>}
           {error && <div className="notice-bar bad" role="alert">{error}</div>}
           {proj?.deal_input_error && <div className="notice-bar bad" role="alert">{proj.deal_input_error}</div>}
-          <main id="main" className="page" tabIndex={-1}>{page}</main>
+          <main id="main" className="page" data-page={route.page} tabIndex={-1}>{page}</main>
         </div>
         <BottomBar here={here} />
         {!route.version && route.page !== 'ask' && <AskDock parsed={parsed} doc={doc} setDoc={setDoc} slug={slug} />}
